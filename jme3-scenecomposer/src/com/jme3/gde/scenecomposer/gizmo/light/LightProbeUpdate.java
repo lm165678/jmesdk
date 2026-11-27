@@ -32,6 +32,7 @@
 package com.jme3.gde.scenecomposer.gizmo.light;
 
 import com.jme3.gde.core.sceneexplorer.nodes.JmeLightProbe;
+import com.jme3.gde.scenecomposer.gizmo.light.shape.ProbeRadiusShape;
 import com.jme3.light.LightProbe;
 import com.jme3.light.OrientedBoxProbeArea;
 import com.jme3.material.Material;
@@ -42,7 +43,6 @@ import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.control.AbstractControl;
 import com.jme3.scene.debug.WireBox;
-import com.jme3.scene.debug.WireSphere;
 
 /** Synchronizes the editor outline with the authored area, including edits in Properties. */
 public class LightProbeUpdate extends AbstractControl {
@@ -76,8 +76,8 @@ public class LightProbeUpdate extends AbstractControl {
             worldRotation = box.getRotation();
             outlineScale.set(box.getExtent());
         } else {
-            if (!(outline.getMesh() instanceof WireSphere)) {
-                outline.setMesh(new WireSphere(1));
+            if (!(outline.getMesh() instanceof ProbeRadiusShape)) {
+                outline.setMesh(new ProbeRadiusShape());
             }
             float radius = probe.getArea().getRadius();
             outlineScale.set(radius, radius, radius);

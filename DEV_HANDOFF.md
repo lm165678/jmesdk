@@ -1,3 +1,8 @@
+## 2026-11-28 simplified spherical Reflection Probe outline
+
+- Spherical Reflection Probe influence outlines now use three orthogonal great circles, with 64 segments per circle. The SDK creates the same outline initially and when switching from a box back to a sphere. The outline scales with the authored radius.
+- SDK base `bf616f259`. This editor mesh uses the existing engine APIs. Targeted JDK 25 compilation and the isolated OpenGL render check passed. The mesh has 192 line segments, all unit-radius vertices lie on the three coordinate planes, and sphere/box/sphere switching restores an identical sphere image. Screenshots and logs are under ignored `build/probe-outline-check`. No SDK build or deployment.
+
 ## 2026-11-28 Reflection Probe transforms in SceneComposer
 
 - Select a Reflection Probe in Scene Explorer or click its visible center marker. W moves the world-space capture point. R changes a spherical probe's radius. In Properties, switch **Influence shape** to **OrientedBox** for independent half extents and E rotation of the influence volume. Moving a probe keeps its captured environment until **Refresh maps** is requested. Save the scene to persist the edits. New probes retain their spherical default.

@@ -40,131 +40,66 @@ import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.VertexBuffer.Type;
-import com.jme3.scene.control.BillboardControl;
 import com.jme3.util.BufferUtils;
 import java.nio.FloatBuffer;
 import java.nio.ShortBuffer;
 
 /**
- * 
- * A debuging shape for a BoundingSphere 
- * Consists of 3 axis aligned circles.
- * 
+ * A spherical reflection-probe outline consisting of three orthogonal great circles.
+ * 第一步：选中球形反射探针，用三个圆环观察影响范围。第二步：缩放调整实际半径。
+ *
  * @author nehon
  */
 public class ProbeRadiusShape extends Mesh {
 
-    protected int vertCount;
-    protected int triCount;
-    protected int radialSamples = 256;
-    protected boolean useEvenSlices;
-    protected boolean interior;
-    /**
-     * the distance from the center point each point falls on
-     */
-    public float radius;
-
-    public float getRadius() {
-        return radius;
-    }
+    private static final int RADIAL_SAMPLES = 64;
 
     public ProbeRadiusShape() {
-        setGeometryData();
-        setIndexData();
-    }
-
-    /**
-     * builds the vertices based on the radius
-     */
-    private void setGeometryData() {
+        FloatBuffer positions = BufferUtils.createVector3Buffer(3 * RADIAL_SAMPLES);
+        ShortBuffer indices = BufferUtils.createShortBuffer(3 * RADIAL_SAMPLES * 2);
+        for (int circle = 0; circle < 3; circle++) {
+            int first = circle * RADIAL_SAMPLES;
+            for (int sample = 0; sample < RADIAL_SAMPLES; sample++) {
+                float angle = FastMath.TWO_PI * sample / RADIAL_SAMPLES;
+                float a = FastMath.cos(angle);
+                float b = FastMath.sin(angle);
+                if (circle == 0) {
+                    positions.put(a).put(b).put(0);
+                } else if (circle == 1) {
+                    positions.put(0).put(a).put(b);
+                } else {
+                    positions.put(b).put(0).put(a);
+                }
+                indices.put((short) (first + sample));
+                indices.put((short) (first + (sample + 1) % RADIAL_SAMPLES));
+            }
+        }
         setMode(Mode.Lines);
-
-        FloatBuffer posBuf = BufferUtils.createVector3Buffer((radialSamples + 1));
-        FloatBuffer colBuf = BufferUtils.createFloatBuffer((radialSamples + 1) * 4);
-        FloatBuffer texBuf = BufferUtils.createVector2Buffer(radialSamples + 1);
-        
-
-        setBuffer(Type.Position, 3, posBuf);
-        setBuffer(Type.Color, 4, colBuf);
-        setBuffer(Type.TexCoord, 2, texBuf);
-
-        // generate geometry
-        float fInvRS = 1.0f / radialSamples;
-
-        // Generate points on the unit circle to be used in computing the mesh
-        // points on a sphere slice.
-        float[] afSin = new float[(radialSamples + 1)];
-        float[] afCos = new float[(radialSamples + 1)];
-        for (int iR = 0; iR < radialSamples; iR++) {
-            float fAngle = FastMath.TWO_PI * fInvRS * iR;
-            afCos[iR] = FastMath.cos(fAngle);
-            afSin[iR] = FastMath.sin(fAngle);
-        }
-        afSin[radialSamples] = afSin[0];
-        afCos[radialSamples] = afCos[0];
-
-        for (int iR = 0; iR <= radialSamples; iR++) {
-            posBuf.put(afCos[iR])
-                    .put(afSin[iR])
-                    .put(0);
-            colBuf.put(ColorRGBA.Orange.r)
-                    .put(ColorRGBA.Orange.g)
-                    .put(ColorRGBA.Orange.b)
-                    .put(ColorRGBA.Orange.a);
-            texBuf.put(iR % 2f)
-                    .put(iR % 2f);
-
-        }
-
+        setBuffer(Type.Position, 3, positions);
+        setBuffer(Type.Index, 2, indices);
         updateBound();
         setStatic();
     }
 
     /**
-     * sets the indices for rendering the sphere.
-     */
-    private void setIndexData() {
-        // allocate connectivity
-        int nbSegments = (radialSamples);// * 3;
-
-        ShortBuffer idxBuf = BufferUtils.createShortBuffer(2 * nbSegments);
-        setBuffer(Type.Index, 2, idxBuf);
-
-        int idx = 0;
-        int segDone = 0;
-        while (segDone < nbSegments) {
-            idxBuf.put((short) idx);
-            idxBuf.put((short) (idx + 1));
-            idx++;
-            segDone++;
-        }
-
-    }
-    
-
-    /**
-     * Convenience factory method that creates a debuging bounding sphere geometry
-     * @param assetManager the assetManager
-     * @return the bounding sphere debug geometry.
+     * Creates the editor outline; local scale supplies the probe's world radius.
+     *
+     * @param assetManager the asset manager
+     * @return the spherical influence outline
      */
     public static Geometry createShape(AssetManager assetManager) {
-        com.jme3.scene.debug.WireSphere b = new com.jme3.scene.debug.WireSphere(1f);
-        Geometry geom = new Geometry("BoundingDebug", b);
+        Geometry geom = new Geometry("BoundingDebug", new ProbeRadiusShape());
 
         Material mat = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
         mat.getAdditionalRenderState().setWireframe(true);
         mat.getAdditionalRenderState().setBlendMode(RenderState.BlendMode.Alpha);
         mat.getAdditionalRenderState().setDepthWrite(false);
-        mat.getAdditionalRenderState().setDepthTest(false);  
+        mat.getAdditionalRenderState().setDepthTest(false);
         mat.setColor("Color", ColorRGBA.Orange);
         mat.getAdditionalRenderState().setLineWidth(2f);
         geom.setQueueBucket(RenderQueue.Bucket.Transparent);
-        // Scale the line thickness on screen and keep the light's influence radius in world units.
         geom.setCullHint(com.jme3.scene.Spatial.CullHint.Never);
-        
-        
         geom.setMaterial(mat);
         return geom;
-
     }
 }
