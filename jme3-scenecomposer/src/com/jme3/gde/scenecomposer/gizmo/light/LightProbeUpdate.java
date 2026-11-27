@@ -44,11 +44,18 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.control.AbstractControl;
 import com.jme3.scene.debug.WireBox;
 
-/** Synchronizes the editor outline with the authored area, including edits in Properties. */
+/**
+ * Synchronizes the editor outline with the authored area, including edits in Properties.
+ * Spherical outlines turn around world Y toward the current viewport's camera.
+ * 第一步：选中球形探针并绕它转动相机，一个竖环朝向镜头，另一个与它垂直。
+ * 第二步：切换为盒形后，用旋转工具编辑实际影响范围。
+ */
 public class LightProbeUpdate extends AbstractControl {
     private final LightProbe probe;
     private final Quaternion localRotation = new Quaternion();
     private final Vector3f outlineScale = new Vector3f();
+    private final Vector3f facingDirection = new Vector3f();
+    private final Quaternion facingRotation = new Quaternion();
 
     public LightProbeUpdate(JmeLightProbe node) {
         probe = node.getLightProbe();
@@ -75,6 +82,9 @@ public class LightProbeUpdate extends AbstractControl {
             }
             worldRotation = box.getRotation();
             outlineScale.set(box.getExtent());
+            if (!outline.getLocalRotation().isIdentity()) {
+                outline.setLocalRotation(Quaternion.IDENTITY);
+            }
         } else {
             if (!(outline.getMesh() instanceof ProbeRadiusShape)) {
                 outline.setMesh(new ProbeRadiusShape());
@@ -101,5 +111,27 @@ public class LightProbeUpdate extends AbstractControl {
 
     @Override
     protected void controlRender(RenderManager rm, ViewPort vp) {
+        if (probe.getArea() instanceof OrientedBoxProbeArea) {
+            return;
+        }
+        var camera = vp.getCamera();
+        LightProbeGizmo marker = (LightProbeGizmo) getSpatial();
+        if (camera.isParallelProjection()) {
+            facingDirection.set(camera.getDirection()).negateLocal();
+        } else {
+            facingDirection.set(camera.getLocation()).subtractLocal(marker.getWorldTranslation());
+        }
+        facingDirection.y = 0f;
+        if (facingDirection.lengthSquared() < .00000001f) {
+            // At the vertical axis the camera's horizontal basis supplies a stable yaw.
+            facingDirection.set(camera.getLeft().z, 0f, -camera.getLeft().x);
+        }
+        facingRotation.lookAt(facingDirection.normalizeLocal(), Vector3f.UNIT_Y);
+        localRotation.set(marker.getWorldRotation()).inverseLocal().multLocal(facingRotation);
+        Geometry outline = (Geometry) marker.getChild(1);
+        if (!localRotation.equals(outline.getLocalRotation())) {
+            outline.setLocalRotation(localRotation);
+            outline.updateGeometricState();
+        }
     }
 }

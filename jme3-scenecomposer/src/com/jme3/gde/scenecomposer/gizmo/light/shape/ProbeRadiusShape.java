@@ -47,7 +47,7 @@ import java.nio.ShortBuffer;
 /**
  * A spherical reflection-probe outline with one horizontal and two perpendicular vertical great circles.
  * 第一步：选中球形反射探针，用一个水平环和两个互相垂直的竖直环观察影响范围。
- * 第二步：缩放调整实际半径。
+ * 第二步：转动相机，竖环会随镜头调整水平朝向。第三步：缩放调整实际半径。
  *
  * @author nehon
  */
