@@ -515,14 +515,15 @@ public abstract class SceneEditTool {
 
     private static CollisionResults pickResults(Camera cam, Vector2f mouseLoc, Node node) {
         CollisionResults results = new CollisionResults();
-        Ray ray = new Ray();
+        node.collideWith(pickRay(cam, mouseLoc), results);
+        return results;
+    }
+
+    static Ray pickRay(Camera cam, Vector2f mouseLoc) {
         Vector3f pos = cam.getWorldCoordinates(mouseLoc, 0).clone();
         Vector3f dir = cam.getWorldCoordinates(mouseLoc, 0.125f).clone();
         dir.subtractLocal(pos).normalizeLocal();
-        ray.setOrigin(pos);
-        ray.setDirection(dir);
-        node.collideWith(ray, results);
-        return results;
+        return new Ray(pos, dir);
     }
 
     /**

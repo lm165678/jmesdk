@@ -35,7 +35,6 @@ import com.jme3.asset.AssetManager;
 import com.jme3.gde.core.sceneexplorer.SceneExplorerTopComponent;
 import com.jme3.gde.core.sceneexplorer.nodes.AbstractSceneExplorerNode;
 import com.jme3.gde.core.sceneexplorer.nodes.JmeNode;
-import com.jme3.gde.core.sceneexplorer.nodes.JmeSpatial;
 import com.jme3.gde.core.sceneviewer.SceneViewerTopComponent;
 import com.jme3.gde.scenecomposer.SceneComposerToolController;
 import com.jme3.gde.scenecomposer.SceneEditTool;
@@ -105,6 +104,14 @@ public class SelectTool extends SceneEditTool {
 
     private boolean pickSelection(Vector2f point, JmeNode root) {
         var collision = pickSceneSelection(camera, point, root);
+        var probe = toolController.pickReflectionProbe(camera, point,
+                collision == null ? Float.POSITIVE_INFINITY : collision.getDistance());
+        if (probe != null) {
+            Spatial marker = toolController.getMarker(probe);
+            toolController.recordOrbitPick(marker, probe.getLightProbe().getPosition());
+            java.awt.EventQueue.invokeLater(() -> publishSelection(root, probe, false));
+            return false;
+        }
         if (collision == null) {
             toolController.recordOrbitPick(null, null);
             return true;
@@ -119,13 +126,12 @@ public class SelectTool extends SceneEditTool {
             Spatial selected = findAssetLinkNode(target);
             toolController.recordOrbitPick(selected, collision.getContactPoint());
             boolean additive = toolController.isAdditiveSelection();
-            java.awt.EventQueue.invokeLater(() -> publishSelection(root, selected, additive));
+            java.awt.EventQueue.invokeLater(() -> publishSelection(root, root.getChild(selected), additive));
         }
         return false;
     }
 
-    private void publishSelection(JmeNode root, Spatial selected, boolean additive) {
-        JmeSpatial node = root.getChild(selected);
+    private void publishSelection(JmeNode root, AbstractSceneExplorerNode node, boolean additive) {
         if (node == null) {
             return;
         }

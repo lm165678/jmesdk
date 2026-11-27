@@ -31,43 +31,72 @@
  */
 package com.jme3.gde.scenecomposer.gizmo.light;
 
-import com.jme3.bounding.BoundingSphere;
 import com.jme3.gde.core.sceneexplorer.nodes.JmeLightProbe;
+import com.jme3.light.LightProbe;
+import com.jme3.light.OrientedBoxProbeArea;
 import com.jme3.material.Material;
+import com.jme3.math.Quaternion;
+import com.jme3.math.Vector3f;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Geometry;
-import com.jme3.scene.Node;
 import com.jme3.scene.control.AbstractControl;
+import com.jme3.scene.debug.WireBox;
+import com.jme3.scene.debug.WireSphere;
 
-/**
- * Updates the Gizmo's Texture to display the EnvMap when ready.
- * It also applies changes to the Probe's Radius to the Gizmo.
- * 
- * @author MeFisto94
- */
+/** Synchronizes the editor outline with the authored area, including edits in Properties. */
 public class LightProbeUpdate extends AbstractControl {
-    JmeLightProbe jmeProbe;
+    private final LightProbe probe;
+    private final Quaternion localRotation = new Quaternion();
+    private final Vector3f outlineScale = new Vector3f();
 
-    public LightProbeUpdate(JmeLightProbe jmeProbe) {
-        this.jmeProbe = jmeProbe;
+    public LightProbeUpdate(JmeLightProbe node) {
+        probe = node.getLightProbe();
     }
 
     @Override
-    protected void controlUpdate(float f) {
-        Geometry probeGeom = (Geometry) ((Node) getSpatial()).getChild(0);
-        Material m = probeGeom.getMaterial();
-        
-        if (jmeProbe.getLightProbe().isReady()) {
-            if (m.getMaterialDef().getMaterialParam("CubeMap") == null) {
-                m = new Material(m.getMaterialDef().getAssetManager(), "Common/MatDefs/Misc/reflect.j3md");
-                probeGeom.setMaterial(m);
+    protected void controlUpdate(float tpf) {
+        LightProbeGizmo marker = (LightProbeGizmo) getSpatial();
+        Geometry center = marker.getPickGeometry();
+        if (probe.isReady()) {
+            Material material = center.getMaterial();
+            if (material.getMaterialDef().getMaterialParam("CubeMap") == null) {
+                material = new Material(material.getMaterialDef().getAssetManager(), "Common/MatDefs/Misc/reflect.j3md");
+                center.setMaterial(material);
             }
-            m.setTexture("CubeMap", jmeProbe.getLightProbe().getPrefilteredEnvMap());            
+            material.setTexture("CubeMap", probe.getPrefilteredEnvMap());
         }
-        
-        Geometry probeRadius = (Geometry) ((Node) getSpatial()).getChild(1);
-        probeRadius.setLocalScale(jmeProbe.getLightProbe().getArea().getRadius());
+
+        Geometry outline = (Geometry) marker.getChild(1);
+        Quaternion worldRotation = Quaternion.IDENTITY;
+        if (probe.getArea() instanceof OrientedBoxProbeArea box) {
+            if (!(outline.getMesh() instanceof WireBox)) {
+                outline.setMesh(new WireBox(1, 1, 1));
+            }
+            worldRotation = box.getRotation();
+            outlineScale.set(box.getExtent());
+        } else {
+            if (!(outline.getMesh() instanceof WireSphere)) {
+                outline.setMesh(new WireSphere(1));
+            }
+            float radius = probe.getArea().getRadius();
+            outlineScale.set(radius, radius, radius);
+        }
+        if (marker.getParent() == null) {
+            localRotation.set(worldRotation);
+        } else {
+            localRotation.set(marker.getParent().getWorldRotation()).inverseLocal().multLocal(worldRotation);
+        }
+        if (!localRotation.equals(marker.getLocalRotation())) {
+            marker.silentLocalRotation(localRotation);
+        }
+        Vector3f scale = marker.getWorldTransform().getScale();
+        outlineScale.set(outlineScale.x / Math.max(.000001f, Math.abs(scale.x)),
+                outlineScale.y / Math.max(.000001f, Math.abs(scale.y)),
+                outlineScale.z / Math.max(.000001f, Math.abs(scale.z)));
+        if (!outlineScale.equals(outline.getLocalScale())) {
+            outline.setLocalScale(outlineScale);
+        }
     }
 
     @Override

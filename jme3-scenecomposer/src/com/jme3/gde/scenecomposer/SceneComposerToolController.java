@@ -38,8 +38,10 @@ import com.jme3.gde.core.scene.SceneApplication;
 import com.jme3.gde.core.scene.controller.SceneToolController;
 import com.jme3.gde.core.sceneexplorer.nodes.AbstractSceneExplorerNode;
 import com.jme3.gde.core.sceneexplorer.nodes.JmeLight;
+import com.jme3.gde.core.sceneexplorer.nodes.JmeLightProbe;
 import com.jme3.gde.core.sceneexplorer.nodes.JmeNode;
 import com.jme3.gde.scenecomposer.gizmo.GizmoFactory;
+import com.jme3.gde.scenecomposer.gizmo.light.LightProbeGizmo;
 import com.jme3.gde.scenecomposer.tools.PickManager;
 import com.jme3.gde.scenecomposer.tools.shortcuts.ShortcutManager;
 import com.jme3.input.event.KeyInputEvent;
@@ -168,6 +170,11 @@ public class SceneComposerToolController extends SceneToolController {
     public void update(float tpf) {
         clearDetachedSelection();
         super.update(tpf);
+        // The property sheet can change a selected box into a sphere in place.
+        if (editTool instanceof com.jme3.gde.scenecomposer.tools.RotateTool
+                && !canRotate(selected)) {
+            doEnableEditTool(new com.jme3.gde.scenecomposer.tools.MoveTool());
+        }
         if (editTool != null) {
             editTool.setCamera(editCamera());
             editTool.doUpdateToolsTransformation();
@@ -239,8 +246,9 @@ public class SceneComposerToolController extends SceneToolController {
     }
 
     private void doEnableEditTool(SceneEditTool sceneEditTool) {
-        if (selected instanceof com.jme3.environment.gi.GiProbeVolume
-                && sceneEditTool instanceof com.jme3.gde.scenecomposer.tools.RotateTool) {
+        if (sceneEditTool instanceof com.jme3.gde.scenecomposer.tools.RotateTool && !canRotate(selected)) {
+            SceneEditTool active = editTool;
+            java.awt.EventQueue.invokeLater(() -> SceneComposerTopComponent.findInstance().showSelectedTool(active));
             return;
         }
         if (editTool != null) {
@@ -258,6 +266,11 @@ public class SceneComposerToolController extends SceneToolController {
         return overlayView != null ? overlayView.getCamera() : SceneApplication.getApplication().getCamera();
     }
 
+    private static boolean canRotate(Spatial spatial) {
+        return !(spatial instanceof com.jme3.environment.gi.GiProbeVolume)
+                && (!(spatial instanceof LightProbeGizmo probe) || probe.supportsRotation());
+    }
+
     public void selectedSpatialTransformed() {
         if (editTool != null) {
             editTool.updateToolsTransformation();
@@ -272,8 +285,7 @@ public class SceneComposerToolController extends SceneToolController {
             return;
         }
         super.doUpdateSelection(spatial);
-        if (spatial instanceof com.jme3.environment.gi.GiProbeVolume
-                && editTool instanceof com.jme3.gde.scenecomposer.tools.RotateTool) {
+        if (editTool instanceof com.jme3.gde.scenecomposer.tools.RotateTool && !canRotate(spatial)) {
             doEnableEditTool(new com.jme3.gde.scenecomposer.tools.MoveTool());
         } else if (editTool != null) {
             editTool.doUpdateToolsTransformation();
@@ -332,8 +344,7 @@ public class SceneComposerToolController extends SceneToolController {
 
     public void setSelected(Spatial selected) {
         this.selected = selected;
-        if (selected instanceof com.jme3.environment.gi.GiProbeVolume
-                && editTool instanceof com.jme3.gde.scenecomposer.tools.RotateTool) {
+        if (editTool instanceof com.jme3.gde.scenecomposer.tools.RotateTool && !canRotate(selected)) {
             doEnableEditTool(new com.jme3.gde.scenecomposer.tools.MoveTool());
         }
     }
@@ -634,6 +645,40 @@ public class SceneComposerToolController extends SceneToolController {
 
     public Spatial getMarker(AbstractSceneExplorerNode node) {
         return node == null ? null : nonSpatialMarkers.get(node);
+    }
+
+    /**
+     * Picks visible reflection probe centers in front of the nearest scene hit.
+     * Called on the render thread. Pass positive infinity if the ray missed the scene.
+     * <pre>
+     * 第一步：显示编辑辅助和反射探针，点击探针中心球选中探针。
+     * 第二步：球形区域用 W 平移、R 调整半径。切换为盒形后可用 E 旋转范围。
+     * </pre>
+     */
+    public JmeLightProbe pickReflectionProbe(Camera camera, Vector2f pointer, float sceneHitDistance) {
+        if (nonSpatialMarkers.isEmpty()) {
+            return null;
+        }
+        SceneApplication app = SceneApplication.getApplication();
+        if (!app.isEditorHelpersVisible() || !app.isLightGizmosVisible(Light.Type.Probe)) {
+            return null;
+        }
+        Ray ray = SceneEditTool.pickRay(camera, pointer);
+        JmeLightProbe nearest = null;
+        CollisionResults hits = new CollisionResults();
+        for (var entry : nonSpatialMarkers.entrySet()) {
+            if (entry.getKey() instanceof JmeLightProbe node && entry.getValue() instanceof LightProbeGizmo marker
+                    && marker.getParent() == nonSpatialMarkersNode && isAttachedLight(node)) {
+                hits.clear();
+                marker.getPickGeometry().collideWith(ray, hits);
+                CollisionResult hit = hits.getClosestCollision();
+                if (hit != null && hit.getDistance() < sceneHitDistance) {
+                    nearest = node;
+                    sceneHitDistance = hit.getDistance();
+                }
+            }
+        }
+        return nearest;
     }
 
     // A newly selected light can arrive before the Explorer's marker refresh.

@@ -9,6 +9,7 @@ import com.jme3.gde.core.sceneexplorer.nodes.JmeNode;
 import com.jme3.gde.core.undoredo.AbstractUndoableSceneEdit;
 import com.jme3.gde.scenecomposer.SceneComposerToolController;
 import com.jme3.gde.scenecomposer.SceneEditTool;
+import com.jme3.gde.scenecomposer.gizmo.light.LightProbeGizmo;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
@@ -68,8 +69,13 @@ public class ScaleTool extends SceneEditTool {
                 } else {
                     Vector3f worldAxis = axisMarker.getWorldRotation().mult(pickedMarker);
                     axisDrag = AxisTranslationDrag.forScale(camera, axisMarker.getWorldTranslation(), worldAxis, screenCoord);
-                    localScaleAxis = toolController.getSelectedSpatial().getWorldRotation().inverse()
-                            .mult(worldAxis).multLocal(.5f);
+                    Spatial selected = toolController.getSelectedSpatial();
+                    if (selected instanceof LightProbeGizmo probe && !probe.supportsRotation()) {
+                        // A sphere has one radius, including when the handles use camera axes.
+                        localScaleAxis = new Vector3f(.5f, .5f, .5f);
+                    } else {
+                        localScaleAxis = selected.getWorldRotation().inverse().mult(worldAxis).multLocal(.5f);
+                    }
                 }
                 startScale = toolController.getSelectedSpatial().getLocalScale().clone();
                 lastScale = startScale.clone();
@@ -108,7 +114,8 @@ public class ScaleTool extends SceneEditTool {
                 return;
             }
             toolController.updateSelectedScale(scale, pickedMarker);
-            lastScale = scale;
+            Spatial selected = toolController.getSelectedSpatial();
+            lastScale = selected instanceof LightProbeGizmo ? selected.getLocalScale() : scale;
             updateToolsTransformation();
         }
     }

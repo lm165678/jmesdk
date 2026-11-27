@@ -1,3 +1,9 @@
+## 2026-11-28 Reflection Probe transforms in SceneComposer
+
+- Select a Reflection Probe in Scene Explorer or click its visible center marker. W moves the world-space capture point. R changes a spherical probe's radius. In Properties, switch **Influence shape** to **OrientedBox** for independent half extents and E rotation of the influence volume. Moving a probe keeps its captured environment until **Refresh maps** is requested. Save the scene to persist the edits. New probes retain their spherical default.
+- The old translation callback read the previous world position before applying the drag. The marker now writes the requested position through its parent's transform, and its wire outline follows the actual authored shape. Shape switching and transform undo/redo preserve center, extents and box orientation. The center marker respects scene hit depth and helper visibility.
+- SDK baseline `11fd1049d` with engine `5aebfee85`. On the old path the isolated W drag snapped back for a probe while Point and Spot passed. Targeted JDK 25 compilation and the isolated AWT/OpenGL `TransformGizmoSmoke` passed W/R for spheres, W/E/R for boxes, picking, undo/redo, J3O round trips, and the existing gizmo checks. The NetBeans property-sheet check also passed shape and property undo/redo across area replacement. Logs: `build/reflection-probe-gizmo-test` and `build/probe-inspector-check`. No full SDK build or deployment.
+
 ## 2026-11-27 opaque motion-vector pass for TAA and FSR2
 
 - SceneComposer Post processing now exposes Opaque velocity pass alongside the global controls. GBufferPass is the default. Separate Pass draws opaque motion separately. In JME discussions, the user also uses BasePass to mean GBufferPass. The selector is available with TAA or supported FSR2 and respects the global HDR/FPP and legacy-reference switches. It writes the same preference to both filters and saves it with the scene's WorldSettings.

@@ -31,97 +31,80 @@
  */
 package com.jme3.gde.scenecomposer.gizmo.light;
 
-import com.jme3.bounding.BoundingSphere;
-import com.jme3.bounding.BoundingVolume;
 import com.jme3.gde.core.sceneexplorer.nodes.JmeLightProbe;
 import com.jme3.gde.scenecomposer.gizmo.NodeCallback;
 import com.jme3.light.LightProbe;
+import com.jme3.light.OrientedBoxProbeArea;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.scene.Geometry;
 
 /**
- * Updates the marker's position whenever the light probe has moved. 
- * Also update the gizmo radius according to the probe radius.
- * Each Gizmo extends NodeCallback, so it is notified, when it's moved
- * by the Scene Composer Tools.
+ * Maps the editor handles to a reflection probe's capture position and influence area.
+ * The probe stores world coordinates. The marker is attached to an editor-only parent.
+ * <p>
+ * 第一步：选择反射探针，用移动工具改变捕获点。第二步：球形探针缩放改变半径；
+ * 在属性中选择 OrientedBox 后，可以旋转范围或沿单轴改变半尺寸。
+ * 第三步：移动后如需更新反射内容，使用 Refresh maps，再保存场景。
  */
 public class LightProbeGizmo extends NodeCallback {
 
-    private final LightProbe lightProbe;
-    private final JmeLightProbe jmeProbe;    
+    private final LightProbe probe;
 
-    LightProbeGizmo(JmeLightProbe jmeProbe) {
-        super("point light callback", true, false, false);
-        this.jmeProbe = jmeProbe;
-        lightProbe = jmeProbe.getLightProbe();
-    }
-    
-    protected float getRadius() {
-        // Influence bounds exist before the first bake, too.
-        return lightProbe.getArea().getRadius();
+    LightProbeGizmo(JmeLightProbe node) {
+        super("Reflection Probe", true, false, false);
+        probe = node.getLightProbe();
     }
 
-    /**
-     * Handles the SceneComposers Translation "Requests".
-     * Essentially this is called when setLocalTranslation is invoked on the Gizmo.
-     * We then need to ensure that the Properties update and that the light
-     * itself updates (since the SceneComposer actually works with our Gizmos).
-     * 
-     * @param oldTranslation The Translation as it was before
-     * @param newTranslation The Translation as it is now
-     */
+    public boolean supportsRotation() {
+        return probe.getArea() instanceof OrientedBoxProbeArea;
+    }
+
+    /** Only the center marker should intercept viewport picks. */
+    public Geometry getPickGeometry() {
+        return (Geometry) getChild(0);
+    }
+
     @Override
     public void onTranslation(Vector3f oldTranslation, Vector3f newTranslation) {
-        // For lights, we're always interested in the WorldTranslation
-        lightProbe.setPosition(getWorldTranslation());
-        jmeProbe.setValue("position", lightProbe.getPosition());
+        // NodeCallback delivers the requested local position before applying it.
+        var parent = getParent();
+        probe.setPosition(parent == null ? newTranslation : parent.localToWorld(newTranslation, null));
     }
 
-    /**
-     * Handles the SceneComposers Scale "Requests".
-     * Essentially this is called when setLocalScale is invoked on the Gizmo.
-     * We then need to ensure that the Propertries update and that the light
-     * itself updates (since the SceneComposer actually works with our Gizmos).
-     * 
-     * @param oldScale The Scale as it was before
-     * @param newScale The Scale as it is now
-     */
-    @Override
-    public void onResize(Vector3f oldScale, Vector3f newScale) {
-        jmeProbe.getLightProbe().getArea().setRadius(LightGizmoFactory.scaleToRadius(newScale));
-    }
-
-    /**
-     * Handles the SceneComposers Rotate "Requests".
-     * Essentially this is called when setLocalRotation is invoked on the Gizmo.
-     * We then need to ensure that the Properties update and that the light
-     * itself updates (since the SceneComposer actually works with our Gizmos).
-     * 
-     * @param oldRotation The Rotation as it was before
-     * @param newRotation The Rotation as it is now
-     */
     @Override
     public void onRotation(Quaternion oldRotation, Quaternion newRotation) {
-        // Does not make sense.
+        if (probe.getArea() instanceof OrientedBoxProbeArea box) {
+            var parent = getParent();
+            box.setRotation(parent == null ? newRotation : parent.getWorldRotation().mult(newRotation));
+            silentLocalRotation(newRotation);
+        }
     }
-    
-    
-    // Convert Radius to a fake "scale"
+
+    @Override
+    public void onResize(Vector3f oldScale, Vector3f newScale) {
+        // Zero extent makes the shader's inverse-radius calculation singular.
+        Vector3f extent = new Vector3f(Math.max(.001f, newScale.x),
+                Math.max(.001f, newScale.y), Math.max(.001f, newScale.z));
+        if (probe.getArea() instanceof OrientedBoxProbeArea box) {
+            box.setExtent(extent);
+        } else {
+            probe.getArea().setRadius(LightGizmoFactory.scaleToRadius(extent));
+        }
+    }
+
+    // Handles edit dimensions in world units. The fixed-size center icon does not inherit them.
     @Override
     public Vector3f getLocalScale() {
-        float r = getRadius();
-        return new Vector3f(r, r, r);
+        if (probe.getArea() instanceof OrientedBoxProbeArea box) {
+            return box.getExtent().clone();
+        }
+        float radius = probe.getArea().getRadius();
+        return new Vector3f(radius, radius, radius);
     }
 
     @Override
     public Vector3f getWorldScale() {
-        float r = getRadius();
-        return new Vector3f(r, r, r);
+        return getLocalScale();
     }
-
-    @Override
-    public BoundingVolume getWorldBound() {
-        return new BoundingSphere(getRadius(), lightProbe.getPosition());
-    }
-
 }

@@ -16,8 +16,11 @@ import com.jme3.input.KeyInput;
 import com.jme3.input.event.KeyInputEvent;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
+import com.jme3.light.LightProbe;
+import com.jme3.light.OrientedBoxProbeArea;
 import com.jme3.light.PointLight;
 import com.jme3.light.SpotLight;
+import com.jme3.math.Transform;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
@@ -484,7 +487,15 @@ public final class TransformGizmoSmoke {
         var explorer = explorerRef.get();
         var location = new Vector3f(3, 2, -4);
         try {
-            for (Light light : List.of(new DirectionalLight(), new PointLight(location), new SpotLight(location, Vector3f.UNIT_Z))) {
+            var sphere = new LightProbe();
+            sphere.setPosition(location.clone());
+            sphere.getArea().setRadius(3f);
+            var box = new LightProbe();
+            box.setAreaType(LightProbe.AreaType.OrientedBox);
+            box.setPosition(location.clone());
+            ((OrientedBoxProbeArea) box.getArea()).setExtent(new Vector3f(2, 3, 4));
+            for (Light light : List.of(new DirectionalLight(), new PointLight(location),
+                    new SpotLight(location, Vector3f.UNIT_Z), sphere, box)) {
                 app.enqueue(() -> {
                     root.addLight(light);
                     return null;
@@ -504,16 +515,23 @@ public final class TransformGizmoSmoke {
                     var marker = (Node) markerField.get(toolField.get(controller));
                     check(selected != null && marker.getLocalCullHint() == Spatial.CullHint.Inherit,
                             "Selected light requires a second click or pointer event: " + light.getType());
-                    check(selected.getClass().getSimpleName().equals(light.getType() + "LightGizmo"),
+                    String gizmo = light instanceof LightProbe ? "LightProbeGizmo" : light.getType() + "LightGizmo";
+                    check(selected.getClass().getSimpleName().equals(gizmo),
                             "Previous transform target survived selection of " + light.getType());
                     check(marker.getLocalTranslation().equals(selected.getWorldTranslation()), "Wrong handle pivot");
-                    if (light instanceof PointLight || light instanceof SpotLight) {
+                    if (light instanceof PointLight || light instanceof SpotLight || light instanceof LightProbe) {
                         check(location.equals(marker.getLocalTranslation()), "Handle did not use the drop position");
                     }
                     return null;
                 }).get(15, TimeUnit.SECONDS);
-                if (light instanceof PointLight || light instanceof SpotLight) {
+                if (light instanceof PointLight || light instanceof SpotLight || light instanceof LightProbe) {
                     verifyLightDrag(app, controller, explorerRoot, toolField, markerField, light);
+                }
+                if (light instanceof LightProbe probe) {
+                    verifyProbeAreaDrag(app, controller, explorerRoot, toolField, markerField, probe, KeyInput.KEY_R);
+                    if (probe.getArea() instanceof OrientedBoxProbeArea) {
+                        verifyProbeAreaDrag(app, controller, explorerRoot, toolField, markerField, probe, KeyInput.KEY_E);
+                    }
                 }
             }
         } finally {
@@ -531,6 +549,25 @@ public final class TransformGizmoSmoke {
             Camera camera = app.getOverlayView().getCamera();
             camera.setLocation(start.add(0, 0, 15));
             camera.lookAt(start, Vector3f.UNIT_Y);
+            if (light instanceof LightProbe probe) {
+                var center = screen(camera, start);
+                var hit = controller.pickReflectionProbe(camera, center, Float.POSITIVE_INFINITY);
+                check(hit != null && hit.getLightProbe() == probe, "Clicking the probe center missed it");
+                check(controller.pickReflectionProbe(camera, center, 1f) == null,
+                        "Probe intercepted a click through nearer scene geometry");
+                var outsideIcon = screen(camera, start.add(-2f, 0, 0));
+                check(controller.pickReflectionProbe(camera, outsideIcon, Float.POSITIVE_INFINITY) == null,
+                        "Probe influence volume intercepted a click outside its icon");
+                var toggle = SceneApplication.class.getDeclaredMethod("setEditorHelpersVisibleInThread", boolean.class);
+                toggle.setAccessible(true);
+                toggle.invoke(app, false);
+                try {
+                    check(controller.pickReflectionProbe(camera, center, Float.POSITIVE_INFINITY) == null,
+                            "Hidden probe center was still pickable");
+                } finally {
+                    toggle.invoke(app, true);
+                }
+            }
             controller.doKeyPressed(new KeyInputEvent(KeyInput.KEY_W, '\0', true, false));
             var move = (MoveTool) toolField.get(controller);
             var marker = (Node) markerField.get(move);
@@ -566,7 +603,81 @@ public final class TransformGizmoSmoke {
     }
 
     private static Vector3f lightPosition(Light light) {
+        if (light instanceof LightProbe probe) {
+            return probe.getPosition();
+        }
         return light instanceof PointLight point ? point.getPosition() : ((SpotLight) light).getPosition();
+    }
+
+    private static void verifyProbeAreaDrag(SceneApplication app, SceneComposerToolController controller,
+            JmeNode explorer, java.lang.reflect.Field toolField, java.lang.reflect.Field markerField,
+            LightProbe probe, int key) throws Exception {
+        Transform before = probeTransform(probe);
+        Transform after = app.enqueue(() -> {
+            Camera camera = app.getOverlayView().getCamera();
+            camera.setLocation(probe.getPosition().add(0, 0, 15));
+            camera.lookAt(probe.getPosition(), Vector3f.UNIT_Y);
+            controller.doKeyPressed(new KeyInputEvent(key, '\0', true, false));
+            var tool = (SceneEditTool) toolField.get(controller);
+            var marker = (Node) markerField.get(tool);
+            marker.getParent().updateGeometricState();
+            Vector2f press;
+            Vector2f release;
+            if (key == KeyInput.KEY_R) {
+                press = screen(camera, marker.getChild("boxX").getWorldTranslation());
+                release = press.add(new Vector2f(48, 0));
+            } else {
+                var ring = marker.getChild("circleXY");
+                float diagonal = (float) Math.sqrt(2);
+                press = screen(camera, ring.localToWorld(new Vector3f(diagonal, diagonal, 0), null));
+                release = screen(camera, ring.localToWorld(new Vector3f(-diagonal, diagonal, 0), null));
+            }
+            tool.actionPrimary(press, true, explorer, null);
+            tool.draggedPrimary(release, true, explorer, null);
+            tool.actionPrimary(release, false, explorer, null);
+            controller.getSelectedSpatial().updateLogicalState(0);
+            controller.update(0);
+            Transform changed = probeTransform(probe);
+            check(changed.getTranslation().equals(before.getTranslation()), "Resizing or rotating moved the probe");
+            if (key == KeyInput.KEY_R) {
+                check(changed.getScale().x > before.getScale().x + .01f, "Scale drag did not resize the probe");
+                if (probe.getArea() instanceof OrientedBoxProbeArea) {
+                    check(before.getScale().y == changed.getScale().y && before.getScale().z == changed.getScale().z,
+                            "Dragging one box axis changed the other extents");
+                }
+            } else {
+                check(Math.abs(changed.getRotation().dot(before.getRotation())) < .99f, "Box rotation was discarded");
+                check(changed.getScale().equals(before.getScale()), "Box rotation changed the extents");
+            }
+            controller.doKeyPressed(new KeyInputEvent(key, '\0', false, false));
+            return changed;
+        }).get(15, TimeUnit.SECONDS);
+        var history = Lookup.getDefault().lookup(SceneUndoRedoManager.class);
+        SwingUtilities.invokeAndWait(history::undo);
+        app.enqueue(() -> {
+            check(probeTransform(probe).equals(before), "Undo did not restore the probe influence area");
+            return null;
+        }).get(15, TimeUnit.SECONDS);
+        SwingUtilities.invokeAndWait(history::redo);
+        app.enqueue(() -> {
+            check(probeTransform(probe).equals(after), "Redo did not restore the probe influence area");
+            var restored = com.jme3.export.binary.BinaryExporter.saveAndLoad(app.getAssetManager(), probe);
+            check(restored.getAreaType() == probe.getAreaType() && probeTransform(restored).equals(after),
+                    "The edited probe influence area failed its J3O round trip");
+            return null;
+        }).get(15, TimeUnit.SECONDS);
+        System.out.println("REFLECTION_PROBE_TRANSFORM_PASS " + probe.getAreaType() + " key=" + key);
+    }
+
+    private static Transform probeTransform(LightProbe probe) {
+        var result = new Transform(probe.getPosition());
+        if (probe.getArea() instanceof OrientedBoxProbeArea box) {
+            result.setRotation(box.getRotation());
+            result.setScale(box.getExtent());
+        } else {
+            result.setScale(probe.getArea().getRadius());
+        }
+        return result;
     }
 
     private static float screenRadius(Camera camera, Node marker, int logicalHeight) {
