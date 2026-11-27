@@ -23,6 +23,8 @@ import javax.swing.SpinnerNumberModel;
  * 第三步：Half-resolution GI 默认关闭；应用后对照边缘、薄墙和曲面。
  * 完整回退默认开启；关闭仅作性能对照，重建失败处改用邻近缓存，可能漏光。
  * 第四步：保存场景 J3O；游戏挂载后恢复开关，关闭可回退全分辨率，无须重烘焙。
+ * 第五步：GI specular occlusion 默认关闭；勾选后应用，在当前预览中切换宏变体。
+ * 保存 J3O 后游戏自动恢复，无须逐个设置材质；取消勾选并应用恢复原反射。
  */
 final class EditorGiStreamingPanel extends JPanel implements SceneListener {
     private final JSpinner distance = new JSpinner(new SpinnerNumberModel(
@@ -37,6 +39,7 @@ final class EditorGiStreamingPanel extends JPanel implements SceneListener {
     private final JCheckBox fullFallback = new JCheckBox(EditorMessages.text("GiFullFallback"), true);
     private final JCheckBox singleVisibility = new JCheckBox(EditorMessages.text("GiSingleVisibility"));
     private final JCheckBox octahedral = new JCheckBox(EditorMessages.text("GiOctahedralIrradiance"));
+    private final JCheckBox specularOcclusion = new JCheckBox(EditorMessages.text("GiSpecularOcclusion"));
     private SceneRequest scene;
 
     EditorGiStreamingPanel() {
@@ -54,6 +57,8 @@ final class EditorGiStreamingPanel extends JPanel implements SceneListener {
         octahedral.setToolTipText(EditorMessages.text("GiOctahedralIrradianceHint"));
         add(singleVisibility);
         add(octahedral);
+        specularOcclusion.setToolTipText(EditorMessages.text("GiSpecularOcclusionHint"));
+        add(specularOcclusion);
         halfGi.addActionListener(event -> fullFallback.setEnabled(halfGi.isEnabled() && halfGi.isSelected()));
         add(defaults);
         add(apply);
@@ -77,6 +82,7 @@ final class EditorGiStreamingPanel extends JPanel implements SceneListener {
         halfGi.setEnabled(editable);
         singleVisibility.setEnabled(editable);
         octahedral.setEnabled(editable);
+        specularOcclusion.setEnabled(editable);
         fullFallback.setEnabled(editable && halfGi.isSelected());
         apply.setEnabled(editable);
         defaults.setEnabled(editable);
@@ -88,15 +94,17 @@ final class EditorGiStreamingPanel extends JPanel implements SceneListener {
 
     private void showSettings(GiStreaming settings, boolean halfResolution) {
         showSettings(settings, halfResolution, true, WorldSettings.DEFAULT_SINGLE_PROBE_VISIBILITY,
-                WorldSettings.DEFAULT_OCTAHEDRAL_PROBE_IRRADIANCE);
+                WorldSettings.DEFAULT_OCTAHEDRAL_PROBE_IRRADIANCE, false);
     }
 
-    private void showSettings(GiStreaming settings, boolean halfResolution, boolean fallback, boolean single, boolean oct) {
+    private void showSettings(GiStreaming settings, boolean halfResolution, boolean fallback, boolean single,
+            boolean oct, boolean specular) {
         fullFallback.setSelected(fallback);
         fullFallback.setEnabled(halfGi.isEnabled() && halfResolution);
         halfGi.setSelected(halfResolution);
         singleVisibility.setSelected(single);
         octahedral.setSelected(oct);
+        specularOcclusion.setSelected(specular);
         distance.setValue((double) settings.getPreloadDistance());
         fine.setValue(settings.getMaxFineProbes());
         atlas.setValue(settings.getAtlasMiB());
@@ -107,6 +115,7 @@ final class EditorGiStreamingPanel extends JPanel implements SceneListener {
         boolean fallback = fullFallback.isSelected();
         boolean single = singleVisibility.isSelected();
         boolean oct = octahedral.isSelected();
+        boolean specular = specularOcclusion.isSelected();
         SceneRequest request = scene;
         if (request == null) {
             return;
@@ -128,6 +137,7 @@ final class EditorGiStreamingPanel extends JPanel implements SceneListener {
             world.setProbeGiFullFallback(fallback);
             world.setSingleProbeVisibility(single);
             world.setOctahedralProbeIrradiance(oct);
+            world.setGiSpecularOcclusionEnabled(specular);
             EventQueue.invokeLater(() -> request.getDataObject().setModified(true));
             return null;
         });
@@ -144,10 +154,11 @@ final class EditorGiStreamingPanel extends JPanel implements SceneListener {
             boolean fallback = world == null || world.isProbeGiFullFallback();
             boolean single = world == null ? WorldSettings.DEFAULT_SINGLE_PROBE_VISIBILITY : world.isSingleProbeVisibility();
             boolean oct = world == null ? WorldSettings.DEFAULT_OCTAHEDRAL_PROBE_IRRADIANCE : world.isOctahedralProbeIrradiance();
+            boolean specular = world != null && world.isGiSpecularOcclusionEnabled();
             EventQueue.invokeLater(() -> {
                 if (isDisplayable() && current == app.getCurrentSceneRequest()) {
                     scene = current;
-                    showSettings(values, halfResolution, fallback, single, oct);
+                    showSettings(values, halfResolution, fallback, single, oct, specular);
                     setEditable(current != null && current.getDataObject() != null && current.getRootNode() != null);
                 }
             });

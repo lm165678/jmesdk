@@ -65,6 +65,8 @@ final class GiPreview implements AutoCloseable {
         WorldSettings previewWorld = root == null ? null : root.getControl(WorldSettings.class);
         app.getViewPort().setHalfResolutionProbeGi(previewWorld != null && previewWorld.isHalfResolutionProbeGi());
         app.getViewPort().setProbeGiFullFallback(previewWorld == null || previewWorld.isProbeGiFullFallback());
+        app.getViewPort().setGiSpecularOcclusionEnabled(previewWorld != null && previewWorld.isEnabled()
+                && previewWorld.isGiSpecularOcclusionEnabled());
         if (root == null || !app.isGiPreviewEnabled()) {
             close();
             status = "GI preview disabled";
