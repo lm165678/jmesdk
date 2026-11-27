@@ -45,8 +45,9 @@ import java.nio.FloatBuffer;
 import java.nio.ShortBuffer;
 
 /**
- * A spherical reflection-probe outline with one horizontal and one vertical great circle.
- * 第一步：选中球形反射探针，用水平和竖直两个圆环观察影响范围。第二步：缩放调整实际半径。
+ * A spherical reflection-probe outline with one horizontal and two perpendicular vertical great circles.
+ * 第一步：选中球形反射探针，用一个水平环和两个互相垂直的竖直环观察影响范围。
+ * 第二步：缩放调整实际半径。
  *
  * @author nehon
  */
@@ -55,9 +56,9 @@ public class ProbeRadiusShape extends Mesh {
     private static final int RADIAL_SAMPLES = 64;
 
     public ProbeRadiusShape() {
-        FloatBuffer positions = BufferUtils.createVector3Buffer(2 * RADIAL_SAMPLES);
-        ShortBuffer indices = BufferUtils.createShortBuffer(2 * RADIAL_SAMPLES * 2);
-        for (int circle = 0; circle < 2; circle++) {
+        FloatBuffer positions = BufferUtils.createVector3Buffer(3 * RADIAL_SAMPLES);
+        ShortBuffer indices = BufferUtils.createShortBuffer(3 * RADIAL_SAMPLES * 2);
+        for (int circle = 0; circle < 3; circle++) {
             int first = circle * RADIAL_SAMPLES;
             for (int sample = 0; sample < RADIAL_SAMPLES; sample++) {
                 float angle = FastMath.TWO_PI * sample / RADIAL_SAMPLES;
@@ -65,6 +66,8 @@ public class ProbeRadiusShape extends Mesh {
                 float b = FastMath.sin(angle);
                 if (circle == 0) {
                     positions.put(a).put(b).put(0);
+                } else if (circle == 1) {
+                    positions.put(0).put(a).put(b);
                 } else {
                     positions.put(b).put(0).put(a);
                 }
