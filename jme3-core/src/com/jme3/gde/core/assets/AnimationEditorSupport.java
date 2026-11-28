@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.swing.AbstractAction;
 import javax.swing.Action;
+import org.netbeans.api.progress.ProgressHandle;
 import org.openide.DialogDisplayer;
 import org.openide.NotifyDescriptor;
 import org.openide.awt.Actions;
@@ -226,30 +227,52 @@ public final class AnimationEditorSupport {
      * rename while still allowing writes, so that case uses the NetBeans locked stream.
      * The stream fallback keeps a backup and restores it on failure; a failed restore
      * retains the backup and reports its path. It is not crash-atomic.
+     * Direct saves own their progress handle; queued saves reuse the handle that
+     * already reports time waiting for the scene thread.
      */
     static void saveSnapshot(BinaryModelDataObject data, Spatial root) throws java.io.IOException {
+        saveSnapshot(data, root, null);
+    }
+
+    static void saveSnapshot(BinaryModelDataObject data, Spatial root, ProgressHandle progress) throws java.io.IOException {
         java.io.File file = org.openide.filesystems.FileUtil.toFile(data.getPrimaryFile());
         if (file == null) {
             throw new java.io.IOException(text("Animation.Animation_editor_requires_a_local_J3O_file"));
         }
-        ModelTexturePreparation.prepareMissing(root, data.getLookup().lookup(ProjectAssetManager.class));
-        java.nio.file.Path destination = file.toPath();
-        java.nio.file.Path temporary = java.nio.file.Files.createTempFile(destination.getParent(), ".animation-", ".tmp");
-        try (org.openide.filesystems.FileLock lock = data.getPrimaryFile().lock()) {
-            new com.jme3.export.binary.BinaryExporter().save(root, temporary.toFile());
-            try {
-                java.nio.file.Files.move(temporary, destination, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            } catch (java.nio.file.AtomicMoveNotSupportedException exception) {
-                replaceContents(data.getPrimaryFile(), lock, temporary, destination);
-            } catch (java.nio.file.AccessDeniedException exception) {
-                replaceContents(data.getPrimaryFile(), lock, temporary, destination);
-            }
-        } finally {
-            java.nio.file.Files.deleteIfExists(temporary);
+        boolean ownsProgress = progress == null;
+        if (ownsProgress) {
+            progress = ProgressHandle.createHandle("Saving " + data.getPrimaryFile().getNameExt());
+            progress.start(3);
+        } else {
+            progress.switchToDeterminate(3);
         }
-        data.getPrimaryFile().refresh();
-        data.setModified(false);
+        try {
+            progress.progress("Checking texture assets", 0);
+            ModelTexturePreparation.prepareMissing(root, data.getLookup().lookup(ProjectAssetManager.class));
+            java.nio.file.Path destination = file.toPath();
+            java.nio.file.Path temporary = java.nio.file.Files.createTempFile(destination.getParent(), ".animation-", ".tmp");
+            try (org.openide.filesystems.FileLock lock = data.getPrimaryFile().lock()) {
+                progress.progress("Writing scene", 1);
+                new com.jme3.export.binary.BinaryExporter().save(root, temporary.toFile());
+                progress.progress("Replacing scene file", 2);
+                try {
+                    java.nio.file.Files.move(temporary, destination, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } catch (java.nio.file.AtomicMoveNotSupportedException exception) {
+                    replaceContents(data.getPrimaryFile(), lock, temporary, destination);
+                } catch (java.nio.file.AccessDeniedException exception) {
+                    replaceContents(data.getPrimaryFile(), lock, temporary, destination);
+                }
+            } finally {
+                java.nio.file.Files.deleteIfExists(temporary);
+            }
+            data.getPrimaryFile().refresh();
+            data.setModified(false);
+        } finally {
+            if (ownsProgress) {
+                progress.finish();
+            }
+        }
     }
 
     private static void replaceContents(org.openide.filesystems.FileObject file,

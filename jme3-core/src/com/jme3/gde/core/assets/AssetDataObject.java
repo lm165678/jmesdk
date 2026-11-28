@@ -85,23 +85,37 @@ public class AssetDataObject extends MultiDataObject {
     protected final List<FileObject> assetList = new LinkedList<FileObject>();
     protected final List<AssetKey> assetKeyList = new LinkedList<AssetKey>();
     protected final List<AssetKey> failedList = new LinkedList<AssetKey>();
+    private final ThreadLocal<ProgressHandle> queuedSaveProgress = new ThreadLocal<>();
     protected SaveCookie saveCookie = new SaveCookie() {
         public void save() throws IOException {
-            //TODO: On OpenGL thread? -- safest way.. with get()?
-            SceneApplication.getApplication().enqueue(new Callable() {
-                public Object call() throws Exception {
-                    SceneApplication.getApplication().flushEditorCollision();
-                    try {
-                        SceneApplication.getApplication().saveEditorDisplayOutput(AssetDataObject.this);
-                        saveAsset();
-                    } catch (IOException failure) {
-                        logger.log(Level.WARNING, "Could not save " + getPrimaryFile().getNameExt(), failure);
-                        DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(
-                                failure.getMessage(), NotifyDescriptor.ERROR_MESSAGE));
+            ProgressHandle progress = ProgressHandle.createHandle("Saving " + getPrimaryFile().getNameExt());
+            progress.start();
+            progress.progress("Waiting for scene thread");
+            try {
+                SceneApplication.getApplication().enqueue(new Callable() {
+                    public Object call() throws Exception {
+                        // Keep one handle visible even when an earlier render task is busy.
+                        queuedSaveProgress.set(progress);
+                        try {
+                            progress.progress("Preparing scene");
+                            SceneApplication.getApplication().flushEditorCollision();
+                            SceneApplication.getApplication().saveEditorDisplayOutput(AssetDataObject.this);
+                            saveAsset();
+                        } catch (IOException failure) {
+                            logger.log(Level.WARNING, "Could not save " + getPrimaryFile().getNameExt(), failure);
+                            DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(
+                                    failure.getMessage(), NotifyDescriptor.ERROR_MESSAGE));
+                        } finally {
+                            queuedSaveProgress.remove();
+                            progress.finish();
+                        }
+                        return null;
                     }
-                    return null;
-                }
-            });
+                });
+            } catch (RuntimeException failure) {
+                progress.finish();
+                throw failure;
+            }
         }
     };
     protected DataNode dataNode;
@@ -256,7 +270,7 @@ public class AssetDataObject extends MultiDataObject {
         SceneApplication.resetPhysicsBeforeSave(this);
         if (this instanceof BinaryModelDataObject binary && this.savable instanceof com.jme3.scene.Spatial model
                 && org.openide.filesystems.FileUtil.toFile(getPrimaryFile()) != null) {
-            AnimationEditorSupport.saveSnapshot(binary, model);
+            AnimationEditorSupport.saveSnapshot(binary, model, queuedSaveProgress.get());
             return;
         }
         final Savable savable;
@@ -269,8 +283,13 @@ public class AssetDataObject extends MultiDataObject {
         } else {
             savable = this.savable;
         }
-        ProgressHandle progressHandle = ProgressHandle.createHandle("Saving File..");
-        progressHandle.start();
+        ProgressHandle progressHandle = queuedSaveProgress.get();
+        boolean ownsProgress = progressHandle == null;
+        if (ownsProgress) {
+            progressHandle = ProgressHandle.createHandle("Saving File..");
+            progressHandle.start();
+        }
+        progressHandle.progress("Writing asset");
         BinaryExporter exp = BinaryExporter.getInstance();
 //        FileLock lock = null;
         OutputStream out = null;
@@ -296,7 +315,9 @@ public class AssetDataObject extends MultiDataObject {
                 out.close();
             }
 
-            progressHandle.finish();
+            if (ownsProgress) {
+                progressHandle.finish();
+            }
             setModified(false);
         }
         logger.log(Level.INFO, "File {0} saved successfully", getPrimaryFile().getNameExt());

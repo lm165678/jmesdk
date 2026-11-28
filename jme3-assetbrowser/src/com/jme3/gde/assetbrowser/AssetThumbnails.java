@@ -48,8 +48,9 @@ import org.openide.filesystems.FileObject;
 import org.openide.util.RequestProcessor;
 
 /**
- * Bounded, lazy thumbnails. Disk IO runs on one worker; GPU jobs run one at a
- * time on the scene thread. Private views/targets are disposed after readback;
+ * Bounded, lazy thumbnails. Disk IO and private model preparation run on one
+ * worker; GPU jobs run one at a time on the scene thread.
+ * Private views/targets are disposed after readback;
  * scene contents, camera and material state are never reused or edited.
  * Each asset records its own dependency closure and persisted file fingerprint.
  * Texture/MTL/shader edits invalidate only that asset and its known dependants.
@@ -239,8 +240,20 @@ final class AssetThumbnails implements AutoCloseable {
                     ? card(file.getExt().toUpperCase(java.util.Locale.ROOT), "OGG", new Color(89, 133, 180))
                     : waveform(loadAudio(manager, file, asset));
             case SHADER -> source(file);
-            case MODEL, MATERIAL, FILTER, GUI -> SceneApplication.getApplication().enqueue(
-                    () -> render(manager, file, asset)).get(60, TimeUnit.SECONDS);
+            case MODEL -> {
+                // This manager and its scene copies belong only to the thumbnail worker.
+                // Loading large saved scenes on the scene thread stalls the editor after saving.
+                Spatial model = manager.loadModel(asset).clone(true);
+                model.depthFirstTraversal(spatial -> {
+                    while (spatial.getNumControls() > 0) {
+                        spatial.removeControl(spatial.getControl(0));
+                    }
+                });
+                yield SceneApplication.getApplication().enqueue(
+                        () -> render(manager, file, asset, model)).get(60, TimeUnit.SECONDS);
+            }
+            case MATERIAL, FILTER, GUI -> SceneApplication.getApplication().enqueue(
+                    () -> render(manager, file, asset, null)).get(60, TimeUnit.SECONDS);
             default -> source(file);
         };
     }
@@ -301,7 +314,8 @@ final class AssetThumbnails implements AutoCloseable {
         }
     }
 
-    private BufferedImage render(ProjectAssetManager manager, FileObject file, String asset) throws Exception {
+    private BufferedImage render(ProjectAssetManager manager, FileObject file, String asset,
+            Spatial preparedModel) throws Exception {
         if (closed) {
             throw new IOException("Preview cancelled");
         }
@@ -359,12 +373,7 @@ final class AssetThumbnails implements AutoCloseable {
             } else {
                 Spatial model;
                 if (kind == AssetKind.MODEL) {
-                    model = manager.loadModel(asset).clone(true);
-                    model.depthFirstTraversal(spatial -> {
-                        while (spatial.getNumControls() > 0) {
-                            spatial.removeControl(spatial.getControl(0));
-                        }
-                    });
+                    model = preparedModel;
                 } else {
                     Geometry sphere = new Geometry("Material", new Sphere(32, 48, 1));
                     Material material = kind == AssetKind.MATERIAL
