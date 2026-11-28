@@ -227,15 +227,15 @@ public final class ModelTexturePreparation {
         Set<String> keys = new java.util.HashSet<>();
         for (Texture texture : textures(model)) {
             if (texture.getType() == Texture.Type.TwoDimensional
-                    && texture.getKey() instanceof TextureKey key && key.getClass() == TextureKey.class
-                    && keys.add(key.getName())) {
-                try {
-                    store.ensureMissingPortableBc3(key.getName(), PortableModelDds::write);
-                } catch (InterruptedException exception) {
-                    Thread.currentThread().interrupt();
-                    throw new IOException("DDS generation interrupted", exception);
-                }
+                    && texture.getKey() instanceof TextureKey key && key.getClass() == TextureKey.class) {
+                keys.add(key.getName());
             }
+        }
+        try {
+            store.ensureMissingPortableBc3Batch(keys, PortableModelDds::write);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IOException("DDS generation interrupted", exception);
         }
         assetFolder.refresh();
     }

@@ -39,7 +39,11 @@ import com.jme3.scene.Mesh;
 import com.jme3.scene.VertexBuffer.Type;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javax.swing.DefaultComboBoxModel;
+import javax.swing.SwingUtilities;
+import org.openide.util.RequestProcessor;
 
 /**
  * This is the base Panel to be used within every "New Geometry/Primitive" dialogue
@@ -49,6 +53,8 @@ import javax.swing.DefaultComboBoxModel;
  */
 public class AbstractNewGeometryPanel extends javax.swing.JPanel {
     private static final String PBR_MATERIAL_DEF = "Common/MatDefs/Light/PBRLighting.j3md";
+    private static final RequestProcessor MATERIAL_CHOICES = new RequestProcessor("Primitive material definitions", 1, true);
+    private long materialChoiceRequest;
 
     /**
      * Creates new form AbstractNewGeometryPanel
@@ -59,17 +65,44 @@ public class AbstractNewGeometryPanel extends javax.swing.JPanel {
 
     /**
      * Refreshes the ordinary geometry dialog's material choices for the current project.
-     * Call on the EDT before showing the creation dialog.
+     * Call on the EDT before showing the creation dialog. Built-ins are available
+     * immediately with PBR selected; project/dependency enumeration runs on a worker.
+     * Each invocation refreshes discovery, preserving selections made while loading
+     * and ignoring results from older requests. Failed discovery retains the built-ins.
      */
     void prepareSurfaceMaterials(ProjectAssetManager assetManager) {
+        long request = ++materialChoiceRequest;
         var definitions = new LinkedHashSet<String>();
         definitions.add(PBR_MATERIAL_DEF);
         definitions.add("Common/MatDefs/Light/Lighting.j3md");
         definitions.add("Common/MatDefs/Misc/Unshaded.j3md");
-        if (assetManager != null) {
-            definitions.addAll(Arrays.asList(assetManager.getMatDefs()));
-        }
         inMatDef.setModel(new DefaultComboBoxModel<>(definitions.toArray(String[]::new)));
+        if (assetManager == null) {
+            return;
+        }
+        MATERIAL_CHOICES.post(() -> {
+            String[] projectDefinitions;
+            try {
+                projectDefinitions = assetManager.getMatDefs();
+            } catch (RuntimeException failure) {
+                Logger.getLogger(AbstractNewGeometryPanel.class.getName())
+                        .log(Level.WARNING, "Could not find primitive material definitions", failure);
+                return;
+            }
+            SwingUtilities.invokeLater(() -> {
+                if (request != materialChoiceRequest) {
+                    return;
+                }
+                String selected = (String) inMatDef.getSelectedItem();
+                definitions.addAll(Arrays.asList(projectDefinitions));
+                if (selected != null) {
+                    definitions.add(selected);
+                }
+                var choices = new DefaultComboBoxModel<>(definitions.toArray(String[]::new));
+                choices.setSelectedItem(selected);
+                inMatDef.setModel(choices);
+            });
+        });
     }
 
     /**

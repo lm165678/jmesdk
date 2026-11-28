@@ -127,7 +127,34 @@ tasks.register('checkPlatformConfig') {
     }
 }
 
+def minieRuntime = providers.provider {
+    configurations.corelibs.files.find { it.name == 'Minie-9.0.3.jar' }
+}
+
+tasks.register('compileMinieFix', JavaCompile) {
+    // This Ant-based suite has no Java plugin to supply these task defaults.
+    sourceCompatibility = '1.8'
+    targetCompatibility = '1.8'
+    source = fileTree('patches/minie') { include '**/*.java' }
+    classpath = configurations.corelibs
+    destinationDirectory = layout.buildDirectory.dir('minie-fix/classes')
+    options.encoding = 'UTF-8'
+    options.release = 8
+}
+
+tasks.register('patchedMinie', Jar) {
+    dependsOn 'compileMinieFix'
+    archiveFileName = 'Minie-9.0.3.jar'
+    destinationDirectory = layout.buildDirectory.dir('minie-fix/lib')
+    from(tasks.named('compileMinieFix').flatMap { it.destinationDirectory })
+    from({ zipTree(minieRuntime.get()) }) {
+        exclude 'com/jme3/bullet/collision/shapes/CompoundCollisionShape.class',
+                'com/jme3/bullet/collision/shapes/MeshCollisionShape.class'
+    }
+}
+
 tasks.register('copyBaseLibs') {
+    dependsOn 'patchedMinie'
     dependsOn configurations.corelibs
     doLast {
         description = "Copies the library files needed to run the SDK to " +
@@ -162,7 +189,7 @@ tasks.register('copyBaseLibs') {
             } else if (file.name.contains("Minie") && !isSourceOrJavadoc(file.name)) {
                 // Special handling of Minie, since it doesn't follow the name convention
                 copy {
-                    from file
+                    from tasks.named('patchedMinie').flatMap { it.archiveFile }
                     into "jme3-core-baselibs/release/modules/ext/"
                 }
             } else if (file.name.contains("Heart") && !isSourceOrJavadoc(file.name)) {
@@ -182,6 +209,7 @@ tasks.register('copyBaseLibs') {
 }
 
 copyBaseLibs.inputs.files configurations.corelibs.resolve()
+copyBaseLibs.inputs.files tasks.named('patchedMinie').flatMap { it.archiveFile }
 copyBaseLibs.outputs.dir "jme3-core-baselibs/release/modules/ext/"
 copyBaseLibs.outputs.dir "jme3-core-libraries/release/modules/ext/"
 
@@ -357,9 +385,13 @@ tasks.register('copyProjectBaseLibraries', Sync) {
 }
 
 tasks.register('copyProjectLibraries', Sync) {
+    dependsOn 'patchedMinie'
     description = 'Copies third-party project libraries'
 
-    from(configurations.corelibs)
+    from(configurations.corelibs) {
+        exclude 'Minie-9.0.3.jar'
+    }
+    from(tasks.named('patchedMinie').flatMap { it.archiveFile })
     from(configurations.optlibs)
 
     exclude { details ->

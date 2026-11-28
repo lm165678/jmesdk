@@ -9,6 +9,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Properties;
 import java.util.UUID;
@@ -221,6 +222,57 @@ public final class GeneratedTextures {
             throws IOException, InterruptedException {
         return ensure(key, PORTABLE_PROFILE, true, true, (source, image, temporary, levels) ->
                 encoder.write(image, temporary, levels));
+    }
+
+    /**
+     * Checks existing save dependencies against one registry snapshot. Missing
+     * outputs use the ordinary per-key path, which revalidates ownership before
+     * writing. Existing DDS files are never regenerated for source freshness.
+     * No registry state is cached between calls. This performs file I/O and
+     * encoding; callers must keep it off the EDT and keep their model stable.
+     * <pre>
+     * // 第一步：从待保存模型收集纹理资源键，保留已有的逻辑路径。
+     * var keys = java.util.List.of("Textures/color.png", "Textures/normal.png");
+     * // 第二步：在保存任务中统一检查，只为缺失的 DDS 调用已有编码器。
+     * var store = new GeneratedTextures(Path.of("assets"));
+     * store.ensureMissingPortableBc3Batch(keys, encoder);
+     * // 第三步：检查成功后再保存 J3O；失败则保留原场景文件。
+     * // 第四步：后续保存重新读取登记表，不需要清理或恢复缓存。
+     * </pre>
+     *
+     * @param keys logical asset keys; duplicates are checked once
+     * @param encoder encoder used only for missing PNG/JPEG dependencies
+     * @throws IOException if a dependency cannot be processed
+     * @throws InterruptedException if encoding is interrupted
+     */
+    public void ensureMissingPortableBc3Batch(Iterable<String> keys, PortableBc3Encoder encoder)
+            throws IOException, InterruptedException {
+        var unique = new LinkedHashSet<String>();
+        for (String key : keys) {
+            unique.add(key);
+        }
+        if (unique.isEmpty()) {
+            return;
+        }
+        var missing = new ArrayList<String>();
+        synchronized (LOCK) {
+            Properties properties = read();
+            for (String key : unique) {
+                String id = find(properties, key);
+                String sourceName = id == null ? key : properties.getProperty(id + ".source");
+                String lower = sourceName.toLowerCase(java.util.Locale.ROOT);
+                if (!lower.endsWith(".png") && !lower.endsWith(".jpg") && !lower.endsWith(".jpeg")) {
+                    continue;
+                }
+                Path source = checked(sourceName);
+                if (existingOutput(properties, id, source) == null) {
+                    missing.add(key);
+                }
+            }
+        }
+        for (String key : missing) {
+            ensureMissingPortableBc3(key, encoder);
+        }
     }
 
     /** Restores a missing DDS named directly in a legacy J3O, if its source is registered. */
