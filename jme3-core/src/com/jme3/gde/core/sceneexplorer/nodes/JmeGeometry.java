@@ -48,10 +48,12 @@ import org.openide.util.Exceptions;
 
 /**
  * Sky lighting workflow (changes use the existing render-thread property path):
- * 第一步：选择带 SkyLightControl 的 Sky 几何体，展开 Sky lighting 属性组。
- * 第二步：修改 Sky light intensity，新建默认 0.05，0 关闭天光；不改变背景。
- * 第三步：恢复 0.05 回到新建默认，Ctrl+S 保存到 J3O；旧场景保留已保存的强度。
- * The same value is exposed on the SkyLight node. No capture is needed for
+ * 第一步：选择 Sky，Sky mode 切换纯色、纹理、Preetham 或物理大气。
+ * 第二步：Texture layout 选择 HDRI/Cubemap/SixFaces，六面可以分别编辑并保存。
+ * 第三步：EnvironmentLight 的 Off 仅关闭照明；恢复 FollowSky 后跟随可见天空。
+ * 第四步：Sun binding 默认 Automatic，跟随场景中的方向光；DirectionalLight 选择具体对象。
+ * 第五步：Manual 可直接编辑太阳高度/方位角；Ctrl+S 保存 J3O，旧场景保留原天空与强度。
+ * The same lighting value is exposed on the EnvironmentLight node. No capture is needed for
  * intensity edits; local reflection probes retain their own radiance.
  * @author normenhansen
  */
@@ -131,14 +133,20 @@ public class JmeGeometry extends JmeSpatial implements MaterialChangeListener {
         set.put(makeProperty(obj, Mesh.class, "getMesh", "Mesh"));
 
         sheet.put(set);
-        com.jme3.environment.SkyLightControl sky = obj.getControl(
-                com.jme3.environment.SkyLightControl.class);
+        com.jme3.environment.sky.SkyControl skySource = obj.getControl(com.jme3.environment.sky.SkyControl.class);
+        if (skySource != null) {
+            SkyPropertySupport.add(this, sheet, skySource.getSettings(), false);
+        }
+        com.jme3.environment.EnvironmentLightControl sky = obj.getControl(
+                com.jme3.environment.EnvironmentLightControl.class);
         if (sky != null) {
             Sheet.Set lighting = Sheet.createPropertiesSet();
             lighting.setName("SkyLighting");
-            lighting.setDisplayName("Sky lighting");
-            lighting.put(makeEmbedProperty(sky.getLight(), com.jme3.light.SkyLight.class,
-                    float.class, "getIntensity", "setIntensity", "Sky light intensity (>=0)"));
+            lighting.setDisplayName("EnvironmentLight");
+            lighting.put(makeEmbedProperty(sky.getLight(), com.jme3.light.EnvironmentLight.class,
+                    com.jme3.light.EnvironmentLight.SourceMode.class, "getSourceMode", "setSourceMode", "Source mode"));
+            lighting.put(makeEmbedProperty(sky.getLight(), com.jme3.light.EnvironmentLight.class,
+                    float.class, "getIntensity", "setIntensity", "Environment intensity (>=0)"));
             sheet.put(lighting);
         }
         return sheet;
@@ -166,6 +174,14 @@ public class JmeGeometry extends JmeSpatial implements MaterialChangeListener {
     @Override
     public void propertyChange(String type, String name, final Object before, final Object after) {
         super.propertyChange(type, name, before, after);        
+        if (!com.jme3.gde.core.properties.SceneExplorerProperty.PROP_INIT_CHANGE.equals(type)
+                && ("Sky mode".equals(name) || "Texture layout".equals(name) || "Source mode".equals(name)
+                    || "Sun binding".equals(name))) {
+            SceneApplication.getApplication().enqueue(() -> {
+                java.awt.EventQueue.invokeLater(() -> setSheet(createSheet()));
+                return null;
+            });
+        }
         if (name.equals("Material")) {           
             java.awt.EventQueue.invokeLater(new Runnable() {
 

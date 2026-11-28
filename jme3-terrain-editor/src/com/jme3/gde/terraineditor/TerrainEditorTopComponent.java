@@ -1038,7 +1038,7 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
                         terrainWizard = new CreateTerrainWizardAction(this);
                     }   terrainWizard.performAction();
                 }
-                case "Skybox" -> {
+                case "Sky", "Skybox" -> {
                     if (skyboxWizard == null) {
                         skyboxWizard = new SkyboxWizardAction(this);
                     }   skyboxWizard.performAction();
@@ -1098,6 +1098,42 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
     }
 
     public void generateSkybox(WizardDescriptor wiz) {
+
+        if (wiz.getProperty("skyCreation") != null) {
+            final JmeSpatial explorer = selectedSpat;
+            final Node parent = explorer.getLookup().lookup(Node.class);
+            SceneApplication.getApplication().enqueue(() -> {
+                Spatial sky = com.jme3.gde.terraineditor.sky.AddSkyboxAction.createConfiguredSky(
+                        SceneApplication.getApplication().getAssetManager(), wiz);
+                parent.attachChild(sky);
+                org.openide.util.Lookup.getDefault().lookup(com.jme3.gde.core.undoredo.SceneUndoRedoManager.class)
+                        .addEdit(this, new com.jme3.gde.core.undoredo.AbstractUndoableSceneEdit() {
+                    @Override
+                    public void sceneUndo() {
+                        sky.removeFromParent();
+                    }
+                    @Override
+                    public void sceneRedo() {
+                        parent.attachChild(sky);
+                    }
+                    @Override
+                    public void awtUndo() {
+                        editorController.setNeedsSave(true);
+                        explorer.refresh(false);
+                    }
+                    @Override
+                    public void awtRedo() {
+                        awtUndo();
+                    }
+                });
+                java.awt.EventQueue.invokeLater(() -> {
+                    editorController.setNeedsSave(true);
+                    explorer.refresh(false);
+                });
+                return null;
+            });
+            return;
+        }
 
         Spatial sky = null;
         final Spatial node = selectedSpat.getLookup().lookup(Spatial.class);

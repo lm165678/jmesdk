@@ -37,8 +37,6 @@ import com.jme3.light.Light;
 import com.jme3.scene.Spatial;
 import java.awt.Image;
 import java.io.IOException;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutionException;
 import javax.swing.Action;
 import org.openide.actions.DeleteAction;
 import org.openide.nodes.Children;
@@ -161,50 +159,92 @@ public class JmeLight extends AbstractSceneExplorerNode {
 
     @Override
     public boolean canDestroy() {
-        return true;
+        return !isReadOnly();
     }
 
     /**
      * Deletes this light and its owning sky, if present, on the render thread.
-     * 第一步：使用 SkyFactory 创建天空并挂到场景中，保留自动生成的 SkyLightControl。
-     * 第二步：删除 Sky 或它对应的 SkyLight；按 control.getLight() 的对象身份关联，
-     * 不按名称匹配。J3O 保存重载保持此关联；无关联的独立灯光仅删除自身。
+     * 第一步：使用 SkyFactory 创建天空，保留 EnvironmentLightControl 的对象绑定。
+     * 第二步：删除 Sky 或 EnvironmentLight；一次撤销恢复配对对象与父节点位置。
+     * 不按名称匹配。J3O 保存重载保持关联；无关联的独立灯光仅删除自身。
+     * Initial deletion is asynchronous; scene undo/redo follows the shared edit contract.
      */
     @Override
     public void destroy() throws IOException {
-        try {
-            fireSave(true);
-            SceneApplication.getApplication().enqueue(new Callable<Void>() {
-
-                public Void call() throws Exception {
-                    // SkyFactory's control owns this exact light, including after J3O reload.
-                    // Delete the associated sky on the render thread; unrelated lights stay intact.
-                    java.util.List<Spatial> skies = new java.util.ArrayList<>();
-                    spatial.depthFirstTraversal(child -> {
-                        com.jme3.environment.SkyLightControl sky = child.getControl(
-                                com.jme3.environment.SkyLightControl.class);
-                        if (sky != null && sky.getLight() == light) {
-                            skies.add(child);
-                        }
-                    });
-                    for (Spatial sky : skies) {
-                        sky.removeFromParent();
-                    }
-                    spatial.removeLight(light);
-                    return null;
+        if (!canDestroy()) {
+            throw new IOException("Read-only lights cannot be deleted.");
+        }
+        final Node explorerParent = getParentNode();
+        final SceneApplication application = SceneApplication.getApplication();
+        final com.jme3.gde.core.scene.SceneRequest request = application.getCurrentSceneRequest();
+        application.enqueue(() -> {
+            if (application.getCurrentSceneRequest() != request) {
+                return null;
+            }
+            boolean attached = false;
+            for (Light candidate : spatial.getLocalLightList()) {
+                attached |= candidate == light;
+            }
+            if (!attached) {
+                return null;
+            }
+            record Attachment(Spatial sky, com.jme3.scene.Node parent, int index) {
+            }
+            java.util.List<Attachment> skies = new java.util.ArrayList<>();
+            spatial.depthFirstTraversal(child -> {
+                com.jme3.environment.EnvironmentLightControl control = child.getControl(
+                        com.jme3.environment.EnvironmentLightControl.class);
+                if (control != null && control.getLight() == light && child.getParent() != null) {
+                    skies.add(new Attachment(child, child.getParent(), child.getParent().getChildIndex(child)));
                 }
-            }).get();
-            if (getParentNode() instanceof JmeNode) {
-                JmeNode node = ((JmeNode) getParentNode());
-                if (node != null) {
+            });
+            Runnable refresh = () -> {
+                if (explorerParent instanceof AbstractSceneExplorerNode owner) {
+                    owner.fireSave(true);
+                }
+                if (explorerParent instanceof JmeNode node) {
                     node.refresh(false);
                 }
+            };
+            for (Attachment attachment : skies) {
+                attachment.sky().removeFromParent();
             }
-        } catch (InterruptedException ex) {
-            Exceptions.printStackTrace(ex);
-        } catch (ExecutionException ex) {
-            Exceptions.printStackTrace(ex);
-        }
+            spatial.removeLight(light);
+            org.openide.util.Lookup.getDefault().lookup(com.jme3.gde.core.undoredo.SceneUndoRedoManager.class)
+                    .addEdit(this, new com.jme3.gde.core.undoredo.AbstractUndoableSceneEdit() {
+                @Override
+                public void sceneUndo() {
+                    for (Attachment attachment : skies) {
+                        attachment.parent().attachChildAt(attachment.sky(),
+                                Math.min(attachment.index(), attachment.parent().getQuantity()));
+                    }
+                    boolean present = false;
+                    for (Light candidate : spatial.getLocalLightList()) {
+                        present |= candidate == light;
+                    }
+                    if (!present) {
+                        spatial.addLight(light);
+                    }
+                }
+                @Override
+                public void sceneRedo() {
+                    for (Attachment attachment : skies) {
+                        attachment.sky().removeFromParent();
+                    }
+                    spatial.removeLight(light);
+                }
+                @Override
+                public void awtUndo() {
+                    refresh.run();
+                }
+                @Override
+                public void awtRedo() {
+                    refresh.run();
+                }
+            });
+            java.awt.EventQueue.invokeLater(refresh);
+            return null;
+        });
     }
 
     public Spatial getSpatial() {

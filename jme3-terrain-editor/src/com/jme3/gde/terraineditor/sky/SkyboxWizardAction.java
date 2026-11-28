@@ -53,10 +53,11 @@ public final class SkyboxWizardAction extends CallableSystemAction {
 
     @Override
     public void performAction() {
+        panels = null;
         WizardDescriptor wizardDescriptor = new WizardDescriptor(getPanels());
         // {0} will be replaced by WizardDesriptor.Panel.getComponent().getName()
         wizardDescriptor.setTitleFormat(new MessageFormat("{0}"));
-        wizardDescriptor.setTitle("Skybox Wizard");
+        wizardDescriptor.setTitle("Sky");
         Dialog dialog = DialogDisplayer.getDefault().createDialog(wizardDescriptor);
         dialog.setVisible(true);
         dialog.toFront();
@@ -73,8 +74,8 @@ public final class SkyboxWizardAction extends CallableSystemAction {
     private WizardDescriptor.Panel[] getPanels() {
         if (panels == null) {
             panels = new WizardDescriptor.Panel[]{
-                        new SkyboxWizardPanel1(),
-                        new SkyboxWizardPanel2()
+                        new SkyWizardPanel((com.jme3.gde.core.assets.ProjectAssetManager)
+                                com.jme3.gde.core.scene.SceneApplication.getApplication().getAssetManager())
                     };
             String[] steps = new String[panels.length];
             for (int i = 0; i < panels.length; i++) {
@@ -103,7 +104,7 @@ public final class SkyboxWizardAction extends CallableSystemAction {
 
     @Override
     public String getName() {
-        return "Start Skybox Wizard";
+        return "Sky...";
     }
 
     @Override

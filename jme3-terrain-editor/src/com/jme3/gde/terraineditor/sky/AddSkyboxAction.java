@@ -57,14 +57,15 @@ public class AddSkyboxAction extends AbstractNewSpatialWizardAction {
     private WizardDescriptor.Panel[] panels;
 
     public AddSkyboxAction() {
-        name = "Skybox..";
+        name = "Sky...";
     }
 
     @Override
     protected Object showWizard(org.openide.nodes.Node node) {
+        panels = null;
         WizardDescriptor wizardDescriptor = new WizardDescriptor(getPanels());
         wizardDescriptor.setTitleFormat(new MessageFormat("{0}"));
-        wizardDescriptor.setTitle("Skybox Wizard");
+        wizardDescriptor.setTitle("Sky");
         Dialog dialog = DialogDisplayer.getDefault().createDialog(wizardDescriptor);
         dialog.setVisible(true);
         dialog.toFront();
@@ -83,12 +84,20 @@ public class AddSkyboxAction extends AbstractNewSpatialWizardAction {
     @Override
     protected Spatial doCreateSpatial(Node parent, Object properties) {
         if (properties != null) {
-            return generateSkybox((WizardDescriptor) properties);
+            try {
+                return generateSkybox((WizardDescriptor) properties);
+            } catch (RuntimeException error) {
+                DialogDisplayer.getDefault().notifyLater(new org.openide.NotifyDescriptor.Message(
+                        "Cannot create Sky: " + error.getMessage(), org.openide.NotifyDescriptor.ERROR_MESSAGE));
+            }
         }
         return null;
     }
 
     private Spatial generateSkybox(WizardDescriptor wiz) {
+        if (wiz.getProperty("skyCreation") instanceof SkyCreationOptions) {
+            return createConfiguredSky(pm, wiz);
+        }
         if ((Boolean) wiz.getProperty("multipleTextures")) {
             Texture south = (Texture) wiz.getProperty("textureSouth");
             Texture north = (Texture) wiz.getProperty("textureNorth");
@@ -115,14 +124,23 @@ public class AddSkyboxAction extends AbstractNewSpatialWizardAction {
     }
 
     /**
+     * Creates the configured sky on the owning scene thread, without attaching it.
+     * 第一步：在 EDT 完成 SkyWizardPanel。第二步：在场景线程调用此方法。
+     * 第三步：由调用方挂接天空并登记一次场景撤销，EDT 更新 dirty 和 Explorer。
+     */
+    public static Spatial createConfiguredSky(com.jme3.asset.AssetManager assets, WizardDescriptor wizard) {
+        SkyCreationOptions options = (SkyCreationOptions) wizard.getProperty("skyCreation");
+        return SkyFactory.createSky(assets, options.createSettings(assets));
+    }
+
+    /**
      * Initialize panels representing individual wizard's steps and sets
      * various properties for them influencing wizard appearance.
      */
     private WizardDescriptor.Panel[] getPanels() {
         if (panels == null) {
             panels = new WizardDescriptor.Panel[]{
-                        new SkyboxWizardPanel1(),
-                        new SkyboxWizardPanel2()
+                        new SkyWizardPanel(pm)
                     };
             String[] steps = new String[panels.length];
             for (int i = 0; i < panels.length; i++) {

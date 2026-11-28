@@ -201,43 +201,56 @@ public class JmeSpatial extends AbstractSceneExplorerNode {
         }
     }
 
+    /**
+     * Queues initial deletion without waiting for the renderer on EDT.
+     * 第一步：删除可写场景节点。第二步：撤销恢复同一对象和原父节点顺序。
+     * Sky controls remove their paired environment light on detach and restore
+     * it on undo. Closing or switching scenes rejects a still-queued deletion.
+     */
     @Override
     public void destroy() throws IOException {
         if (!canDestroy()) {
             throw new IOException("The scene root cannot be deleted.");
         }
         final JmeNode parentExplorer = (JmeNode) getParentNode();
-        try {
-            SceneApplication.getApplication().enqueue(() -> {
-                com.jme3.scene.Node parent = spatial.getParent();
-                int index = parent.getChildIndex(spatial);
-                spatial.removeFromParent();
-                org.openide.util.Lookup.getDefault().lookup(com.jme3.gde.core.undoredo.SceneUndoRedoManager.class)
-                        .addEdit(this, new com.jme3.gde.core.undoredo.AbstractUndoableSceneEdit() {
-                    public void sceneUndo() {
-                        parent.attachChildAt(spatial, Math.min(index, parent.getQuantity()));
-                    }
-                    public void sceneRedo() {
-                        spatial.removeFromParent();
-                    }
-                    public void awtUndo() {
-                        parentExplorer.refresh(false);
-                        fireSave(true);
-                    }
-                    public void awtRedo() {
-                        awtUndo();
-                    }
-                });
+        final SceneApplication application = SceneApplication.getApplication();
+        final com.jme3.gde.core.scene.SceneRequest request = application.getCurrentSceneRequest();
+        application.enqueue(() -> {
+            if (application.getCurrentSceneRequest() != request) {
                 return null;
-            }).get();
-            fireSave(true);
-            parentExplorer.refresh(false);
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            throw new IOException(error);
-        } catch (ExecutionException error) {
-            throw new IOException(error.getCause());
-        }
+            }
+            com.jme3.scene.Node parent = spatial.getParent();
+            if (parent == null) {
+                return null;
+            }
+            int index = parent.getChildIndex(spatial);
+            spatial.removeFromParent();
+            org.openide.util.Lookup.getDefault().lookup(com.jme3.gde.core.undoredo.SceneUndoRedoManager.class)
+                    .addEdit(this, new com.jme3.gde.core.undoredo.AbstractUndoableSceneEdit() {
+                @Override
+                public void sceneUndo() {
+                    parent.attachChildAt(spatial, Math.min(index, parent.getQuantity()));
+                }
+                @Override
+                public void sceneRedo() {
+                    spatial.removeFromParent();
+                }
+                @Override
+                public void awtUndo() {
+                    parentExplorer.refresh(false);
+                    fireSave(true);
+                }
+                @Override
+                public void awtRedo() {
+                    awtUndo();
+                }
+            });
+            java.awt.EventQueue.invokeLater(() -> {
+                fireSave(true);
+                parentExplorer.refresh(false);
+            });
+            return null;
+        });
     }
 
     @Override
