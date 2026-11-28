@@ -1,3 +1,8 @@
+## 2026-11-29 final first-edit and save implementation checkpoint
+
+- Compatible implementations: engine `b23e9eaf4c63d420c1ee009defd71c64af03c834` (including static-GI fix `168b0d9ca`) and SDK `d123a09a65490c05047d13b53e3222c1626e0078`. Later handoff-only commits may follow. Both source sets are required for the measured first-edit and save improvements; export the engine before the user rebuilds the SDK. No SDK build/export/install/launch or push was performed by the agent.
+- Final read-only actual saveAsset after adding/moving Box and Quad is 479-535 ms in the workspace-copy/JFR fixture, versus 701-750 ms before the array writer change. Source TestScene2 and texture-registry hashes are unchanged. Disk-specific E: latency remains separate. The entries below distinguish rendering, encoding, UI discovery and BVH ownership changes and record their regression coverage.
+
 ## 2026-11-29 first primitive dialog and collision-BVH save safety
 
 - AbstractNewGeometryPanel installs the same PBR/Lighting/Unshaded defaults immediately, discovers project/dependency material definitions on its existing-purpose worker, then updates Swing on EDT. Late results preserve the current selection and stale project requests are ignored. Discovery refreshes on each invocation; failure retains built-ins. Cold getMatDefs takes about 415-440 ms in the fixture and now runs off EDT. Native prepareCreateSpatial measured 1721 ms before and 1.46 ms after, but fixture initialization differed, so the entire difference must not be attributed solely to enumeration. The delayed-loader regression deterministically fails with the old EDT implementation and passes with the change.
