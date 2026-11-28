@@ -9,7 +9,9 @@ import com.jme3.gde.core.util.InspectorColumns;
 import com.jme3.post.WorldSettings;
 import com.jme3.post.WorldSettings.GiStreaming;
 import com.jme3.scene.Spatial;
+import java.awt.Color;
 import java.awt.EventQueue;
+import java.text.ParseException;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JLabel;
@@ -25,6 +27,8 @@ import javax.swing.SpinnerNumberModel;
  * 第四步：保存场景 J3O；游戏挂载后恢复开关，关闭可回退全分辨率，无须重烘焙。
  * 第五步：GI specular occlusion 默认关闭；勾选后应用，在当前预览中切换宏变体。
  * 保存 J3O 后游戏自动恢复，无须逐个设置材质；取消勾选并应用恢复原反射。
+ * 第六步：Roughness start/end 默认 0.1/0.3，低于起点保留光滑反射，达到终点应用完整衰减。
+ * 范围必须满足 0 <= start < end <= 1；Apply 同时保存两端，恢复默认重置为 0.1/0.3。
  */
 final class EditorGiStreamingPanel extends JPanel implements SceneListener {
     private final JSpinner distance = new JSpinner(new SpinnerNumberModel(
@@ -40,6 +44,11 @@ final class EditorGiStreamingPanel extends JPanel implements SceneListener {
     private final JCheckBox singleVisibility = new JCheckBox(EditorMessages.text("GiSingleVisibility"));
     private final JCheckBox octahedral = new JCheckBox(EditorMessages.text("GiOctahedralIrradiance"));
     private final JCheckBox specularOcclusion = new JCheckBox(EditorMessages.text("GiSpecularOcclusion"));
+    private final JSpinner roughnessStart = new JSpinner(new SpinnerNumberModel(
+            (double) WorldSettings.DEFAULT_GI_SPECULAR_OCCLUSION_ROUGHNESS_START, 0.0, 1.0, 0.01));
+    private final JSpinner roughnessEnd = new JSpinner(new SpinnerNumberModel(
+            (double) WorldSettings.DEFAULT_GI_SPECULAR_OCCLUSION_ROUGHNESS_END, 0.0, 1.0, 0.01));
+    private final JLabel roughnessValidation = new JLabel();
     private SceneRequest scene;
 
     EditorGiStreamingPanel() {
@@ -59,6 +68,17 @@ final class EditorGiStreamingPanel extends JPanel implements SceneListener {
         add(octahedral);
         specularOcclusion.setToolTipText(EditorMessages.text("GiSpecularOcclusionHint"));
         add(specularOcclusion);
+        add(new JLabel());
+        roughnessStart.setToolTipText(EditorMessages.text("GiSpecularRoughnessStartHint"));
+        roughnessEnd.setToolTipText(EditorMessages.text("GiSpecularRoughnessEndHint"));
+        add(new JLabel(EditorMessages.text("GiSpecularRoughnessStart")));
+        add(roughnessStart);
+        add(new JLabel(EditorMessages.text("GiSpecularRoughnessEnd")));
+        add(roughnessEnd);
+        roughnessValidation.setForeground(new Color(180, 40, 40));
+        add(new JLabel(EditorMessages.text("GiSpecularRoughnessValidation")));
+        add(roughnessValidation);
+        specularOcclusion.addActionListener(event -> updateRoughnessEnablement());
         halfGi.addActionListener(event -> fullFallback.setEnabled(halfGi.isEnabled() && halfGi.isSelected()));
         add(defaults);
         add(apply);
@@ -83,6 +103,7 @@ final class EditorGiStreamingPanel extends JPanel implements SceneListener {
         singleVisibility.setEnabled(editable);
         octahedral.setEnabled(editable);
         specularOcclusion.setEnabled(editable);
+        updateRoughnessEnablement();
         fullFallback.setEnabled(editable && halfGi.isSelected());
         apply.setEnabled(editable);
         defaults.setEnabled(editable);
@@ -94,23 +115,44 @@ final class EditorGiStreamingPanel extends JPanel implements SceneListener {
 
     private void showSettings(GiStreaming settings, boolean halfResolution) {
         showSettings(settings, halfResolution, true, WorldSettings.DEFAULT_SINGLE_PROBE_VISIBILITY,
-                WorldSettings.DEFAULT_OCTAHEDRAL_PROBE_IRRADIANCE, false);
+                WorldSettings.DEFAULT_OCTAHEDRAL_PROBE_IRRADIANCE, false,
+                WorldSettings.DEFAULT_GI_SPECULAR_OCCLUSION_ROUGHNESS_START,
+                WorldSettings.DEFAULT_GI_SPECULAR_OCCLUSION_ROUGHNESS_END);
     }
 
     private void showSettings(GiStreaming settings, boolean halfResolution, boolean fallback, boolean single,
-            boolean oct, boolean specular) {
+            boolean oct, boolean specular, float start, float end) {
         fullFallback.setSelected(fallback);
         fullFallback.setEnabled(halfGi.isEnabled() && halfResolution);
         halfGi.setSelected(halfResolution);
         singleVisibility.setSelected(single);
         octahedral.setSelected(oct);
         specularOcclusion.setSelected(specular);
+        roughnessStart.setValue((double) start);
+        roughnessEnd.setValue((double) end);
+        roughnessValidation.setText("");
+        updateRoughnessEnablement();
         distance.setValue((double) settings.getPreloadDistance());
         fine.setValue(settings.getMaxFineProbes());
         atlas.setValue(settings.getAtlasMiB());
     }
 
     private void apply(GiStreaming values) {
+        float start;
+        float end;
+        try {
+            roughnessStart.commitEdit();
+            roughnessEnd.commitEdit();
+            start = ((Number) roughnessStart.getValue()).floatValue();
+            end = ((Number) roughnessEnd.getValue()).floatValue();
+            if (!Float.isFinite(start) || !Float.isFinite(end) || start < 0f || start >= end || end > 1f) {
+                throw new IllegalArgumentException("Invalid roughness range");
+            }
+        } catch (ParseException | IllegalArgumentException invalid) {
+            roughnessValidation.setText(EditorMessages.text("GiSpecularRoughnessInvalid"));
+            return;
+        }
+        roughnessValidation.setText("");
         boolean halfResolution = halfGi.isSelected();
         boolean fallback = fullFallback.isSelected();
         boolean single = singleVisibility.isSelected();
@@ -138,6 +180,7 @@ final class EditorGiStreamingPanel extends JPanel implements SceneListener {
             world.setSingleProbeVisibility(single);
             world.setOctahedralProbeIrradiance(oct);
             world.setGiSpecularOcclusionEnabled(specular);
+            world.setGiSpecularOcclusionRoughnessRange(start, end);
             EventQueue.invokeLater(() -> request.getDataObject().setModified(true));
             return null;
         });
@@ -155,15 +198,25 @@ final class EditorGiStreamingPanel extends JPanel implements SceneListener {
             boolean single = world == null ? WorldSettings.DEFAULT_SINGLE_PROBE_VISIBILITY : world.isSingleProbeVisibility();
             boolean oct = world == null ? WorldSettings.DEFAULT_OCTAHEDRAL_PROBE_IRRADIANCE : world.isOctahedralProbeIrradiance();
             boolean specular = world != null && world.isGiSpecularOcclusionEnabled();
+            float start = world == null ? WorldSettings.DEFAULT_GI_SPECULAR_OCCLUSION_ROUGHNESS_START
+                    : world.getGiSpecularOcclusionRoughnessStart();
+            float end = world == null ? WorldSettings.DEFAULT_GI_SPECULAR_OCCLUSION_ROUGHNESS_END
+                    : world.getGiSpecularOcclusionRoughnessEnd();
             EventQueue.invokeLater(() -> {
                 if (isDisplayable() && current == app.getCurrentSceneRequest()) {
                     scene = current;
-                    showSettings(values, halfResolution, fallback, single, oct, specular);
+                    showSettings(values, halfResolution, fallback, single, oct, specular, start, end);
                     setEditable(current != null && current.getDataObject() != null && current.getRootNode() != null);
                 }
             });
             return null;
         });
+    }
+
+    private void updateRoughnessEnablement() {
+        boolean enabled = specularOcclusion.isEnabled() && specularOcclusion.isSelected();
+        roughnessStart.setEnabled(enabled);
+        roughnessEnd.setEnabled(enabled);
     }
 
     @Override

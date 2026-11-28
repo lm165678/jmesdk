@@ -1,3 +1,10 @@
+## 2026-11-28 scene GI specular roughness range and SkyLight default
+
+- Requires engine implementation `40a6d0a6d` (which also includes PBR ShaderNode helper fix `7d8e4c030`). Matching engine export and SDK rebuilding remain user-owned; no installed module was replaced here.
+- World Settings / GI streaming now exposes GI specular occlusion roughness start/end, default 0.1/0.3. Below start, preserve reflections; above end, apply the existing full GI attenuation estimate; interpolate smoothly in between. These are scene settings, not a low-metallic reflection cut-off. The controls follow the checkbox, and Apply validates finite `0 <= start < end <= 1` values before one atomic render-thread update. Defaults, scene reopening and J3O persistence retain the range. GiPreview propagates it even when GI preview is disabled; the engine applies it automatically in Java after scene attachment.
+- Targeted compilation and `tools/tests/GiSpecularOcclusionUiSmoke.java` isolated real AWT checks passed custom 0.2/0.6 Apply/save/reopen, feature on/off persistence, defaults, invalid input rejection without world mutation, viewport propagation and absence of authored feature material parameters. Evidence: `build/gi-specular-settings-check/run.log` (`GI_SPECULAR_OCCLUSION_UI_PASS`). The engine's 32-case pixel regression and performance checks are recorded in its handoff. No full SDK build or deployment.
+- New engine SkyLight/Control lights now use 0.05. Both SDK Sky and SkyLight property views read that value directly. Saved intensities and historical omitted fields remain unchanged, and studio/material legacy conversions keep unit intensity. `JmeGeometry`'s usage comment is updated; no new SDK runtime intensity override was added.
+
 ## 2026-11-28 scene-owned GI specular occlusion switch
 
 - Compatible implementation pair: SDK `495fadbf48c953a7a203a353a4806e731e2f6197` and engine `104007383`. Documentation-only checkpoints may follow. Use this engine for both the SDK runtime and project libraries in the user's next build; no full SDK build/export was run here.

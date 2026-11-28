@@ -49,8 +49,8 @@ import org.openide.util.Exceptions;
 /**
  * Sky lighting workflow (changes use the existing render-thread property path):
  * 第一步：选择带 SkyLightControl 的 Sky 几何体，展开 Sky lighting 属性组。
- * 第二步：修改 Sky light intensity，默认 1，0 关闭天光，2 加倍；不改变背景。
- * 第三步：恢复 1 回到默认，Ctrl+S 保存到 J3O；已有 GI 需要单独重新烘焙。
+ * 第二步：修改 Sky light intensity，新建默认 0.05，0 关闭天光；不改变背景。
+ * 第三步：恢复 0.05 回到新建默认，Ctrl+S 保存到 J3O；旧场景保留已保存的强度。
  * The same value is exposed on the SkyLight node. No capture is needed for
  * intensity edits; local reflection probes retain their own radiance.
  * @author normenhansen

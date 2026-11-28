@@ -22,7 +22,9 @@ import java.util.function.BooleanSupplier;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JFrame;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JSpinner;
 import javax.swing.SwingUtilities;
 import org.openide.filesystems.FileUtil;
 import org.openide.loaders.DataObject;
@@ -89,25 +91,52 @@ public final class GiSpecularOcclusionUiSmoke {
         showPanel();
         waitForUi(() -> checkbox().isEnabled(), "Scene setting not editable");
         require(!onEdt(() -> checkbox().isSelected()), "New scene must default off");
+        require(!onEdt(() -> startSpinner().isEnabled() || endSpinner().isEnabled()),
+                "Disabled setting must disable its range controls");
+        require(onEdt(() -> spinnerValue(startSpinner()) == 0.1f && spinnerValue(endSpinner()) == 0.3f),
+                "New range must default to 0.1 / 0.3");
         require(!viewEnabled(), "New preview must default off");
         setAndApply(true);
         waitForRender(true);
+        waitForRange(0.1f, 0.3f);
+        require(onEdt(() -> startSpinner().isEnabled() && endSpinner().isEnabled()),
+                "Enabled setting must enable its range controls");
+        roundTrip(true, 0.1f, 0.3f);
+        setRangeAndApply(0.2f, 0.6f);
+        waitForRange(0.2f, 0.6f);
         require(file.isModified(), "Scene setting must mark the J3O modified");
         require(originalMaterial().getParam("GiSpecularOcclusion") == null,
                 "Scene toggle must not author a material parameter");
-        byte[] enabled = roundTrip(true);
+        require(originalMaterial().getParam("GiSpecularOcclusionRoughness") == null,
+                "Scene range must not author a material parameter");
+        long revision = worldRevision();
+        setRangeAndApply(0.7f, 0.4f);
+        require(onEdt(() -> validationShown()), "Invalid range must show a validation message");
+        app.enqueue(() -> null).get(30, TimeUnit.SECONDS);
+        require(worldRevision() == revision, "Invalid range must not enqueue a scene mutation");
+        waitForRange(0.2f, 0.6f);
+        setRangeAndApply(0.2f, 0.6f);
+        byte[] enabled = roundTrip(true, 0.2f, 0.6f);
         replaceWithRoundTrip(enabled);
         showPanel();
         waitForUi(() -> checkbox().isEnabled() && checkbox().isSelected(), "Reopened scene lost enabled setting");
+        require(onEdt(() -> spinnerValue(startSpinner()) == 0.2f && spinnerValue(endSpinner()) == 0.6f),
+                "Reopened scene lost the roughness range");
         waitForRender(true);
+        waitForRange(0.2f, 0.6f);
         setAndApply(false);
         waitForRender(false);
-        roundTrip(false);
+        require(!onEdt(() -> startSpinner().isEnabled() || endSpinner().isEnabled()),
+                "Switching off must disable the range controls");
+        roundTrip(false, 0.2f, 0.6f);
         setAndApply(true);
         waitForRender(true);
         SwingUtilities.invokeAndWait(() -> defaultsButton().doClick(0));
         waitForRender(false);
+        waitForRange(0.1f, 0.3f);
         require(!onEdt(() -> checkbox().isSelected()), "Restore defaults must uncheck the option");
+        require(onEdt(() -> spinnerValue(startSpinner()) == 0.1f && spinnerValue(endSpinner()) == 0.3f),
+                "Restore defaults must reset the roughness range");
         app.enqueue(() -> {
             setRequest(null);
             app.getRootNode().detachAllChildren();
@@ -134,7 +163,7 @@ public final class GiSpecularOcclusionUiSmoke {
         field.set(app, request);
     }
 
-    private static byte[] roundTrip(boolean expected) throws Exception {
+    private static byte[] roundTrip(boolean expected, float start, float end) throws Exception {
         return app.enqueue(() -> {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             BinaryExporter.getInstance().save(scene, bytes);
@@ -143,6 +172,9 @@ public final class GiSpecularOcclusionUiSmoke {
             Node restored = (Node) importer.load(bytes.toByteArray());
             require(restored.getControl(WorldSettings.class).isGiSpecularOcclusionEnabled() == expected,
                     "J3O did not preserve scene reflection setting");
+            require(restored.getControl(WorldSettings.class).getGiSpecularOcclusionRoughnessStart() == start
+                    && restored.getControl(WorldSettings.class).getGiSpecularOcclusionRoughnessEnd() == end,
+                    "J3O did not preserve scene roughness range");
             return bytes.toByteArray();
         }).get(30, TimeUnit.SECONDS);
     }
@@ -185,6 +217,39 @@ public final class GiSpecularOcclusionUiSmoke {
         return button(EditorMessages.text("GiStreamingDefaults"));
     }
 
+    private static JSpinner startSpinner() {
+        return spinner(EditorMessages.text("GiSpecularRoughnessStart"));
+    }
+
+    private static JSpinner endSpinner() {
+        return spinner(EditorMessages.text("GiSpecularRoughnessEnd"));
+    }
+
+    private static JSpinner spinner(String label) {
+        var components = panel.getComponents();
+        for (int index = 0; index + 1 < components.length; index++) {
+            if (components[index] instanceof JLabel name && label.equals(name.getText())
+                    && components[index + 1] instanceof JSpinner spinner) {
+                return spinner;
+            }
+        }
+        throw new AssertionError("Roughness spinner missing: " + label);
+    }
+
+    private static float spinnerValue(JSpinner spinner) {
+        return ((Number) spinner.getValue()).floatValue();
+    }
+
+    private static boolean validationShown() {
+        for (var component : panel.getComponents()) {
+            if (component instanceof JLabel message
+                    && EditorMessages.text("GiSpecularRoughnessInvalid").equals(message.getText())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static JButton button(String text) {
         for (var component : panel.getComponents()) {
             if (component instanceof JButton button && text.equals(button.getText())) {
@@ -196,9 +261,23 @@ public final class GiSpecularOcclusionUiSmoke {
 
     private static void setAndApply(boolean enabled) throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            checkbox().setSelected(enabled);
+            if (checkbox().isSelected() != enabled) {
+                checkbox().doClick(0);
+            }
             button(EditorMessages.text("GiStreamingApply")).doClick(0);
         });
+    }
+
+    private static void setRangeAndApply(float start, float end) throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            startSpinner().setValue((double) start);
+            endSpinner().setValue((double) end);
+            button(EditorMessages.text("GiStreamingApply")).doClick(0);
+        });
+    }
+
+    private static long worldRevision() throws Exception {
+        return app.enqueue(() -> scene.getControl(WorldSettings.class).getRevision()).get(30, TimeUnit.SECONDS);
     }
 
     private static boolean viewEnabled() throws Exception {
@@ -214,6 +293,19 @@ public final class GiSpecularOcclusionUiSmoke {
             Thread.sleep(30);
         } while (System.nanoTime() < deadline);
         throw new AssertionError("Preview did not apply scene setting: " + enabled);
+    }
+
+    private static void waitForRange(float start, float end) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        do {
+            boolean applied = app.enqueue(() -> app.getViewPort().getGiSpecularOcclusionRoughnessStart() == start
+                    && app.getViewPort().getGiSpecularOcclusionRoughnessEnd() == end).get(30, TimeUnit.SECONDS);
+            if (applied) {
+                return;
+            }
+            Thread.sleep(30);
+        } while (System.nanoTime() < deadline);
+        throw new AssertionError("Preview did not apply roughness range: " + start + " / " + end);
     }
 
     private static void waitForUi(BooleanSupplier ready, String message) throws Exception {
