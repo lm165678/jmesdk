@@ -78,8 +78,11 @@
  * 第五步：验证命令：powershell -File tools/verify-generated-textures.ps1。
  * </pre>
  * <p>Standalone mip editing still uses Save As and does not rewrite the generated
- * recipe. ASTC renderer support and platform game packaging are separate work;
- * the SDK mapping is not automatically enabled in a standalone game. Specialized
- * normal-map/alpha-coverage mip filtering is not yet provided by the BC3 default.</p>
+ * recipe. The matching engine's DesktopAssetManager also resolves the registry
+ * by default. Call setUseGeneratedTextures(false) before reloading to restore
+ * source images. Runtime lookup is read-only; generation and repair stay in the
+ * SDK workflows. ASTC renderer support and platform game packaging are separate
+ * work. Specialized normal-map/alpha-coverage mip filtering is not yet provided
+ * by the BC3 default.</p>
  */
 package com.jme3.gde.texturetools;

@@ -94,7 +94,6 @@ public class ProjectAssetManager extends DesktopAssetManager {
     private final List<String> folderNames = new LinkedList<>();
     private final List<FileObject> jarItems = new LinkedList<>();
     private URLClassLoader loader;
-    private volatile boolean useGeneratedTextures = true;
     private final ThreadLocal<Set<AssetKey<?>>> modelDependencies = new ThreadLocal<>();
 
     com.jme3.scene.Spatial loadModelForEditing(com.jme3.asset.ModelKey key) {
@@ -114,6 +113,8 @@ public class ProjectAssetManager extends DesktopAssetManager {
      * loading a scene; existing attached textures are not replaced in place.
      * Subsequent loads revalidate the registry and caches. Compression itself only
      * runs on the model conversion worker, never inside this loading method.
+     * Shares the runtime asset manager's policy so source preview remains off
+     * when the selected source texture is delegated to the parent loader.
      * <pre>
      * 第一步：正常转换源模型，SDK 自动生成 DDS 并记录逻辑 key 映射。
      * 第二步：loadModel 或 loadMaterial 自动使用有效 DDS，包括 J3O 内嵌材质。
@@ -122,12 +123,17 @@ public class ProjectAssetManager extends DesktopAssetManager {
      * 第五步：缺失、过期或不可解码的 DDS 回退到原图；重新转换可修复。
      * </pre>
      */
+    @Override
     public void setUseGeneratedTextures(boolean enabled) {
-        useGeneratedTextures = enabled;
+        boolean unchanged = isUseGeneratedTextures() == enabled;
+        super.setUseGeneratedTextures(enabled);
         synchronized (textureRevisions) {
             textureRevisions.clear();
         }
-        clearCache();
+        if (unchanged) {
+            // Keep the editor's explicit refresh behavior for repeated choices.
+            clearCache();
+        }
     }
 
     /**
@@ -156,13 +162,13 @@ public class ProjectAssetManager extends DesktopAssetManager {
                     if (repair) {
                         if ("dds".equalsIgnoreCase(logical.getExtension())) {
                             store.restoreMissingOutput(logical.getName(), PortableModelDds::write);
-                        } else if (useGeneratedTextures) {
+                        } else if (isUseGeneratedTextures()) {
                             store.ensureMissingPortableBc3(logical.getName(), PortableModelDds::write);
                         }
                     }
                     java.nio.file.Path source = store.source(logical.getName());
                     if (source != null) {
-                        java.nio.file.Path generated = useGeneratedTextures ? store.resolve(logical.getName()) : null;
+                        java.nio.file.Path generated = isUseGeneratedTextures() ? store.resolve(logical.getName()) : null;
                         if (generated != null) {
                             try {
                                 return (T) loadMappedTexture(logical, directory.toPath(), generated);

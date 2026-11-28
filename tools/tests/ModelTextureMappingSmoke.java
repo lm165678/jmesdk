@@ -1,5 +1,7 @@
 package com.jme3.gde.core.assets;
 
+import com.jme3.asset.DesktopAssetManager;
+import com.jme3.asset.ModelKey;
 import com.jme3.asset.TextureKey;
 import com.jme3.export.binary.BinaryExporter;
 import com.jme3.gde.texturetools.GeneratedTextures;
@@ -49,6 +51,8 @@ public final class ModelTextureMappingSmoke {
         ImageIO.write(image, "png", root.resolve("color.png").toFile());
         FileUtil.refreshFor(root.toFile());
         ProjectAssetManager manager = new ProjectAssetManager(FileUtil.toFileObject(root.toFile()));
+        DesktopAssetManager runtimePolicy = manager;
+        require(runtimePolicy.isUseGeneratedTextures(), "Generated textures must default on in both loaders");
         TextureKey key = new TextureKey("color.png", true);
         key.setGenerateMips(true);
         key.setAnisotropy(4);
@@ -74,13 +78,19 @@ public final class ModelTextureMappingSmoke {
         Texture embedded = ((Geometry) restored.getChild(0)).getMaterial().getTextureParam("ColorMap").getTextureValue();
         require(embedded.getImage().getFormat().isCompressed(), "Embedded J3O material bypassed mapping");
         require(embedded.getKey().getName().equals("color.png"), "J3O persisted a physical DDS key");
+        ModelKey modelKey = new ModelKey("model.j3o");
+        require(manager.getFromCache(modelKey) != null, "Model cache fixture is missing");
+        manager.setUseGeneratedTextures(true);
+        require(manager.getFromCache(modelKey) == null, "Repeated SDK selection must refresh model caches");
         Files.writeString(root.resolve("external.j3m"), "Material test : Common/MatDefs/Misc/Unshaded.j3md {\n"
                 + "MaterialParameters {\nColorMap : color.png\n}\n}\n");
         Texture external = manager.loadMaterial("external.j3m").getTextureParam("ColorMap").getTextureValue();
         require(external.getImage().getFormat().isCompressed(), "External J3M bypassed mapping");
-        manager.setUseGeneratedTextures(false);
+        runtimePolicy.setUseGeneratedTextures(false);
+        require(!manager.isUseGeneratedTextures(), "SDK and runtime source-preview policies diverged");
         require(!manager.loadTexture(key).getImage().getFormat().isCompressed(), "Source preview switch failed");
         manager.setUseGeneratedTextures(true);
+        require(runtimePolicy.isUseGeneratedTextures(), "SDK restore did not enable the runtime policy");
         require(manager.loadTexture(key).getImage().getFormat().isCompressed(), "DDS restore switch failed");
         Files.delete(output);
         require(!manager.loadTexture(key).getImage().getFormat().isCompressed(), "Missing DDS fallback failed");
