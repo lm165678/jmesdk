@@ -305,11 +305,23 @@ private void noTexturebuttonActionPerformed(java.awt.event.ActionEvent evt) {//G
             texPreview.requestPreview(selected, (String) node.getUserObject(), 450, 450, imagePreviewLabel, infoLabel);
             prefs.put(PREF_LAST_SELECTED, selected);
         } else {
+            if (texPreview != null) {
+                texPreview.cancelPreview();
+            }
             imagePreviewLabel.setIcon(null);
             infoLabel.setText("");
 
         }
 
+    }
+
+    @Override
+    public void dispose() {
+        if (texPreview != null) {
+            texPreview.cleanUp();
+            texPreview = null;
+        }
+        super.dispose();
     }
 
     @Override

@@ -59,7 +59,8 @@ final class ModelPhysicsPanel extends JPanel {
         rows.add(radius);
         rows.add(new JLabel("Cylinder height"));
         rows.add(height);
-        JPanel content = new JPanel(new BorderLayout(4, 8));
+        JPanel content = new com.jme3.gde.core.util.InspectorColumns.WidthTrackedPanel(
+                new BorderLayout(4, 8), 300);
         content.add(rows, BorderLayout.NORTH);
         JPanel buttons = new JPanel(new BorderLayout());
         buttons.add(rebuild, BorderLayout.NORTH);

@@ -66,7 +66,9 @@ public class MatPanel extends JPanel implements MouseListener, ComponentListener
     
     public void cleanup() {
         animationTimer.stop();
-        renderer.cleanUp();        
+        if (mat != null) {
+            renderer.cleanUp();
+        }
     }
     
     public void showMaterial(Material mat) {
@@ -77,6 +79,13 @@ public class MatPanel extends JPanel implements MouseListener, ComponentListener
     public void showMaterial(Material mat, String technique) {
         this.mat = mat;
         renderer.showMaterial(mat, technique);       
+    }
+
+    /** Refreshes the cached material without recompiling or editing the graph. */
+    void refreshOnly() {
+        if (mat != null && isShowing() && !getVisibleRect().isEmpty() && !renderer.isPreviewRequested()) {
+            renderer.refreshOnly();
+        }
     }
 
     public void setExpandActionListener(ActionListener action){        

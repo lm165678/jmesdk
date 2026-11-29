@@ -34,6 +34,7 @@ import java.util.Map;
  * 第七步：勾选 Legacy reference 查看旧的固定 ToneMap+FXAA；取消恢复新链及参数。
  * Shader sRGB output 开关只控制编辑器主 AWT 视口，默认开启；显式关闭可恢复旧输出。
  * 开启后先在线性浮点目标合成，再由 shader 编码读回；关闭恢复硬件 sRGB 目标。
+ * SDR output dithering 默认勾选，缓解 SDR 输出中的色带；已有场景恢复保存的选择。
  * 该 shader 预览选项随编辑器配置保存。新场景的 Game display output 默认选择 SDR。
  * 选择 HDR (scRGB) 可在兼容的 Windows 3DViewer 中预览，游戏输出保存到 WorldSettings。
  * 新链支持曲线选择、饱和度、对比度和 RGB Gain，最后由呈现阶段编码一次。
@@ -321,6 +322,7 @@ final class EditorPostProcessing {
 
     void open(SceneRequest request) {
         close();
+        options.put("SrgbOutputDithering", 1d);
         owner = request;
         enabled = true;
         legacy = false;
@@ -411,7 +413,7 @@ final class EditorPostProcessing {
 
     void sync() {
         app.setPreviewPresentation(options.getOrDefault("ShaderSrgbOutput", 1d) != 0,
-                options.getOrDefault("SrgbOutputDithering", 0d) != 0,
+                options.getOrDefault("SrgbOutputDithering", 1d) != 0,
                 supported && owner != null && gameDisplayOutput == DisplayOutput.Hdr);
         if (owner == null) {
             return;

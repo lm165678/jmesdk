@@ -1,0 +1,28 @@
+ShaderNodeDefinitions {
+    ShaderNodeDefinition PbrSurfaceOutput {
+        Type: Fragment
+        Shader GLSL150: __SHADER_PATH__
+        Documentation {
+            Writes the material surface for the built-in deferred PBR light pass.
+            @input vec4 baseColor base color and opacity
+            @input float metallic metalness
+            @input float roughness surface roughness
+            @input float ao ambient occlusion
+            @input vec3 worldNormal normalized world-space normal
+            @input vec3 emissive linear emissive radiance
+            @input vec4 ambientLightColor scene ambient light
+        }
+        Input {
+            vec4 baseColor vec4(1.0)
+            float metallic 0.0
+            float roughness 0.5
+            float ao 1.0
+            vec3 worldNormal vec3(0.0,0.0,1.0)
+            vec3 emissive vec3(0.0)
+            vec4 ambientLightColor vec4(0.0)
+        }
+        Output {
+            None
+        }
+    }
+}

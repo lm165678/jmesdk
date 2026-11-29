@@ -36,7 +36,8 @@ import com.jme3.asset.AssetManager;
 import com.jme3.asset.ShaderNodeDefinitionKey;
 import com.jme3.gde.core.editor.nodes.Connection;
 import com.jme3.gde.materialdefinition.editor.InOut;
-import com.jme3.gde.materialdefinition.editor.ShaderOutBusPanel;
+import com.jme3.gde.materialdefinition.editor.ShaderOutputPanel;
+import com.jme3.gde.materialdefinition.editor.ShaderNodeDot;
 import com.jme3.gde.materialdefinition.fileStructure.ShaderNodeBlock;
 import com.jme3.gde.materialdefinition.fileStructure.TechniqueBlock;
 import com.jme3.gde.materialdefinition.fileStructure.leaves.InputMappingBlock;
@@ -44,6 +45,7 @@ import com.jme3.gde.materialdefinition.fileStructure.leaves.OutputMappingBlock;
 import com.jme3.gde.materialdefinition.fileStructure.leaves.WorldParamBlock;
 import com.jme3.shader.ShaderNodeDefinition;
 import com.jme3.shader.ShaderUtils;
+import org.openide.util.WeakListeners;
 import java.util.List;
 
 /**
@@ -83,23 +85,46 @@ public class MatDefEditorUtil {
         String leftVarSwizzle = null;
         String rightVarSwizzle = null;
 
-        int endCard = ShaderUtils.getCardinality(conn.getEnd().getType(), "");
-        int startCard = ShaderUtils.getCardinality(conn.getStart().getType(), "");
+        String startType = conn.getStart().getType();
+        String endType = conn.getEnd().getType();
+        int endCard = floatCardinality(endType);
+        int startCard = floatCardinality(startType);
         String swizzle = "xyzw";
-        if (startCard > endCard) {
+        if (endCard > 0 && startCard > endCard) {
             rightVarSwizzle = swizzle.substring(0, endCard);
-        } else if (endCard > startCard) {
+        } else if (startCard > 0 && endCard > startCard) {
             leftVarSwizzle = swizzle.substring(0, startCard);
         }
 
-        if (endNode instanceof ShaderOutBusPanel) {
+        if (conn.getStart() instanceof ShaderNodeDot source && source.getSourceExpression() != null) {
+            String expression = source.getSourceExpression();
+            if (rightVarSwizzle != null) {
+                expression = "(" + expression + ")." + rightVarSwizzle;
+            }
+            InputMappingBlock mapping = InputMappingBlock.expression(endNode.getName(), leftVarName, expression);
+            if (leftVarSwizzle != null) {
+                mapping.setLeftVarSwizzle(leftVarSwizzle);
+            }
+            endNode.addInputMapping(mapping);
+            conn.makeKey(mapping, currentTechniqueName);
+            mapping.addPropertyChangeListener(WeakListeners.propertyChange(conn, mapping));
+        } else if (endNode instanceof ShaderOutputPanel) {
             OutputMappingBlock mapping = new OutputMappingBlock(leftVarName, rightVarName, leftVarSwizzle, rightVarSwizzle, endNode.getName(), startNode.getName(), null);
             startNode.addOutputMapping(mapping);
             conn.makeKey(mapping, currentTechniqueName);
+            mapping.addPropertyChangeListener(WeakListeners.propertyChange(conn, mapping));
         } else {
             InputMappingBlock mapping = new InputMappingBlock(leftVarName, rightVarName, leftVarSwizzle, rightVarSwizzle, endNode.getName(), startNode.getName(), null);
             endNode.addInputMapping(mapping);
             conn.makeKey(mapping, currentTechniqueName);
+            mapping.addPropertyChangeListener(WeakListeners.propertyChange(conn, mapping));
         }
+    }
+
+    private static int floatCardinality(String type) {
+        if ("float".equals(type) || "vec2".equals(type) || "vec3".equals(type) || "vec4".equals(type)) {
+            return ShaderUtils.getCardinality(type, "");
+        }
+        return 0;
     }
 }

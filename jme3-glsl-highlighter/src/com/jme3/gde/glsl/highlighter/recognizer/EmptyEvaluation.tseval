@@ -1,0 +1,6 @@
+// Requires TessellationEvaluationShader GLSL400 and a matching TCS.
+layout(triangles, equal_spacing, ccw) in;
+
+void main() {
+    // Interpolate patch data with gl_TessCoord and assign gl_Position here.
+}

@@ -18,6 +18,13 @@ import org.openide.filesystems.FileObject;
  * Graph access is synchronized; file inspection belongs to a worker.
  */
 final class AssetDependencies {
+    private static final String REFERENCE_EXTENSION =
+            "(?:j3o|j3md|j3m|j3sn|glsllib|glsl|vert|frag|geom|geo|comp|tsctrl|tseval|tesc|tese|png|jpg|jpeg|dds|hdr|ktx|bin|mtl|xml|wav|ogg)";
+    private static final Pattern REFERENCE = Pattern.compile(
+            "\"([^\"\r\n]+\\." + REFERENCE_EXTENSION + ")\""
+            + "|'([^'\r\n]+\\." + REFERENCE_EXTENSION + ")'"
+            + "|([\\w./%\\-]+\\." + REFERENCE_EXTENSION + ")",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CHARACTER_CLASS);
     record Scan(Set<String> paths, String warning) {
     }
     /** Captures dependencies requested by real rendering, including cached requests. */
@@ -188,14 +195,15 @@ final class AssetDependencies {
             }
             FileObject local = manager.getAssetFolder().getFileObject(current);
             if (local == null || !Set.of("j3m", "j3md", "vert", "frag", "geom", "comp", "glsllib",
-                    "glsl", "gltf", "obj", "mtl", "xml", "gui").contains(local.getExt().toLowerCase(Locale.ROOT))) {
+                    "glsl", "geo", "tsctrl", "tseval", "tesc", "tese", "j3sn", "gltf", "obj", "mtl", "xml", "gui").contains(local.getExt().toLowerCase(Locale.ROOT))) {
                 continue;
             }
             try (InputStream input = local.getInputStream()) {
                 String text = new String(input.readNBytes(4 * 1024 * 1024), StandardCharsets.UTF_8);
-                var matcher = Pattern.compile("[\\w./%\\-]+\\.(?:j3md|j3m|glsllib|glsl|vert|frag|geom|comp|png|jpg|jpeg|dds|hdr|ktx|bin|mtl|xml)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CHARACTER_CLASS).matcher(text);
+                var matcher = REFERENCE.matcher(text);
                 while (matcher.find()) {
-                    String reference = matcher.group();
+                    String reference = matcher.group(1) != null ? matcher.group(1)
+                            : matcher.group(2) != null ? matcher.group(2) : matcher.group(3);
                     String relative = current.contains("/") ? current.substring(0, current.lastIndexOf('/') + 1) + reference : reference;
                     boolean relativeFormat = Set.of("gltf", "obj", "mtl")
                             .contains(local.getExt().toLowerCase(Locale.ROOT));

@@ -39,8 +39,10 @@ import com.jme3.gde.core.sceneexplorer.nodes.actions.NewControlPopup;
 import com.jme3.gde.core.sceneexplorer.nodes.actions.NewLightPopup;
 import com.jme3.gde.core.sceneexplorer.nodes.actions.NewSpatialPopup;
 import com.jme3.gde.core.sceneexplorer.nodes.actions.ToolPopup;
+import com.jme3.math.ColorRGBA;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.control.FogVolume;
 import java.awt.Image;
 import java.awt.datatransfer.Transferable;
 import java.awt.dnd.DnDConstants;
@@ -101,6 +103,25 @@ public class JmeNode extends JmeSpatial {
             return sheet;
         }
         sheet.put(set);
+        FogVolume fog = obj.getControl(FogVolume.class);
+        if (fog != null) {
+            Sheet.Set volume = Sheet.createPropertiesSet();
+            volume.setName("FogVolume");
+            volume.setDisplayName("Fog Volume");
+            volume.put(makeEmbedProperty(fog, FogVolume.class, boolean.class,
+                    "isEnabled", "setEnabled", "Enabled"));
+            volume.put(makeEmbedProperty(fog, FogVolume.class, FogVolume.Shape.class,
+                    "getShape", "setShape", "Shape"));
+            volume.put(FogProperty.create(this, fog, float.class, "getDensity", "setDensity", "Density",
+                    FogProperty::nonnegative));
+            volume.put(FogProperty.create(this, fog, ColorRGBA.class, "getColor", "setColor", "Scattering color",
+                    color -> FogProperty.unit(color.r) && FogProperty.unit(color.g) && FogProperty.unit(color.b)));
+            var edge = FogProperty.create(this, fog, float.class, "getEdgeFade", "setEdgeFade", "Edge fade (0-1)",
+                    FogProperty::unit);
+            edge.setShortDescription("Fade the density near the edge, in normalized volume coordinates.");
+            volume.put(edge);
+            sheet.put(volume);
+        }
         return sheet;
 
     }

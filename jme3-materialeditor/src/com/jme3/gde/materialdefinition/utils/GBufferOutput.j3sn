@@ -1,0 +1,24 @@
+ShaderNodeDefinitions {
+    ShaderNodeDefinition GBufferOutput {
+        Type: Fragment
+        Shader GLSL150: __SHADER_PATH__
+        Documentation {
+            Writes five raw MRT records. Connect records matching the selected shading model.
+            @input vec4 gbuffer0 model-specific RGB data; alpha is replaced by the shared header
+            @input vec4 gbuffer1 model-specific record 1
+            @input vec4 gbuffer2 model-specific record 2
+            @input vec4 gbuffer3 model-specific record 3
+            @input vec4 gbuffer4 model-specific record 4
+        }
+        Input {
+            vec4 gbuffer0 vec4(0.0)
+            vec4 gbuffer1 vec4(0.0,0.0,1.0,0.5)
+            vec4 gbuffer2 vec4(0.0)
+            vec4 gbuffer3 vec4(0.0,0.0,0.0,1.0)
+            vec4 gbuffer4 vec4(0.0)
+        }
+        Output {
+            None
+        }
+    }
+}

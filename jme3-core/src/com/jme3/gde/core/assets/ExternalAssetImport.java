@@ -12,6 +12,7 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.function.BooleanSupplier;
 import javax.imageio.ImageIO;
 import javax.swing.*;
 import org.openide.DialogDisplayer;
@@ -33,6 +34,7 @@ import org.openide.util.datatransfer.PasteType;
  * <pre>
  * 第一步：从资源管理器复制或拖入文件/文件夹到 Project Assets 或 Asset Browser。
  * 单独拖入分离式 glTF 时，读取同目录下由 glTF 声明的 BIN 和纹理，保留其相对目录。
+ * 单独导入 FBX 时，按加载请求补入源文件目录内的外置纹理，保留纹理子目录。
  * 第二步：逐个确认模型或纹理选项；Copy original resources 默认关闭。
  * 第三步：确认后提交 J3O/DDS；取消丢弃整批临时转换，不改动项目。
  * 第四步：需要源文件时勾选保留；重新导入遇到同名输出会报错，不覆盖已有编辑。
@@ -40,10 +42,29 @@ import org.openide.util.datatransfer.PasteType;
  */
 public final class ExternalAssetImport {
     private static final RequestProcessor WORK = new RequestProcessor("External asset import", 1, true);
+    private static final RequestProcessor WATCH_CLEANUP = new RequestProcessor("External asset watch cleanup", 2, true);
+    private static final RequestProcessor WATCH_REGISTRATION = new RequestProcessor("External asset watch registration", 2, true);
+    private static final Set<ProjectAssetManager> PENDING_WATCHES = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final Set<Path> WRITING = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final Map<String, Watch> WATCHES = new HashMap<>();
 
     private static boolean trackingProjects;
+
+    interface WatchRegistration {
+        void add(FileChangeListener listener, File directory);
+        void remove(FileChangeListener listener, File directory);
+    }
+
+    private static final WatchRegistration FILE_WATCHES = new WatchRegistration() {
+        @Override
+        public void add(FileChangeListener listener, File directory) {
+            FileUtil.addRecursiveListener(listener, directory);
+        }
+        @Override
+        public void remove(FileChangeListener listener, File directory) {
+            FileUtil.removeRecursiveListener(listener, directory);
+        }
+    };
 
     private static void trackProjects() {
         if (trackingProjects) {
@@ -54,17 +75,24 @@ public final class ExternalAssetImport {
             if (org.netbeans.api.project.ui.OpenProjects.PROPERTY_OPEN_PROJECTS.equals(event.getPropertyName())) {
                 Set<org.netbeans.api.project.Project> open = new HashSet<>(Arrays.asList(
                         org.netbeans.api.project.ui.OpenProjects.getDefault().getOpenProjects()));
-                synchronized (ExternalAssetImport.class) {
-                    WATCHES.values().removeIf(watch -> {
-                        if (open.contains(watch.manager.getProject())) {
-                            return false;
-                        }
-                        watch.stop();
-                        return true;
-                    });
-                }
+                closeProjectWatches(open);
             }
         });
+    }
+
+    private static void closeProjectWatches(Set<org.netbeans.api.project.Project> open) {
+        List<Watch> closed = new ArrayList<>();
+        synchronized (ExternalAssetImport.class) {
+            var watches = WATCHES.values().iterator();
+            while (watches.hasNext()) {
+                Watch watch = watches.next();
+                if (!open.contains(watch.manager.getProject())) {
+                    watches.remove();
+                    closed.add(watch);
+                }
+            }
+        }
+        closed.forEach(Watch::stop);
     }
 
     private ExternalAssetImport() {
@@ -176,19 +204,122 @@ public final class ExternalAssetImport {
         };
     }
 
-    /** Watch newly created disk files too, without converting existing project contents. */
-    public static synchronized void watch(ProjectAssetManager manager) {
-        trackProjects();
-        FileObject root = manager.getAssetFolder();
-        if (root != null && FileUtil.toFile(root) != null && !WATCHES.containsKey(root.getPath())) {
-            Watch watch = new Watch(manager);
-            WATCHES.put(root.getPath(), watch);
-            watch.start();
+    /**
+     * Watches newly created disk files without converting existing contents.
+     * Registration is synchronous and may enumerate the directory tree; callers
+     * should use a worker. Project closure cancels queued imports immediately;
+     * listener cleanup does not block closure, even during registration.
+     */
+    public static void watch(ProjectAssetManager manager) {
+        watch(manager, FILE_WATCHES);
+    }
+
+    /**
+     * Registers only while the manager's real project is open. Use this for
+     * delayed UI work, where the project may close before registration starts.
+     * Admission is rechecked after publishing the watcher so a close event can
+     * never fall between the check and the registry entry. Like {@link #watch},
+     * this method enumerates synchronously and belongs on a worker. Dummy or
+     * manually managed asset managers should continue to use {@code watch}.
+     * <p>第一步：项目打开且 Assets 首层列表就绪后，在后台调用 watchOpenProject。
+     * 第二步：项目关闭会停止监听并取消排队导入；晚到的注册请求自动丢弃。
+     * 不对没有真实打开项目的独立 AssetManager 使用此入口。</p>
+     */
+    public static void watchOpenProject(ProjectAssetManager manager) {
+        if (manager == null) {
+            return;
         }
+        watch(manager, FILE_WATCHES, () -> manager.getProject() != null
+                && org.netbeans.api.project.ui.OpenProjects.getDefault().isProjectOpen(manager.getProject()));
+    }
+
+    /**
+     * Queues project-scoped registration without filesystem or OpenProjects work
+     * on the caller/EDT. Repeated native node construction shares one pending
+     * request per manager. The worker waits for initial project opening, then
+     * checks admission through {@link #watchOpenProject}; a project closed while
+     * waiting cannot acquire a listener or start queued imports.
+     * <p>第一步：创建 Project Assets 或其资源节点时调用 watchOpenProjectLater。
+     * 第二步：节点构造立即返回，目录注册在后台等项目初始打开完成后执行。
+     * 第三步：关闭项目由已有生命周期监听自动清理；独立管理器仍使用 watch。
+     * 此入口可从 EDT 调用，无需调用者另外创建线程。</p>
+     */
+    public static void watchOpenProjectLater(ProjectAssetManager manager) {
+        watchOpenProjectLater(manager, FILE_WATCHES, () -> {
+            org.netbeans.api.project.ui.OpenProjects.getDefault().openProjects().get();
+            return null;
+        }, () -> manager.getProject() != null
+                && org.netbeans.api.project.ui.OpenProjects.getDefault().isProjectOpen(manager.getProject()));
+    }
+
+    static void watchOpenProjectLater(ProjectAssetManager manager, WatchRegistration registration,
+            Callable<?> opening, BooleanSupplier admission) {
+        if (manager == null || !PENDING_WATCHES.add(manager)) {
+            return;
+        }
+        WATCH_REGISTRATION.post(() -> {
+            try {
+                opening.call();
+                watch(manager, registration, admission);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } catch (Exception failure) {
+                java.util.logging.Logger.getLogger(ExternalAssetImport.class.getName()).log(
+                        java.util.logging.Level.WARNING, "Could not register external asset watch", failure);
+            } finally {
+                PENDING_WATCHES.remove(manager);
+            }
+        });
+    }
+
+    // Injectable registration keeps lifecycle races testable without OS timing.
+    static void watch(ProjectAssetManager manager, WatchRegistration registration) {
+        watch(manager, registration, () -> true);
+    }
+
+    static void watch(ProjectAssetManager manager, WatchRegistration registration, BooleanSupplier admission) {
+        FileObject root = manager.getAssetFolder();
+        File directory = root == null ? null : FileUtil.toFile(root);
+        if (directory == null) {
+            return;
+        }
+        String path = directory.toPath().toAbsolutePath().normalize().toString();
+        Watch watch;
+        synchronized (ExternalAssetImport.class) {
+            trackProjects();
+            if (WATCHES.containsKey(path)) {
+                return;
+            }
+            watch = new Watch(manager, directory, registration);
+            WATCHES.put(path, watch);
+        }
+        boolean admitted = false;
+        try {
+            admitted = admission.getAsBoolean();
+        } finally {
+            if (!admitted) {
+                synchronized (ExternalAssetImport.class) {
+                    WATCHES.remove(path, watch);
+                }
+                watch.stop();
+            }
+        }
+        if (!admitted) {
+            return;
+        }
+        watch.start();
     }
 
     private static final class Watch extends FileChangeAdapter {
         private final ProjectAssetManager manager;
+        private final File directory;
+        private final WatchRegistration registration;
+        private volatile boolean closed;
+        private boolean starting;
+        private boolean registered;
+        private boolean fileRegistrationAttempted;
+        private boolean operationRegistrationAttempted;
+        private final java.util.concurrent.atomic.AtomicBoolean detached = new java.util.concurrent.atomic.AtomicBoolean();
         private final Set<Path> pending = new LinkedHashSet<>();
         private final Set<Path> sdkOutputs = new HashSet<>();
         private final RequestProcessor.Task task;
@@ -205,9 +336,15 @@ public final class ExternalAssetImport {
         };
 
         private void forgetSdkFiles(OperationEvent event) {
+            if (closed) {
+                return;
+            }
             // Native DataObject operations publish after the file creation event.
             // Do not convert or remove copies already managed by the SDK.
             synchronized (pending) {
+                if (closed) {
+                    return;
+                }
                 for (FileObject output : event.getObject().files()) {
                     if (!FileUtil.isParentOf(manager.getAssetFolder(), output)) {
                         continue;
@@ -226,31 +363,107 @@ public final class ExternalAssetImport {
         }
 
         private void start() {
-            DataLoaderPool.getDefault().addOperationListener(assetOperations);
-            FileUtil.addRecursiveListener(this, FileUtil.toFile(manager.getAssetFolder()));
+            synchronized (this) {
+                if (closed || starting || registered) {
+                    return;
+                }
+                starting = true;
+            }
+            boolean complete = false;
+            try {
+                operationRegistrationAttempted = true;
+                DataLoaderPool.getDefault().addOperationListener(assetOperations);
+                if (!closed) {
+                    fileRegistrationAttempted = true;
+                    registration.add(this, directory);
+                }
+                complete = true;
+            } finally {
+                boolean cleanup;
+                synchronized (this) {
+                    starting = false;
+                    registered = complete && !closed;
+                    if (!complete) {
+                        closed = true;
+                    }
+                    cleanup = !registered;
+                }
+                if (cleanup) {
+                    detach();
+                }
+                if (!complete) {
+                    synchronized (ExternalAssetImport.class) {
+                        WATCHES.remove(directory.toPath().toAbsolutePath().normalize().toString(), this);
+                    }
+                }
+            }
         }
 
         private void stop() {
-            DataLoaderPool.getDefault().removeOperationListener(assetOperations);
-            FileUtil.removeRecursiveListener(this, FileUtil.toFile(manager.getAssetFolder()));
+            boolean cleanup;
+            synchronized (this) {
+                if (closed) {
+                    return;
+                }
+                closed = true;
+                cleanup = !starting;
+                registered = false;
+            }
             task.cancel();
+            if (cleanup) {
+                WATCH_CLEANUP.post(this::detach);
+            }
+        }
+
+        private void detach() {
+            if (!detached.compareAndSet(false, true)) {
+                return;
+            }
+            synchronized (pending) {
+                pending.clear();
+                sdkOutputs.clear();
+            }
+            try {
+                if (fileRegistrationAttempted) {
+                    registration.remove(this, directory);
+                }
+            } finally {
+                if (operationRegistrationAttempted) {
+                    DataLoaderPool.getDefault().removeOperationListener(assetOperations);
+                }
+            }
         }
 
         Watch(ProjectAssetManager manager) {
+            this(manager, FileUtil.toFile(manager.getAssetFolder()), FILE_WATCHES);
+        }
+
+        Watch(ProjectAssetManager manager, File directory, WatchRegistration registration) {
             this.manager = manager;
+            this.directory = directory;
+            this.registration = registration;
             task = WORK.create(() -> {
+                if (closed) {
+                    return;
+                }
                 List<Path> files;
                 synchronized (pending) {
+                    if (closed) {
+                        return;
+                    }
                     files = new ArrayList<>(pending);
                     pending.clear();
                     sdkOutputs.clear();
                 }
-                if (files.stream().anyMatch(ExternalAssetImport::needsConversion)) {
+                if (!closed && files.stream().anyMatch(ExternalAssetImport::needsConversion)) {
                     run(manager, manager.getAssetFolder(), files, true);
                 }
             });
         }
         @Override public void fileDataCreated(FileEvent event) {
+            if (closed) {
+                return;
+            }
             File file = FileUtil.toFile(event.getFile());
             if (file == null) {
                 return;
@@ -263,6 +476,9 @@ public final class ExternalAssetImport {
             }
             if (!WRITING.contains(path)) {
                 synchronized (pending) {
+                    if (closed) {
+                        return;
+                    }
                     // A queued folder scan can rediscover files after operationCopy.
                     if (sdkOutputs.contains(path)) {
                         return;
@@ -273,17 +489,26 @@ public final class ExternalAssetImport {
             }
         }
         @Override public void fileChanged(FileEvent event) {
+            if (closed) {
+                return;
+            }
             File file = FileUtil.toFile(event.getFile());
             synchronized (pending) {
-                if (file != null && pending.contains(file.toPath().toAbsolutePath().normalize())) {
+                if (!closed && file != null && pending.contains(file.toPath().toAbsolutePath().normalize())) {
                     task.schedule(2000);
                 }
             }
         }
         @Override public void fileFolderCreated(FileEvent event) {
+            if (closed) {
+                return;
+            }
             WORK.post(() -> {
+                if (closed) {
+                    return;
+                }
                 var children = event.getFile().getChildren(true);
-                while (children.hasMoreElements()) {
+                while (!closed && children.hasMoreElements()) {
                     FileObject child = children.nextElement();
                     if (child.isData()) {
                         fileDataCreated(new FileEvent(child));
@@ -329,7 +554,23 @@ public final class ExternalAssetImport {
         java.util.logging.Logger.getLogger(ExternalAssetImport.class.getName())
                 .log(java.util.logging.Level.WARNING, "Import failed", error);
         DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(
-                "Import failed: " + error.getMessage(), NotifyDescriptor.ERROR_MESSAGE));
+                "Import failed: " + importErrorMessage(error), NotifyDescriptor.ERROR_MESSAGE));
+    }
+
+    private static String importErrorMessage(Throwable error) {
+        StringBuilder message = new StringBuilder();
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        while (error != null && seen.add(error)) {
+            String detail = error.getMessage();
+            if (detail != null && !detail.isBlank()) {
+                if (!message.isEmpty()) {
+                    message.append("\n");
+                }
+                message.append(detail);
+            }
+            error = error.getCause();
+        }
+        return message.toString();
     }
 
     private static void run(ProjectAssetManager manager, FileObject destination, List<Path> sources, boolean onDisk) {
@@ -390,6 +631,7 @@ public final class ExternalAssetImport {
             }
             FileUtil.refreshFor(stage.toFile());
             ProjectAssetManager staging = new ProjectAssetManager(FileUtil.toFileObject(stage.toFile()));
+            staging.registerLocator(stage.toFile().getCanonicalPath(), RootLockingFileLocator.class);
             final Path stagingRoot = stage;
             Set<Path> used = new HashSet<>();
             Set<Path> retain = new HashSet<>();
@@ -405,9 +647,20 @@ public final class ExternalAssetImport {
                 List<String> missing = new ArrayList<>();
                 com.jme3.asset.AssetEventListener listener = new com.jme3.asset.AssetEventListener() {
                     @Override public void assetLoaded(com.jme3.asset.AssetKey asset) {
+                        // FBX probes several texture locations. A successful fallback
+                        // resolves earlier misses for that same texture filename.
+                        if ("fbx".equals(extension(relative))) {
+                            Path resolved = Path.of(asset.getName()).getFileName();
+                            missing.removeIf(candidate -> Path.of(candidate).getFileName().equals(resolved));
+                        }
                     }
                     @Override public void assetRequested(com.jme3.asset.AssetKey asset) {
                         Path path = Path.of(asset.getName());
+                        // Load FBX dependencies lazily through normal asset keys,
+                        // staging only files actually requested by the loader.
+                        if (!onDisk && "fbx".equals(extension(relative))) {
+                            stageFbxDependency(inputs.get(relative), relative, path, stagingRoot);
+                        }
                         Path existing = root.resolve(path).normalize();
                         if (onDisk && existing.startsWith(root) && Files.isRegularFile(existing)
                                 && !Files.exists(stagingRoot.resolve(path))) {
@@ -429,8 +682,12 @@ public final class ExternalAssetImport {
                 staging.addAssetEventListener(listener);
                 Spatial loaded;
                 try {
+                    if ("fbx".equals(extension(relative))) {
+                        FBX_IMPORT.set(new FbxImportContext(staging, stagingRoot));
+                    }
                     loaded = staging.loadModel(key(relative));
                 } finally {
+                    FBX_IMPORT.remove();
                     staging.removeAssetEventListener(listener);
                 }
                 if (loaded == null || !missing.isEmpty()) {
@@ -644,6 +901,68 @@ public final class ExternalAssetImport {
             throw new IOException("Invalid glTF dependency list: " + source.getFileName(), failure);
         }
         return dependencies;
+    }
+
+    private record FbxImportContext(com.jme3.asset.AssetManager manager, Path stage) {
+    }
+
+    private static final ThreadLocal<FbxImportContext> FBX_IMPORT = new ThreadLocal<>();
+
+    /**
+     * Resolves a declared absolute texture only during this worker's FBX import.
+     * Local model-relative assets take precedence in the loader. The result is
+     * copied into staging and published through the ordinary dependency list.
+     * 绗竴姝ワ細姝ｅ父瀵煎叆 FBX锛涚浜屾锛氭湰鍦扮浉瀵圭汗鐞嗙己澶辨椂灏濊瘯鍘熷鏂囦欢澹版槑鐨勭粷瀵硅矾寰勩€?     * 涓嶆敞鍐屽叏鐩樺畾浣嶅櫒锛屼篃涓嶅湪鏅€氭ā鍨嬮瑙堟椂璁块棶澶栭儴鏂囦欢銆?     */
+    public static String stageDeclaredFbxTexture(com.jme3.asset.AssetManager manager,
+            String model, String reference) throws IOException {
+        FbxImportContext context = FBX_IMPORT.get();
+        if (context == null || context.manager() != manager) {
+            return null;
+        }
+        Path source;
+        try {
+            source = Path.of(reference.replace('\\', '/'));
+        } catch (java.nio.file.InvalidPathException invalid) {
+            return null;
+        }
+        if (!source.isAbsolute() || !Files.isRegularFile(source) || Files.isSymbolicLink(source)
+                || !Set.of("png", "jpg", "jpeg", "dds", "tga", "bmp", "gif").contains(extension(source))) {
+            return null;
+        }
+        Path parent = Path.of(model).getParent();
+        Path key = (parent == null ? Path.of("") : parent).resolve("textures").resolve(source.getFileName()).normalize();
+        Path output = context.stage().resolve(key).normalize();
+        if (!output.startsWith(context.stage())) {
+            return null;
+        }
+        if (!Files.exists(output)) {
+            Files.createDirectories(output.getParent());
+            Files.copy(source, output);
+        }
+        return key(key);
+    }
+
+    private static void stageFbxDependency(Path source, Path model, Path requested, Path stage) {
+        Path folder = model.getParent() == null ? Path.of("") : model.getParent();
+        Path key = requested.normalize();
+        if (key.isAbsolute() || key.startsWith("..")
+                || (!folder.toString().isEmpty() && !key.startsWith(folder))
+                || Files.exists(stage.resolve(key))) {
+            return;
+        }
+        Path sourceFolder = source.getParent();
+        Path dependency = sourceFolder.resolve(folder.relativize(key)).normalize();
+        try {
+            if (!Files.isRegularFile(dependency)
+                    || !dependency.toRealPath().startsWith(sourceFolder.toRealPath())) {
+                return;
+            }
+            Path output = stage.resolve(key);
+            Files.createDirectories(output.getParent());
+            Files.copy(dependency, output);
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Cannot stage FBX dependency " + dependency, failure);
+        }
     }
 
     private static void addInput(Map<Path, Path> inputs, Path relative, Path source) throws IOException {

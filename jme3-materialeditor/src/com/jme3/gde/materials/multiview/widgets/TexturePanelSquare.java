@@ -32,21 +32,19 @@
 
 package com.jme3.gde.materials.multiview.widgets;
 
-import com.jme3.asset.AssetNotFoundException;
 import com.jme3.gde.core.assets.ProjectAssetManager;
 import com.jme3.gde.core.properties.TexturePropertyEditor;
 import com.jme3.gde.core.properties.preview.TexturePreview;
 import com.jme3.gde.materials.MaterialProperty;
 import com.jme3.gde.materials.dnd.TextureDropTargetListener;
 import com.jme3.gde.materials.dnd.TextureDropTargetListener.TextureDropTarget;
-import com.jme3.gde.materials.multiview.MaterialEditorTopComponent;
-import java.awt.Component;
+import java.awt.GraphicsEnvironment;
 import java.awt.dnd.DropTarget;
 import java.awt.event.MouseEvent;
-import java.awt.event.MouseListener;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
-import java.util.logging.Level;
-import java.util.logging.Logger;
+import java.awt.event.MouseAdapter;
+import java.util.ArrayList;
+import java.util.List;
+import javax.swing.SwingUtilities;
 
 /**
  * A more compact texture panel designed for the shader node editor.
@@ -54,97 +52,77 @@ import java.util.logging.Logger;
  */
 public class TexturePanelSquare extends MaterialPropertyWidget implements TextureDropTarget {
 
-    private final TexturePropertyEditor editor;
     private final ProjectAssetManager manager;
-    private boolean flip = false;
-    private boolean repeat = false;
-    protected String textureName = null; // always enclosed with ""
+    private final List<String> additionalOptions = new ArrayList<>();
+    private boolean flip;
+    private boolean repeat;
+    private String textureName = "";
     private TexturePreview texPreview;
-    private final ScheduledThreadPoolExecutor exec = new ScheduledThreadPoolExecutor(1);
+    private int thumbnailRevision;
 
-    /** Creates new form SelectionPanel */
     public TexturePanelSquare(ProjectAssetManager manager) {
         this.manager = manager;
-        editor = new TexturePropertyEditor(manager);
         initComponents();
-        texturePreview.addMouseListener(new MouseListener() {
+        texturePreview.addMouseListener(new MouseAdapter() {
             @Override
-            public void mouseClicked(MouseEvent e) {
-                Component view = editor.getCustomEditor();
-                view.setVisible(true);
-                if (editor.getValue() != null) {
-                    textureName = "\"" + editor.getAsText() + "\"";
-                    displayPreview();
-                    updateFlipRepeat();
-                    fireChanged();
-                } else { // "No Texture" has been clicked
-                    textureName = "\"\"";
-                    texturePreview.setIcon(null);
-                    texturePreview.setToolTipText("");
-                    property.setValue("");
-                    fireChanged();
+            public void mouseClicked(MouseEvent event) {
+                if (SwingUtilities.isLeftMouseButton(event)) {
+                    chooseTexture();
                 }
             }
-
-            @Override
-            public void mousePressed(MouseEvent e) {
-            }
-
-            @Override
-            public void mouseReleased(MouseEvent e) {
-            }
-
-            @Override
-            public void mouseEntered(MouseEvent e) {
-            }
-
-            @Override
-            public void mouseExited(MouseEvent e) {
-            }
         });
-        setDropTarget(new DropTarget(this, new TextureDropTargetListener(this)));
-        texturePreview.setDropTarget(new DropTarget(texturePreview, new TextureDropTargetListener(this)));
+        if (!GraphicsEnvironment.isHeadless()) {
+            setDropTarget(new DropTarget(this, new TextureDropTargetListener(this)));
+            texturePreview.setDropTarget(new DropTarget(texturePreview, new TextureDropTargetListener(this)));
+        }
+    }
+
+    private void chooseTexture() {
+        TexturePropertyEditor chooser = new TexturePropertyEditor(manager);
+        chooser.setAsText(textureName.isEmpty() ? null : textureName);
+        // The browser calls setValue on both explicit Apply and Remove, but not on Cancel.
+        boolean[] applied = {false};
+        chooser.addPropertyChangeListener(event -> applied[0] = true);
+        chooser.getCustomEditor().setVisible(true);
+        if (applied[0]) {
+            applyTextureName(chooser.getAsText());
+        }
     }
 
     private void displayPreview() {
-        if (!"".equals(textureName)) {
-            exec.execute(new Runnable() {
-                @Override
-                public void run() {
-                    try{
-                        if (texPreview == null) {
-                            texPreview = new TexturePreview(manager);
-                        }
-                        final String[] textureNameComponents = textureName.split(" ");
-                        texPreview.requestPreview(stripQuotes(textureNameComponents[textureNameComponents.length - 1]), "", 80, 25, texturePreview, null);
-                    } catch (AssetNotFoundException a) {
-                        Logger.getLogger(MaterialEditorTopComponent.class.getName()).log(Level.WARNING, "Could not load texture {0}", textureName);
-                    }
-                }
-            });
+        int revision = ++thumbnailRevision;
+        if (texPreview != null) {
+            texPreview.cleanUp();
+            texPreview = null;
         }
-    }
-    
-    private String stripQuotes(String s) {
-        return s.substring(1, s.length() - 1);
+        texturePreview.setIcon(null);
+        if (textureName.isEmpty() || manager == null || GraphicsEnvironment.isHeadless()) {
+            return;
+        }
+        texPreview = new TexturePreview(manager);
+        javax.swing.JLabel target = new javax.swing.JLabel() {
+            @Override
+            public void setIcon(javax.swing.Icon icon) {
+                if (revision == thumbnailRevision) {
+                    texturePreview.setIcon(icon);
+                }
+            }
+        };
+        texPreview.requestPreview(textureName, "", 40, 40, target, null);
     }
 
     private void updateFlipRepeat() {
-        String propertyValue = property.getValue();
-        propertyValue = propertyValue.replaceFirst(textureName, "");
-        if (flip && !propertyValue.contains("Flip ")) {
-            propertyValue += "Flip ";
-        } else if (!flip) {
-            propertyValue = propertyValue.replaceFirst("Flip ", "");
+        if (textureName.isEmpty()) {
+            property.setValue("");
+        } else {
+            String prefix = String.join(" ", additionalOptions);
+            if (!prefix.isEmpty()) {
+                prefix += " ";
+            }
+            property.setValue((flip ? "Flip " : "") + (repeat ? "Repeat " : "")
+                    + prefix + '"' + textureName + '"');
         }
-        if (repeat && !propertyValue.contains("Repeat ")) {
-            propertyValue += "Repeat ";
-        } else if (!repeat) {
-            propertyValue = propertyValue.replaceFirst("Repeat ", "");
-        }
-        propertyValue += textureName;
-        property.setValue(propertyValue);
-        texturePreview.setToolTipText(propertyValue);
+        texturePreview.setToolTipText(property.getValue());
     }
 
     /** This method is called from within the constructor to
@@ -276,33 +254,50 @@ public class TexturePanelSquare extends MaterialPropertyWidget implements Textur
 
     @Override
     protected void readProperty() {
-        java.awt.EventQueue.invokeLater(() -> {
-            textureName = property.getValue();
-            if (textureName.contains("Flip ")) {
-                flip = true;
-                textureName = textureName.replaceFirst("Flip ", "").trim();
+        String value = property.getValue() == null ? "" : property.getValue().trim();
+        additionalOptions.clear();
+        flip = false;
+        repeat = false;
+        textureName = value;
+        if (value.endsWith("\"") || value.endsWith("'")) {
+            int open = value.lastIndexOf(value.charAt(value.length() - 1), value.length() - 2);
+            if (open >= 0) {
+                readTextureOptions(value.substring(0, open));
+                textureName = value.substring(open + 1, value.length() - 1);
             }
-            if (textureName.contains("Repeat ")) {
-                repeat = true;
-                textureName = textureName.replaceFirst("Repeat ", "").trim();
+        } else {
+            while (textureName.startsWith("Flip ") || textureName.startsWith("Repeat ")) {
+                int end = textureName.indexOf(' ');
+                readTextureOptions(textureName.substring(0, end));
+                textureName = textureName.substring(end + 1).trim();
             }
-            property.setValue(textureName);
-            displayPreview();
-            texturePreview.setToolTipText(property.getValue());
-            MaterialProperty prop = property;
-            property = null;
-            jCheckBox1.setSelected(flip);
-            jCheckBox2.setSelected(repeat);
-            property = prop;
-        });
+        }
+        jCheckBox1.setSelected(flip);
+        jCheckBox2.setSelected(repeat);
+        texturePreview.setToolTipText(value);
+        displayPreview();
+    }
+
+    private void readTextureOptions(String prefix) {
+        if (prefix.isBlank()) {
+            return;
+        }
+        for (String option : prefix.trim().split("\\s+")) {
+            switch (option) {
+                case "Flip" -> flip = true;
+                case "Repeat" -> repeat = true;
+                default -> additionalOptions.add(option);
+            }
+        }
     }
 
     @Override
     public void cleanUp() {
+        ++thumbnailRevision;
         if (texPreview != null) {
             texPreview.cleanUp();
+            texPreview = null;
         }
-        exec.shutdownNow();
     }
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JCheckBox jCheckBox1;
@@ -320,20 +315,24 @@ public class TexturePanelSquare extends MaterialPropertyWidget implements Textur
 
     @Override
     public void setTexture(String name) {
-        property.setValue("");
-        java.awt.EventQueue.invokeLater(() -> {
-            if(name.startsWith("\"")){
-                textureName = name;
-            } else {
-                textureName = "\"" + name + "\"";
-            }
-            property.setValue(textureName);
-            displayPreview();
-            updateFlipRepeat();
-            java.awt.EventQueue.invokeLater(() -> {
-                fireChanged();
-            });
-        });
-        
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> setTexture(name));
+        } else {
+            applyTextureName(name);
+        }
     }
+
+    private void applyTextureName(String name) {
+        if (property == null) {
+            return;
+        }
+        textureName = name == null ? "" : name;
+        if (textureName.startsWith("\"") && textureName.endsWith("\"")) {
+            textureName = textureName.substring(1, textureName.length() - 1);
+        }
+        updateFlipRepeat();
+        displayPreview();
+        fireChanged();
+    }
+
 }

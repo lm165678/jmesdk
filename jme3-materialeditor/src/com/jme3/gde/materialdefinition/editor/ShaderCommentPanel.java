@@ -36,8 +36,8 @@ import org.openide.util.NbBundle;
 /**
  * A material-graph comment group. Usage:
  * 第一步：在空白处拖出框选，选中一组节点。
- * 第二步：按 C 创建备注框，双击备注框可编辑文字。
- * 第三步：拖动备注框标题，完全包含在框内的节点会一起移动。
+ * 第二步：按 C 创建备注框，双击标题可编辑文字。
+ * 第三步：拖动备注框标题，完全包含在框内的节点和嵌套备注框会一起移动。
  * 右下角只调整备注框大小，不改变节点位置。备注保存在材质编辑器元数据中，
  * 不写入 J3MD，也不影响运行时 Shader 生成。
  * 点击备注后按 Delete 只删除备注；框内节点仅参与拖动，不会被自动选中删除。
@@ -49,11 +49,12 @@ public final class ShaderCommentPanel extends DraggablePanel implements Selectab
     private final String id;
     private String text;
     private boolean resizing;
+    private boolean dragging;
     private int resizeScreenX;
     private int resizeScreenY;
     private int resizeWidth;
     private int resizeHeight;
-    private final Map<NodePanel, Point> containedDragStarts = new LinkedHashMap<>();
+    private final Map<DraggablePanel, Point> containedDragStarts = new LinkedHashMap<>();
 
     public ShaderCommentPanel(String id, String text, Rectangle bounds) {
         this.id = id;
@@ -74,28 +75,41 @@ public final class ShaderCommentPanel extends DraggablePanel implements Selectab
     }
 
     @Override
+    public boolean contains(int x, int y) {
+        return super.contains(x, y) && (y < TITLE_HEIGHT || isResizeHandle(x, y));
+    }
+
+    @Override
     public void mousePressed(MouseEvent e) {
         if (!javax.swing.SwingUtilities.isLeftMouseButton(e)) {
             return;
         }
         containedDragStarts.clear();
-        if (isResizeHandle(e)) {
+        if (e.isShiftDown()) {
+            if (diagram.getSelectedItems().remove(this)) {
+                diagram.repaint();
+            }
+            e.consume();
+            return;
+        }
+        ((ShaderNodeDiagram) diagram).selectComment(this, e.isControlDown());
+        dragging = true;
+        if (isResizeHandle(e.getX(), e.getY())) {
             resizing = true;
             resizeScreenX = e.getXOnScreen();
             resizeScreenY = e.getYOnScreen();
             resizeWidth = getWidth();
             resizeHeight = getHeight();
-            ((ShaderNodeDiagram) diagram).selectComment(this, e.isShiftDown() || e.isControlDown());
         } else {
-            ((ShaderNodeDiagram) diagram).selectComment(this,
-                    e.isShiftDown() || e.isControlDown());
             super.mousePressed(e);
             for (java.awt.Component component : diagram.getComponents()) {
-                if (component instanceof NodePanel node && getBounds().contains(node.getBounds())
+                if ((component instanceof NodePanel || component instanceof ShaderOutputPanel)
+                        && component instanceof DraggablePanel node && getBounds().contains(node.getBounds())
                         && !diagram.getSelectedItems().contains(node)) {
                     containedDragStarts.put(node, node.getLocation());
                 }
             }
+            ((ShaderNodeDiagram) diagram).beginPanelDrag(this, e);
         }
         requestFocusInWindow();
         e.consume();
@@ -103,6 +117,9 @@ public final class ShaderCommentPanel extends DraggablePanel implements Selectab
 
     @Override
     public void mouseDragged(MouseEvent e) {
+        if (!dragging) {
+            return;
+        }
         if (resizing) {
             double zoom = diagram.getZoom();
             int width = resizeWidth + (int) Math.round((e.getXOnScreen() - resizeScreenX) / zoom);
@@ -112,59 +129,69 @@ public final class ShaderCommentPanel extends DraggablePanel implements Selectab
             repaint();
             e.consume();
         } else {
-            super.mouseDragged(e);
-            int dx = getX() - getDragStartLocation().x;
-            int dy = getY() - getDragStartLocation().y;
-            for (Map.Entry<NodePanel, Point> entry : containedDragStarts.entrySet()) {
-                Point start = entry.getValue();
-                entry.getKey().setLocation(start.x + dx, start.y + dy);
-            }
+            ((ShaderNodeDiagram) diagram).dragPanel(this, e);
         }
     }
 
     @Override
     public void mouseReleased(MouseEvent e) {
-        if (!javax.swing.SwingUtilities.isLeftMouseButton(e)) {
+        if (!javax.swing.SwingUtilities.isLeftMouseButton(e) || !dragging) {
             return;
         }
+        dragging = false;
+        boolean moved = !resizing;
         resizing = false;
+        if (moved) {
+            // A wheel zoom may already have committed this same gesture.
+            ((ShaderNodeDiagram) diagram).endPanelDrag(this);
+            containedDragStarts.clear();
+            e.consume();
+            return;
+        }
         super.mouseReleased(e);
         diagram.fixSize();
-        for (Selectable selected : diagram.getSelectedItems()) {
-            if (selected instanceof NodePanel) {
-                NodePanel node = (NodePanel) selected;
-                diagram.getEditorParent().savePositionToMetaData(
-                        node.getKey(), node.getX(), node.getY());
-                if (node instanceof ShaderNodePanel) {
-                    ((ShaderNodePanel) node).notifyPositionChanged(
-                            node.getDragStartLocation().x, node.getX());
+        Map<String, Point> before = new LinkedHashMap<>();
+        Map<String, Point> after = new LinkedHashMap<>();
+        if (moved) {
+            for (Selectable selected : diagram.getSelectedItems()) {
+                if (selected instanceof NodePanel || selected instanceof ShaderOutputPanel) {
+                    DraggablePanel panel = (DraggablePanel) selected;
+                    saveMovedPanel(selected.getKey(), panel, panel.getDragStartLocation(), before, after);
                 }
             }
-        }
-        for (Map.Entry<NodePanel, Point> entry : containedDragStarts.entrySet()) {
-            NodePanel node = entry.getKey();
-            if (!node.getLocation().equals(entry.getValue())) {
-                diagram.getEditorParent().savePositionToMetaData(node.getKey(), node.getX(), node.getY());
-                if (node instanceof ShaderNodePanel shaderNode) {
-                    shaderNode.notifyPositionChanged(entry.getValue().x, node.getX());
+            for (Map.Entry<DraggablePanel, Point> entry : containedDragStarts.entrySet()) {
+                DraggablePanel node = entry.getKey();
+                if (node instanceof Selectable selectable) {
+                    saveMovedPanel(selectable.getKey(), node, entry.getValue(), before, after);
                 }
             }
         }
         containedDragStarts.clear();
-        ((ShaderNodeDiagram) diagram).persistComments();
+        ((ShaderNodeDiagram) diagram).persistComments(before, after);
         e.consume();
+    }
+
+    private void saveMovedPanel(String key, DraggablePanel panel, Point start,
+            Map<String, Point> before, Map<String, Point> after) {
+        Point destination = panel.getLocation();
+        if (!destination.equals(start)) {
+            before.put(key, start);
+            after.put(key, destination);
+            diagram.getEditorParent().savePositionToMetaData(key, destination.x, destination.y);
+        }
     }
 
     @Override
     public void mouseClicked(MouseEvent e) {
-        if (e.getClickCount() == 2 && javax.swing.SwingUtilities.isLeftMouseButton(e)) {
+        if (e.getClickCount() == 2 && e.getY() < TITLE_HEIGHT
+                && !e.isShiftDown() && javax.swing.SwingUtilities.isLeftMouseButton(e)) {
             editText();
             e.consume();
         }
     }
 
-    private boolean isResizeHandle(MouseEvent e) {
-        return e.getX() >= getWidth() - RESIZE_SIZE && e.getY() >= getHeight() - RESIZE_SIZE;
+    private boolean isResizeHandle(int x, int y) {
+        return x >= getWidth() - RESIZE_SIZE && y >= getHeight() - RESIZE_SIZE;
     }
 
     private void editText() {
@@ -172,7 +199,7 @@ public final class ShaderCommentPanel extends DraggablePanel implements Selectab
         textArea.setLineWrap(true);
         textArea.setWrapStyleWord(true);
         int result = JOptionPane.showConfirmDialog(this, new JScrollPane(textArea),
-                NbBundle.getMessage(ShaderCommentPanel.class, "ShaderNodeDiagram.comment.editTitle"),
+                ShaderEditorMessages.text("ShaderNodeDiagram.comment.editTitle"),
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (result == JOptionPane.OK_OPTION) {
             text = textArea.getText();
@@ -249,8 +276,10 @@ public final class ShaderCommentPanel extends DraggablePanel implements Selectab
             }
             StringWriter writer = new StringWriter();
             properties.store(writer, null);
+            String contents = writer.toString();
+            // Properties adds a timestamp header. Layout snapshots must compare by value.
             return Base64.getEncoder().encodeToString(
-                    writer.toString().getBytes(StandardCharsets.UTF_8));
+                    contents.substring(contents.indexOf('\n') + 1).getBytes(StandardCharsets.UTF_8));
         } catch (IOException ex) {
             throw new IllegalStateException("Cannot encode material graph comments", ex);
         }

@@ -39,8 +39,11 @@ import com.jme3.gde.core.scene.SceneApplication;
 import com.jme3.gde.core.scene.SceneListener;
 import com.jme3.gde.core.scene.SceneRequest;
 import com.jme3.gde.core.editor.icons.Icons;
+import com.jme3.gde.materialdefinition.MaterialDefinitionReload;
 import com.jme3.material.MatParam;
 import com.jme3.material.Material;
+import com.jme3.material.MaterialDef;
+import com.jme3.material.plugins.J3MLoader;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
@@ -54,14 +57,27 @@ import com.jme3.scene.shape.Sphere;
 import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.swing.ImageIcon;
 import javax.swing.JLabel;
+import org.openide.filesystems.FileChangeAdapter;
+import org.openide.filesystems.FileChangeListener;
+import org.openide.filesystems.FileEvent;
+import org.openide.filesystems.FileObject;
+import com.jme3.util.blockparser.BlockLanguageParser;
 
 /**
  * Handles rendering of materials in preview widgets of Material and Shader Node
  * editor.
+ *
+ * <p>第一步：showMaterial 显示材质；保存对应 J3MD 后，预览会自动读取新逻辑，
+ * 保留当前实例参数、纹理和渲染状态。编译失败继续显示上一个有效预览。
+ * 第二步：关闭控件时在 EDT 调用 cleanUp，移除定义监听和取消排队刷新。
+ * LIVE 动画只调用 refreshOnly，不重新读取文件或编译材质。
+ * 自定义 Material 子类不转换为基础类；跳过更新并保留原对象和上一个有效预览。</p>
  *
  * @author Nehon
  */
@@ -71,8 +87,8 @@ public class MaterialPreviewRenderer implements SceneListener {
     private Geometry box;
     private Geometry quad;
     private Node teapot;
-    private Spatial currentSpatial;
-    private Material currentMaterial;
+    private volatile Spatial currentSpatial;
+    private volatile Material currentMaterial;
     private boolean init = false;
     private final JLabel label;
     private final boolean highDpi;
@@ -82,6 +98,10 @@ public class MaterialPreviewRenderer implements SceneListener {
     private volatile boolean disposed;
     private volatile float orbitYaw, orbitPitch, lightYaw = -0.5f, lightPitch = 0.7f;
     private volatile boolean environmentEnabled = true;
+    private volatile FileObject definitionFile;
+    private ProjectAssetManager definitionAssets;
+    private FileChangeListener definitionListener;
+    private final AtomicLong definitionRevision = new AtomicLong();
 
     /** EDT interaction: orbit the camera or the isolated preview key light.
      * 第一步：左键拖动预览旋转观察角度；第二步：按住 L 拖动调整方向光。
@@ -247,6 +267,14 @@ public class MaterialPreviewRenderer implements SceneListener {
     }
 
     public void showMaterial(final Material m, final String techniqueName) {
+        if (disposed) {
+            return;
+        }
+        if (m != null && m.getClass() != Material.class) {
+            unsupportedMaterial(m);
+            return;
+        }
+        definitionRevision.incrementAndGet();
         if (!init) {
             init();
         }
@@ -261,8 +289,12 @@ public class MaterialPreviewRenderer implements SceneListener {
             final Material mat = reloadMaterial(m);
             if (mat != null) {
                 java.awt.EventQueue.invokeLater(() -> {
+                    if (disposed) {
+                        return;
+                    }
                     currentMaterial = mat;
                     currentSpatial.setMaterial(mat);
+                    watchDefinition(mat);
                     try {
                         if (currentMaterial != null) {
                             PreviewRequest request = previewRequest();
@@ -285,6 +317,114 @@ public class MaterialPreviewRenderer implements SceneListener {
 
     private static int lastErrorHash = 0;
 
+    private static void unsupportedMaterial(Material material) {
+        Logger.getLogger(MaterialPreviewRenderer.class.getName()).log(Level.WARNING,
+                "Editor preview does not copy custom Material classes; keeping the original unchanged: {0}",
+                material.getClass().getName());
+    }
+
+    private void watchDefinition(Material material) {
+        if (!(material.getMaterialDef().getAssetManager() instanceof ProjectAssetManager assets)) {
+            unwatchDefinition();
+            return;
+        }
+        String path = material.getMaterialDef().getAssetName();
+        FileObject file = path == null ? null : assets.getAssetFolder().getFileObject(path);
+        if (file != null && file.equals(definitionFile) && assets == definitionAssets) {
+            return;
+        }
+        unwatchDefinition();
+        definitionFile = file;
+        definitionAssets = assets;
+        if (file == null) {
+            return;
+        }
+        definitionListener = new FileChangeAdapter() {
+            @Override
+            public void fileChanged(FileEvent event) {
+                java.awt.EventQueue.invokeLater(() -> refreshDefinition(assets, file, path));
+            }
+        };
+        file.addFileChangeListener(definitionListener);
+    }
+
+    private void unwatchDefinition() {
+        definitionRevision.incrementAndGet();
+        FileObject previous = definitionFile;
+        if (previous != null && definitionListener != null) {
+            previous.removeFileChangeListener(definitionListener);
+        }
+        definitionListener = null;
+        definitionFile = null;
+        definitionAssets = null;
+    }
+
+    // Only an actual saved definition triggers this path. LIVE refreshOnly never parses/rebuilds.
+    private void refreshDefinition(ProjectAssetManager assets, FileObject file, String path) {
+        if (disposed || !file.equals(definitionFile) || currentMaterial == null) {
+            return;
+        }
+        long revision = definitionRevision.incrementAndGet();
+        Material previous = currentMaterial;
+        Spatial spatial = currentSpatial;
+        exec.schedule(() -> {
+            if (disposed || definitionRevision.get() != revision) {
+                return;
+            }
+            try {
+                MaterialDef definition;
+                try (var input = file.getInputStream()) {
+                    // Keep saved bytes intact while terminating an EOF line comment for the legacy parser.
+                    var terminated = new java.io.SequenceInputStream(input,
+                            new java.io.ByteArrayInputStream(new byte[]{'\n'}));
+                    try (var processed = jme3tools.shader.Preprocessor.apply(terminated)) {
+                        definition = new J3MLoader().loadMaterialDef(BlockLanguageParser.parse(processed), assets,
+                                new com.jme3.asset.AssetKey<MaterialDef>(path));
+                    }
+                }
+                SceneApplication.getApplication().enqueue(() -> {
+                    if (disposed || definitionRevision.get() != revision || currentMaterial != previous
+                            || currentSpatial != spatial) {
+                        return null;
+                    }
+                    try {
+                        Material replacement = MaterialDefinitionReload.rebuildMaterial(previous, definition,
+                                SceneApplication.getApplication().getRenderManager());
+                        spatial.depthFirstTraversal(part -> {
+                            if (part instanceof Geometry geometry) {
+                                replacement.preload(SceneApplication.getApplication().getRenderManager(), geometry);
+                            }
+                        });
+                        if (!disposed && definitionRevision.get() == revision && currentMaterial == previous
+                                && currentSpatial == spatial) {
+                            currentMaterial = replacement;
+                            spatial.setMaterial(replacement);
+                            assets.deleteFromCache(new com.jme3.asset.AssetKey<MaterialDef>(path));
+                            if (previous.getKey() != null) {
+                                assets.deleteFromCache(previous.getKey());
+                            }
+                            java.awt.EventQueue.invokeLater(this::refreshOnly);
+                        }
+                    } catch (RuntimeException failure) {
+                        if (!disposed && definitionRevision.get() == revision) {
+                            definitionFailed(path, failure);
+                        }
+                    }
+                    return null;
+                });
+            } catch (java.io.IOException | RuntimeException failure) {
+                if (!disposed && definitionRevision.get() == revision) {
+                    definitionFailed(path, failure);
+                }
+            }
+        }, 150, TimeUnit.MILLISECONDS);
+    }
+
+    private static void definitionFailed(String path, Exception failure) {
+        Logger.getLogger(MaterialPreviewRenderer.class.getName()).log(Level.WARNING,
+                "Saved definition could not update the preview; keeping its previous material: " + path, failure);
+    }
+
     private void smartLog(String expText, String message) {
         int hash = message.hashCode();
         if (hash != lastErrorHash) {
@@ -294,6 +434,10 @@ public class MaterialPreviewRenderer implements SceneListener {
     }
 
     public Material reloadMaterial(Material mat) {
+        if (mat != null && mat.getClass() != Material.class) {
+            unsupportedMaterial(mat);
+            return null;
+        }
         Material dummy;
         try {
             ((ProjectAssetManager) mat.getMaterialDef().getAssetManager()).clearCache();
@@ -308,6 +452,10 @@ public class MaterialPreviewRenderer implements SceneListener {
                 dummy.selectTechnique(mat.getActiveTechnique().getDef().getName(), SceneApplication.getApplication().getRenderManager());
             }
             dummy.getAdditionalRenderState().set(mat.getAdditionalRenderState());
+            dummy.setKey(mat.getKey());
+            dummy.setName(mat.getName());
+            dummy.setTransparent(mat.isTransparent());
+            dummy.setReceivesShadows(mat.isReceivesShadows());
 
             //creating a dummy geom and assigning the dummy material to it
             Geometry dummyGeom = new Geometry("dummyGeom", new Box(1f, 1f, 1f));
@@ -372,9 +520,13 @@ public class MaterialPreviewRenderer implements SceneListener {
 
     public void cleanUp() {
         disposed = true;
+        unwatchDefinition();
         label.removeComponentListener(sizeListener);
         label.removePropertyChangeListener("graphicsConfiguration", scaleListener);
-        SceneApplication.getApplication().removeSceneListener(this);
+        SceneApplication app = SceneApplication.getExistingApplication();
+        if (app != null) {
+            app.removeSceneListener(this);
+        }
         exec.shutdownNow();
     }
 

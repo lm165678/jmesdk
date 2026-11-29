@@ -7,7 +7,6 @@ import com.jme3.bounding.BoundingBox;
 import com.jme3.bounding.BoundingSphere;
 import com.jme3.export.binary.BinaryImporter;
 import com.jme3.gde.core.assets.ProjectAssetManager;
-import com.jme3.gde.core.scene.SceneApplication;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.material.Material;
@@ -49,7 +48,7 @@ import org.openide.util.RequestProcessor;
 
 /**
  * Bounded, lazy thumbnails. Disk IO and private model preparation run on one
- * worker; GPU jobs run one at a time on the scene thread.
+ * worker; GPU jobs run one at a time in a private offscreen context.
  * Private views/targets are disposed after readback;
  * scene contents, camera and material state are never reused or edited.
  * Each asset records its own dependency closure and persisted file fingerprint.
@@ -60,6 +59,7 @@ import org.openide.util.RequestProcessor;
  */
 final class AssetThumbnails implements AutoCloseable {
     record Result(BufferedImage image, String error) { }
+    private record ModelFrame(BufferedImage image, boolean warming) { }
     private static final int SIZE = 256;
     private final RequestProcessor worker = new RequestProcessor("Asset thumbnails", 1, true);
     private final Map<String, Result> memory = new LinkedHashMap<>(64, .75f, true) {
@@ -72,6 +72,7 @@ final class AssetThumbnails implements AutoCloseable {
     private volatile boolean closed;
     private ProjectAssetManager isolated;
     private ProjectAssetManager sourceManager;
+    private ThumbnailRenderer renderer;
     private final AssetDependencies dependencies = new AssetDependencies();
     private long refreshEpoch;
 
@@ -95,7 +96,8 @@ final class AssetThumbnails implements AutoCloseable {
 
     // Requests come from the EDT. The worker handles disk access and waits for GPU work.
     Result request(ProjectAssetManager manager, FileObject file, String asset, Consumer<Result> callback) {
-        String version = "v8-dependencies";
+        String version = !ShaderStageBadge.label(file.getExt()).isEmpty() ? "v10-shader-stage"
+                : AssetKind.of(file) == AssetKind.MODEL ? "v11-model-pose" : "v9-sky-scenes";
         long requestedVersion = dependencies.version(asset);
         long requestedEpoch = refreshEpoch;
         String key = file.toURL() + ":" + AssetDependencies.stamp(file)
@@ -243,19 +245,40 @@ final class AssetThumbnails implements AutoCloseable {
             case MODEL -> {
                 // This manager and its scene copies belong only to the thumbnail worker.
                 // Loading large saved scenes on the scene thread stalls the editor after saving.
-                Spatial model = manager.loadModel(asset).clone(true);
-                model.depthFirstTraversal(spatial -> {
-                    while (spatial.getNumControls() > 0) {
-                        spatial.removeControl(spatial.getControl(0));
-                    }
-                });
-                yield SceneApplication.getApplication().enqueue(
-                        () -> render(manager, file, asset, model)).get(60, TimeUnit.SECONDS);
+                Spatial model = manager.loadModel(asset);
+                yield renderModel(AssetModelPreview.prepare(model));
             }
-            case MATERIAL, FILTER, GUI -> SceneApplication.getApplication().enqueue(
-                    () -> render(manager, file, asset, null)).get(60, TimeUnit.SECONDS);
+            case MATERIAL, FILTER, GUI -> renderer().submit(
+                    () -> render(manager, file, asset)).get(60, TimeUnit.SECONDS);
             default -> source(file);
         };
+    }
+
+    private BufferedImage renderModel(AssetModelPreview.Prepared model) throws Exception {
+        ThumbnailRenderer app = renderer();
+        AssetModelPreview preview = app.submit(() -> new AssetModelPreview(app.getRenderManager(),
+                model, SIZE, 1.4f)).get(60, TimeUnit.SECONDS);
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            while (!closed) {
+                ModelFrame frame = app.submit(() -> new ModelFrame(preview.render(.6435011f, .08f,
+                        5.3851647f, null, false), preview.isWarmingUp())).get(60, TimeUnit.SECONDS);
+                if (!frame.warming()) {
+                    return frame.image();
+                }
+                if (System.nanoTime() >= deadline) {
+                    throw new IOException("Model preview did not finish preparing");
+                }
+                // Optical LUT work is asynchronous; yield between scene-thread jobs.
+                Thread.sleep(25);
+            }
+            throw new IOException("Preview cancelled");
+        } finally {
+            app.submit(() -> {
+                preview.close();
+                return null;
+            }).get(60, TimeUnit.SECONDS);
+        }
     }
 
     static AudioBuffer loadAudio(ProjectAssetManager manager, FileObject file, String asset) throws IOException {
@@ -310,16 +333,15 @@ final class AssetThumbnails implements AutoCloseable {
     private BufferedImage source(FileObject file) throws IOException {
         try (InputStream input = file.getInputStream()) {
             String text = new String(input.readNBytes(8192), StandardCharsets.UTF_8);
-            return card(file.getNameExt(), text, new Color(128, 167, 217));
+            return ShaderStageBadge.apply(card(file.getNameExt(), text, new Color(128, 167, 217)), file.getExt());
         }
     }
 
-    private BufferedImage render(ProjectAssetManager manager, FileObject file, String asset,
-            Spatial preparedModel) throws Exception {
+    private BufferedImage render(ProjectAssetManager manager, FileObject file, String asset) throws Exception {
         if (closed) {
             throw new IOException("Preview cancelled");
         }
-        SceneApplication app = SceneApplication.getApplication();
+        ThumbnailRenderer app = renderer();
         var rm = app.getRenderManager();
         Camera previousCamera = rm.getCurrentCamera();
         FrameBuffer previousBuffer = app.getRenderer().getCurrentFrameBuffer();
@@ -371,29 +393,23 @@ final class AssetThumbnails implements AutoCloseable {
                 view.addProcessor(display);
                 display.getNifty().fromXml(asset, new ByteArrayInputStream(xml.toByteArray()), screen);
             } else {
-                Spatial model;
-                if (kind == AssetKind.MODEL) {
-                    model = preparedModel;
-                } else {
-                    Geometry sphere = new Geometry("Material", new Sphere(32, 48, 1));
-                    Material material = kind == AssetKind.MATERIAL
-                            ? (file.getExt().equalsIgnoreCase("j3md") ? new Material(manager, asset) : manager.loadMaterial(asset).clone())
-                            : new Material(manager, "Common/MatDefs/Light/Lighting.j3md");
-                    if (kind == AssetKind.FILTER) {
-                        material.setBoolean("UseMaterialColors", true);
-                        material.setColor("Diffuse", new ColorRGBA(.8f, .35f, .1f, 1));
-                        material.setColor("Ambient", ColorRGBA.White);
-                        BinaryImporter importer = new BinaryImporter();
-                        importer.setAssetManager(manager);
-                        try (InputStream input = file.getInputStream()) {
-                            FilterPostProcessor filters = (FilterPostProcessor) importer.load(input);
-                            filters.setAssetManager(manager);
-                            view.addProcessor(filters);
-                        }
+                Geometry model = new Geometry("Material", new Sphere(32, 48, 1));
+                Material material = kind == AssetKind.MATERIAL
+                        ? (file.getExt().equalsIgnoreCase("j3md") ? new Material(manager, asset) : manager.loadMaterial(asset).clone())
+                        : new Material(manager, "Common/MatDefs/Light/Lighting.j3md");
+                if (kind == AssetKind.FILTER) {
+                    material.setBoolean("UseMaterialColors", true);
+                    material.setColor("Diffuse", new ColorRGBA(.8f, .35f, .1f, 1));
+                    material.setColor("Ambient", ColorRGBA.White);
+                    BinaryImporter importer = new BinaryImporter();
+                    importer.setAssetManager(manager);
+                    try (InputStream input = file.getInputStream()) {
+                        FilterPostProcessor filters = (FilterPostProcessor) importer.load(input);
+                        filters.setAssetManager(manager);
+                        view.addProcessor(filters);
                     }
-                    sphere.setMaterial(material);
-                    model = sphere;
                 }
+                model.setMaterial(material);
                 model.updateGeometricState();
                 Vector3f center = model.getWorldBound() == null ? new Vector3f() : model.getWorldBound().getCenter().clone();
                 float radius = model.getWorldBound() instanceof BoundingBox box
@@ -407,8 +423,8 @@ final class AssetThumbnails implements AutoCloseable {
                 scene.attachChild(normalized);
                 if (kind == AssetKind.FILTER) {
                     Geometry floor = new Geometry("Floor", new Box(2, .05f, 2));
-                    Material material = new Material(manager, "Common/MatDefs/Light/Lighting.j3md");
-                    floor.setMaterial(material);
+                    Material floorMaterial = new Material(manager, "Common/MatDefs/Light/Lighting.j3md");
+                    floor.setMaterial(floorMaterial);
                     floor.setLocalTranslation(0, -1.4f, 0);
                     scene.attachChild(floor);
                 }
@@ -496,7 +512,28 @@ final class AssetThumbnails implements AutoCloseable {
     public void close() {
         closed = true;
         worker.shutdown();
+        synchronized (this) {
+            if (renderer != null) {
+                renderer.close();
+            }
+        }
         memory.clear();
         pending.clear();
+    }
+
+    private ThumbnailRenderer renderer() throws Exception {
+        ThumbnailRenderer current;
+        synchronized (this) {
+            if (closed) {
+                throw new IOException("Preview cancelled");
+            }
+            if (renderer == null) {
+                renderer = new ThumbnailRenderer();
+                renderer.startOffscreen();
+            }
+            current = renderer;
+        }
+        current.awaitReady();
+        return current;
     }
 }

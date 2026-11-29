@@ -35,36 +35,74 @@ import com.jme3.gde.materials.MaterialProperty;
 import com.jme3.gde.materials.multiview.widgets.MaterialWidgetListener;
 import com.jme3.shader.ShaderNodeVariable;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.FlowLayout;
 import java.util.logging.Logger;
+import javax.swing.JComponent;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.border.EmptyBorder;
 
 /**
- * Base component for all previews.
+ * Parameter previews use the current editor session. Promoting a value adds a
+ * normal MaterialParameters default to the document, which becomes effective in
+ * a newly constructed Material after saving. A material instance can override it.
  *
  * @author rickard
  */
 public abstract class BasePreview extends JPanel implements MaterialWidgetListener {
 
-    private ShaderNodeVariable output;
+    public static final String PREVIEW_VALUE = "graphPreviewValue";
+    public static final String MATERIAL_DEFAULT = "graphMaterialDefault";
+    private final ShaderNodeVariable output;
     protected static final Logger logger = Logger.getLogger(BasePreview.class.getName());
-
-    public interface OnDefaultValueChangedListener {
-
-        void onDefaultValueChanged(String value);
-    }
 
     public BasePreview(ShaderNodeVariable output) {
         this.output = output;
         setBorder(new EmptyBorder(0, 0, 0, 0));
         setBackground(new Color(170, 170, 170));
         ((FlowLayout) getLayout()).setVgap(0);
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem useDefault = new JMenuItem("Use Preview as Material Default");
+        useDefault.addActionListener(e -> firePropertyChange(MATERIAL_DEFAULT, null, currentValue()));
+        menu.add(useDefault);
+        setComponentPopupMenu(menu);
     }
 
     protected void onDefaultValueChanged(String value) {
+        String previous = output.getDefaultValue();
         output.setDefaultValue(value);
-        firePropertyChange(output.getName(), "", value);
+        firePropertyChange(PREVIEW_VALUE, previous, value);
+    }
+
+    public String parameterName() {
+        return output.getName();
+    }
+
+    public String currentValue() {
+        String value = output.getDefaultValue();
+        return value == null ? "" : value;
+    }
+
+    /**
+     * 第一步：点击参数的预览组件并调整值。
+     * 第二步：在预览组件上右键选择 Use Preview as Material Default，将值写入 J3MD。
+     */
+    public void enablePreviewMenu() {
+        inheritMenu(this);
+    }
+
+    private static void inheritMenu(JComponent parent) {
+        for (Component child : parent.getComponents()) {
+            if (child instanceof JComponent component) {
+                component.setInheritsPopupMenu(true);
+                inheritMenu(component);
+            }
+        }
+    }
+
+    public void cleanup() {
     }
 
     @Override

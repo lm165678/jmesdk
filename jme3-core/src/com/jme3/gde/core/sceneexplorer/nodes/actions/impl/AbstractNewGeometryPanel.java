@@ -61,12 +61,19 @@ public class AbstractNewGeometryPanel extends javax.swing.JPanel {
      */
     public AbstractNewGeometryPanel() {
         initComponents();
+        // Async material discovery must not enlarge an already packed dialog.
+        // The prototype follows the active font/DPI instead of a fixed pixel width.
+        inMatDef.setPrototypeDisplayValue(PBR_MATERIAL_DEF);
+        inMatDef.addActionListener(event -> inMatDef.setToolTipText((String) inMatDef.getSelectedItem()));
+        inMatDef.setToolTipText((String) inMatDef.getSelectedItem());
     }
 
     /**
      * Refreshes the ordinary geometry dialog's material choices for the current project.
      * Call on the EDT before showing the creation dialog. Built-ins are available
      * immediately with PBR selected; project/dependency enumeration runs on a worker.
+     * The font-sized display prototype keeps late long paths from widening a packed
+     * dialog; the tooltip retains the complete selected path.
      * Each invocation refreshes discovery, preserving selections made while loading
      * and ignoring results from older requests. Failed discovery retains the built-ins.
      */

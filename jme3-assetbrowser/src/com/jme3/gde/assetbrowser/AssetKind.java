@@ -13,7 +13,8 @@ enum AssetKind {
             case "j3o" -> com.jme3.gde.core.assets.ProbeLightmapResolver.isLightmap(file) ? LIGHTMAP : MODEL;
             case "obj", "gltf", "glb", "meshxml", "blend", "fbx" -> MODEL;
             case "j3m", "j3md" -> MATERIAL;
-            case "vert", "frag", "geom", "comp", "glsl", "glsllib", "tesc", "tese" -> SHADER;
+            case "vert", "frag", "geo", "geom", "comp", "glsl", "glsllib",
+                    "tsctrl", "tseval", "tesc", "tese" -> SHADER;
             case "wav", "ogg", "mp3", "mp4", "m4a", "aac", "flac" -> AUDIO;
             case "j3f" -> FILTER;
             case "xml", "gui" -> GUI;

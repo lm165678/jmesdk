@@ -2,6 +2,7 @@ package com.jme3.gde.core.scene.processors;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.bullet.collision.PhysicsCollisionObject;
+import com.jme3.bullet.control.CharacterControl;
 import com.jme3.bullet.util.DebugShapeFactory;
 import com.jme3.material.Material;
 import com.jme3.material.MatParam;
@@ -27,7 +28,9 @@ import java.util.function.Consumer;
  * thumbnails/GUI viewports alone. Call setters on the render thread at a frame
  * boundary; the UI must enqueue them. SDFSelected ray marches original baked
  * volumes; SDFGlobal uses the engine camera-centered three-level clipmap. Collision displays existing physics shapes,
- * never adds controls or steps simulation. Refresh after changing baked data.
+ * never adds controls or steps simulation. Compound shapes retain their child
+ * offsets and rotations; character capsules use the character's physics object.
+ * Refresh after changing baked data.
  * <pre>
  * 第一步：Render 选择引擎路径；View 选择 Lit/Unlit/Normals/SDF Selected/SDF Global/Collision。
  * 第二步：SDF 需要节点已烘焙的 SdfVolume；Collision 需要物理碰撞体。
@@ -42,7 +45,7 @@ public final class PreviewDebugProcessor implements SceneProcessor {
     private final Node debug = new Node("SDK preview diagnostics");
     private final Map<Material, Material> replacements = new IdentityHashMap<>();
     private final Map<Geometry, Material> originals = new IdentityHashMap<>();
-    private final Map<Geometry, PhysicsCollisionObject> bodies = new IdentityHashMap<>();
+    private final Map<Spatial, PhysicsCollisionObject> bodies = new IdentityHashMap<>();
     private ViewPort view;
     private Mode mode = Mode.Lit;
     private RenderPath requested = RenderPath.Forward;
@@ -191,7 +194,7 @@ public final class PreviewDebugProcessor implements SceneProcessor {
                 reportSdf("SDF: " + error.getMessage());
             }
         }
-        for (Map.Entry<Geometry, PhysicsCollisionObject> entry : bodies.entrySet()) {
+        for (Map.Entry<Spatial, PhysicsCollisionObject> entry : bodies.entrySet()) {
             entry.getKey().setLocalTranslation(entry.getValue().getPhysicsLocation());
             entry.getKey().setLocalRotation(entry.getValue().getPhysicsRotation(new Quaternion()));
         }
@@ -215,8 +218,11 @@ public final class PreviewDebugProcessor implements SceneProcessor {
 
     private void buildDiagnostics(Spatial source) {
         for (int i = 0; i < source.getNumControls(); i++) {
-            if (source.getControl(i) instanceof PhysicsCollisionObject body && body.getCollisionShape() != null) {
-                Geometry geometry = new Geometry("Physics shape", DebugShapeFactory.getDebugMesh(body.getCollisionShape()));
+            var control = source.getControl(i);
+            PhysicsCollisionObject body = control instanceof PhysicsCollisionObject object ? object
+                    : control instanceof CharacterControl character ? character.getCharacter() : null;
+            if (body != null && body.getCollisionShape() != null) {
+                Spatial geometry = DebugShapeFactory.getDebugShape(body);
                 geometry.setMaterial(color(ColorRGBA.Green, true));
                 debug.attachChild(geometry);
                 bodies.put(geometry, body);

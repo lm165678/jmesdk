@@ -46,11 +46,7 @@ public class BoolPreview extends BasePreview {
 
     public BoolPreview(ShaderNodeVariable output) {
         super(output);
-        boolean checked = false;
-        String value = output.getDefaultValue();
-        if (value != null && value.isEmpty()) {
-            checked = Boolean.parseBoolean(value);
-        }
+        boolean checked = Boolean.parseBoolean(output.getDefaultValue());
         checkbox = new JCheckBox("", checked);
 
         checkbox.setSize(20, 20);

@@ -30,6 +30,17 @@ public class InputMappingsBlock extends UberStatement {
     }
 
     public void addMapping(InputMappingBlock mapping) {
+        // The generator resolves a sampler to the first parameter mapped to
+        // its input. Keep real texture wires before the hidden fallback.
+        if (!mapping.isBuiltinSamplerFallback()) {
+            for (int index = 0; index < contents.size(); index++) {
+                InputMappingBlock existing = (InputMappingBlock) contents.get(index);
+                if (existing.isBuiltinSamplerFallback() && existing.getLeftVar().equals(mapping.getLeftVar())) {
+                    addStatement(index, mapping);
+                    return;
+                }
+            }
+        }
         addStatement(mapping);
     }
 

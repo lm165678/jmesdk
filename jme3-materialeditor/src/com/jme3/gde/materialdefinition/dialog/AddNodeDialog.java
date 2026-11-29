@@ -31,25 +31,49 @@
  */
 package com.jme3.gde.materialdefinition.dialog;
 
-import com.jme3.asset.ShaderNodeDefinitionKey;
+import com.jme3.asset.AssetLoadException;
+import com.jme3.asset.AssetNotFoundException;
 import com.jme3.gde.core.assets.ProjectAssetManager;
 import com.jme3.gde.core.util.TreeUtil;
 import com.jme3.gde.materialdefinition.editor.ShaderNodeDiagram;
 import com.jme3.gde.core.editor.icons.Icons;
+import com.jme3.gde.materialdefinition.utils.BuiltinShaderNodeAssets;
 import com.jme3.gde.materialdefinition.utils.DocFormatter;
 import com.jme3.shader.Shader;
 import com.jme3.shader.ShaderNodeDefinition;
 import java.awt.Point;
+import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import javax.swing.AbstractAction;
+import javax.swing.JComponent;
 import javax.swing.JScrollPane;
 import javax.swing.JTextPane;
-import javax.swing.event.TreeSelectionEvent;
-import javax.swing.event.TreeSelectionListener;
+import javax.swing.JTree;
+import javax.swing.KeyStroke;
+import javax.swing.SwingWorker;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.TreeNode;
+import javax.swing.tree.TreePath;
 import javax.swing.tree.TreeSelectionModel;
+import org.openide.DialogDisplayer;
+import org.openide.NotifyDescriptor;
+import org.openide.util.NbBundle;
 
 /**
  *
@@ -57,22 +81,34 @@ import javax.swing.tree.TreeSelectionModel;
  */
 public class AddNodeDialog extends javax.swing.JDialog {
 
-    private List<ShaderNodeDefinition> defList = new ArrayList<ShaderNodeDefinition>();
+    private static final Logger LOG = Logger.getLogger(AddNodeDialog.class.getName());
+
+    private final Map<String, List<ShaderNodeDefinition>> indexedDefinitions = new HashMap<>();
+    private List<String> definitionPaths = List.of();
+    private List<ShaderNodeDefinition> defList = List.of();
+    private SwingWorker<Map<String, List<ShaderNodeDefinition>>, Void> searchIndex;
+    private String preferredPath;
+    private boolean applyingSearch;
     private final ShaderNodeDiagram diagram;
+    private final ProjectAssetManager assetManager;
     private final Point clickPosition;
     private String path;
 
     /**
-     * Creates new form NewJDialog
+     * Opens the shader-node browser on the Swing event dispatch thread.
+     *
+     * <p>第一步：在图表中右键选择 Add Node，直接输入名称、类型、说明或路径，也可用 VS／FS 筛选顶点／片元节点。</p>
+     * <p>第二步：上下键选择匹配项，Enter 添加，Esc 取消。清空搜索可回到原来的分类。</p>
      */
     public AddNodeDialog(java.awt.Frame parent, boolean modal, ProjectAssetManager mgr, ShaderNodeDiagram diagram, Point clickPosition) {
         super(parent, modal);
         this.diagram = diagram;
-        initComponents();
-        loadDefs(mgr);
-        fillList(mgr);
         this.clickPosition = clickPosition;
-
+        assetManager = mgr;
+        initComponents();
+        jButton1.setEnabled(false);
+        configureSearch();
+        fillList(mgr);
     }
 
     /**
@@ -89,6 +125,7 @@ public class AddNodeDialog extends javax.swing.JDialog {
         jButton2 = new javax.swing.JButton();
         jSplitPane1 = new javax.swing.JSplitPane();
         jPanel1 = new javax.swing.JPanel();
+        searchField = new javax.swing.JTextField();
         jScrollPane3 = new javax.swing.JScrollPane();
         jTree1 = new javax.swing.JTree();
         shaderNodesList = new javax.swing.JPanel();
@@ -105,7 +142,6 @@ public class AddNodeDialog extends javax.swing.JDialog {
             }
         });
 
-        jButton2.setMnemonic(KeyEvent.VK_ESCAPE);
         jButton2.setText("cancel");
         jButton2.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
@@ -139,11 +175,15 @@ public class AddNodeDialog extends javax.swing.JDialog {
         jPanel1.setLayout(jPanel1Layout);
         jPanel1Layout.setHorizontalGroup(
             jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addComponent(searchField, javax.swing.GroupLayout.DEFAULT_SIZE, 236, Short.MAX_VALUE)
             .addComponent(jScrollPane3, javax.swing.GroupLayout.DEFAULT_SIZE, 236, Short.MAX_VALUE)
         );
         jPanel1Layout.setVerticalGroup(
             jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(jScrollPane3, javax.swing.GroupLayout.DEFAULT_SIZE, 468, Short.MAX_VALUE)
+            .addGroup(jPanel1Layout.createSequentialGroup()
+                .addComponent(searchField, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(jScrollPane3, javax.swing.GroupLayout.DEFAULT_SIZE, 438, Short.MAX_VALUE))
         );
 
         jSplitPane1.setLeftComponent(jPanel1);
@@ -182,12 +222,22 @@ public class AddNodeDialog extends javax.swing.JDialog {
     }// </editor-fold>//GEN-END:initComponents
 
     private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton2ActionPerformed
-        setVisible(false);
+        dispose();
     }//GEN-LAST:event_jButton2ActionPerformed
 
     private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
-        setVisible(false);
-        diagram.addNodesFromDefs(defList, path, clickPosition);
+        if (defList.isEmpty() || path == null) {
+            return;
+        }
+        try {
+            String definitionPath = BuiltinShaderNodeAssets.prepare(assetManager, assetManager.getAssetFolder(), path);
+            List<ShaderNodeDefinition> definitions = definitionPath.equals(path)
+                    ? defList : BuiltinShaderNodeAssets.loadForSelection(assetManager, definitionPath);
+            diagram.addNodesFromDefs(definitions, definitionPath, clickPosition);
+            dispose();
+        } catch (IOException | AssetLoadException | AssetNotFoundException failure) {
+            showNodeError(failure);
+        }
     }//GEN-LAST:event_jButton1ActionPerformed
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JButton jButton1;
@@ -198,32 +248,81 @@ public class AddNodeDialog extends javax.swing.JDialog {
     private javax.swing.JSplitPane jSplitPane1;
     private javax.swing.JTabbedPane jTabbedPane1;
     private javax.swing.JTree jTree1;
+    private javax.swing.JTextField searchField;
     private javax.swing.JPanel shaderNodesList;
     // End of variables declaration//GEN-END:variables
 
-    private void loadDefs(ProjectAssetManager mgr) {
-//          defList.addAll();
-//          defList.addAll(mgr.getDependenciesShaderNodeDefs());
-//        List<ShaderNodeVariable> inputs = new ArrayList<ShaderNodeVariable>();
-//        inputs.add(new ShaderNodeVariable("vec2", "texCoord1"));
-//        inputs.add(new ShaderNodeVariable("vec2", "texCoord2"));
-//        List<ShaderNodeVariable> outputs = new ArrayList<ShaderNodeVariable>();
-//        outputs.add(new ShaderNodeVariable("vec2", "texCoord1"));
-//        outputs.add(new ShaderNodeVariable("vec2", "texCoord2"));
-//        ShaderNodeDefinition fogdef = new ShaderNodeDefinition("FogFactor", Shader.ShaderType.Vertex, "", "");
-//        fogdef.setInputs(inputs);
-//        fogdef.setOutputs(outputs);
-//        fogdef.setDocumentation(
-//                "                   This Node is responsible for adding a fog contribution to a color according to a fogColor and a fogFactor.\n"
-//                + "                    This node should be used with a FogFactor node that will be responsible to compute the fogFactor in the vertex shader.\n"
-//                + "                    Inputs :    \n"
-//                + "                    color : the color on which the fog contribution will be added.\n"
-//                + "                    fogFactor : the previously computed fog factor                     \n"
-//                + "                    fogColor : the fog color\n"
-//                + "                    Outputs : \n"
-//                + "                    outColor : the color with fog contribution (usually assigned to Global.color) ");
-//        
-//        defList.add(fogdef);
+    private void configureSearch() {
+        configureDefinitionTree(jTree1, indexedDefinitions);
+        String prompt = NbBundle.getMessage(AddNodeDialog.class, "AddNodeDialog.search");
+        searchField.putClientProperty("JTextField.placeholderText", prompt);
+        searchField.getAccessibleContext().setAccessibleName(prompt);
+        searchField.setToolTipText(prompt);
+        searchField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent event) {
+                refreshSearch();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent event) {
+                refreshSearch();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent event) {
+                refreshSearch();
+            }
+        });
+        bindSearchNavigation(KeyEvent.VK_UP, -1);
+        bindSearchNavigation(KeyEvent.VK_DOWN, 1);
+        searchField.addActionListener(event -> activateResult());
+        getRootPane().setDefaultButton(jButton1);
+        getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "cancelPicker");
+        getRootPane().getActionMap().put("cancelPicker", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                dispose();
+            }
+        });
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowOpened(WindowEvent event) {
+                searchField.requestFocusInWindow();
+            }
+        });
+    }
+
+    private void bindSearchNavigation(int key, int step) {
+        String action = "navigateShaderNode" + key;
+        searchField.getInputMap().put(KeyStroke.getKeyStroke(key, 0), action);
+        searchField.getActionMap().put(action, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                selectTreePath(nextResult(jTree1, step));
+            }
+        });
+    }
+
+    private void activateResult() {
+        if (path == null) {
+            selectTreePath(nextResult(jTree1, 1));
+        }
+        if (path != null && defList.isEmpty()) {
+            readSelectedDefinitions(true);
+        }
+        if (jButton1.isEnabled()) {
+            jButton1.doClick(0);
+        }
+    }
+
+    @Override
+    public void dispose() {
+        if (searchIndex != null) {
+            searchIndex.cancel(true);
+        }
+        super.dispose();
     }
 
     private void createDoc(ShaderNodeDefinition def) {
@@ -236,45 +335,248 @@ public class AddNodeDialog extends javax.swing.JDialog {
         JScrollPane defPanel = new JScrollPane();
         defPanel.setViewportView(doc);
 
-        jTabbedPane1.addTab(def.getName(), def.getType() == Shader.ShaderType.Vertex ? Icons.vert : Icons.frag, defPanel);
+        jTabbedPane1.addTab(def.getName() + " [" + stageName(def.getType()) + "]",
+                def.getType() == Shader.ShaderType.Vertex ? Icons.vert : Icons.frag, defPanel);
         doc.setText("");
         DocFormatter.addDoc(def, doc.getStyledDocument());
         doc.setCaretPosition(0);
     }
 
-    private void fillList(final ProjectAssetManager mgr) {
-        List<String> l = new ArrayList<String>();
-        l.addAll(mgr.getProjectShaderNodeDefs());
-        l.addAll(mgr.getDependenciesShaderNodeDefs());
-        String[] leaves = l.toArray(String[]::new);
-        TreeUtil.createTree(jTree1, leaves);
-        TreeUtil.expandTree(jTree1, (TreeNode) jTree1.getModel().getRoot(), 10);
+    private void showNodeError(Exception failure) {
+        DialogDisplayer.getDefault().notify(new NotifyDescriptor.Message(
+                "Could not load shader node " + path + ": " + failure.getMessage(), NotifyDescriptor.ERROR_MESSAGE));
+    }
+
+    private void fillList(ProjectAssetManager manager) {
+        var paths = new LinkedHashSet<String>();
+        for (String definitionPath : manager.getProjectShaderNodeDefs()) {
+            if (!definitionPath.startsWith("Shaders/ShaderNodeBuiltins/")) {
+                paths.add(definitionPath);
+            }
+        }
+        paths.addAll(manager.getDependenciesShaderNodeDefs());
+        paths.addAll(BuiltinShaderNodeAssets.additionalDefinitions());
+        definitionPaths = List.copyOf(paths);
         jTree1.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
-        jTree1.addTreeSelectionListener(new TreeSelectionListener() {
+        jTree1.addTreeSelectionListener(event -> {
+            path = leafPath(jTree1.getSelectionPath());
+            if (!applyingSearch && path != null) {
+                preferredPath = path;
+            }
+            readSelectedDefinitions(!applyingSearch);
+        });
+        refreshSearch();
+
+        searchIndex = new SwingWorker<>() {
             @Override
-            public void valueChanged(TreeSelectionEvent e) {
+            protected Map<String, List<ShaderNodeDefinition>> doInBackground() {
+                // Documentation and stage metadata require reading .j3sn assets.
+                // The path filter remains usable while those assets are indexed.
+                Map<String, List<ShaderNodeDefinition>> result = new HashMap<>();
+                for (String definitionPath : definitionPaths) {
+                    if (isCancelled()) {
+                        break;
+                    }
+                    try {
+                        result.put(definitionPath, BuiltinShaderNodeAssets.loadForSelection(manager, definitionPath));
+                    } catch (IOException | AssetLoadException | AssetNotFoundException failure) {
+                        LOG.log(Level.FINE, "Could not index shader definition " + definitionPath, failure);
+                    }
+                }
+                return result;
+            }
 
-                DefaultMutableTreeNode node = (DefaultMutableTreeNode) jTree1.getLastSelectedPathComponent();
-
-                if (node == null) {
+            @Override
+            protected void done() {
+                if (!isDisplayable()) {
                     return;
                 }
-
-
-                if (node.isLeaf()) {
-                    jTabbedPane1.removeAll();
-                    path = TreeUtil.getPath(node.getUserObjectPath());
-                    path = path.substring(0, path.lastIndexOf("/"));
-                    ShaderNodeDefinitionKey k = new ShaderNodeDefinitionKey(path);
-                    k.setLoadDocumentation(true);
-                    defList = mgr.loadAsset(k);
-
-                    for (ShaderNodeDefinition def : defList) {
-                        createDoc(def);
-                    }
-
+                try {
+                    indexedDefinitions.putAll(get());
+                    refreshSearch();
+                } catch (CancellationException ignored) {
+                    // Closing the picker cancels background reads.
+                } catch (InterruptedException failure) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException failure) {
+                    LOG.log(Level.WARNING, "Could not index shader definitions", failure.getCause());
                 }
             }
+        };
+        searchIndex.execute();
+    }
+
+    private void readSelectedDefinitions(boolean allowLoad) {
+        jTabbedPane1.removeAll();
+        jButton1.setEnabled(false);
+        defList = List.of();
+        if (path == null) {
+            return;
+        }
+        List<ShaderNodeDefinition> loaded = indexedDefinitions.get(path);
+        try {
+            if (loaded == null && allowLoad) {
+                loaded = BuiltinShaderNodeAssets.loadForSelection(assetManager, path);
+                indexedDefinitions.put(path, loaded);
+            }
+            if (loaded == null) {
+                return;
+            }
+            defList = loaded;
+            for (ShaderNodeDefinition definition : defList) {
+                createDoc(definition);
+            }
+            jButton1.setEnabled(!defList.isEmpty());
+            if (!searchField.getText().isBlank()) {
+                for (int index = 0; index < defList.size(); index++) {
+                    if (matchesSearch(path, List.of(defList.get(index)), searchField.getText())) {
+                        jTabbedPane1.setSelectedIndex(index);
+                        break;
+                    }
+                }
+            }
+        } catch (IOException | AssetLoadException | AssetNotFoundException failure) {
+            showNodeError(failure);
+        }
+    }
+
+    private void refreshSearch() {
+        String query = searchField.getText();
+        applyingSearch = true;
+        try {
+            TreePath match = filterTree(jTree1, definitionPaths, indexedDefinitions, query, preferredPath);
+            selectTreePath(match);
+        } finally {
+            applyingSearch = false;
+        }
+    }
+
+    private void selectTreePath(TreePath selection) {
+        jTree1.setSelectionPath(selection);
+        if (selection != null) {
+            jTree1.scrollPathToVisible(selection);
+        }
+    }
+
+    static TreePath filterTree(JTree tree, List<String> paths, Map<String, List<ShaderNodeDefinition>> definitions,
+            String query, String preferredPath) {
+        String[] visible = paths.stream()
+                .filter(item -> matchesSearch(item, definitions.getOrDefault(item, List.of()), query))
+                .toArray(String[]::new);
+        TreeUtil.createTree(tree, visible);
+        TreeUtil.expandTree(tree, (TreeNode) tree.getModel().getRoot(), 10);
+        List<TreePath> results = resultPaths(tree);
+        for (TreePath result : results) {
+            if (leafPath(result).equals(preferredPath)) {
+                return result;
+            }
+        }
+        return query.isBlank() || results.isEmpty() ? null : results.getFirst();
+    }
+
+    static void configureDefinitionTree(JTree tree, Map<String, List<ShaderNodeDefinition>> definitions) {
+        tree.setToolTipText("");
+        tree.setCellRenderer(new DefaultTreeCellRenderer() {
+            @Override
+            public java.awt.Component getTreeCellRendererComponent(JTree owner, Object value, boolean selected,
+                    boolean expanded, boolean leaf, int row, boolean focused) {
+                super.getTreeCellRendererComponent(owner, value, selected, expanded, leaf, row, focused);
+                setToolTipText(null);
+                if (value instanceof DefaultMutableTreeNode node && !node.getAllowsChildren()) {
+                    String assetPath = leafPath(new TreePath(node.getPath()));
+                    List<ShaderNodeDefinition> candidates = definitions.getOrDefault(assetPath, List.of());
+                    List<Shader.ShaderType> stages = candidates.stream().map(ShaderNodeDefinition::getType).distinct().toList();
+                    if (!stages.isEmpty()) {
+                        String badge = String.join("/", stages.stream().map(AddNodeDialog::stageName).toList());
+                        setText("[" + badge + "] " + node.getUserObject());
+                        if (stages.size() == 1) {
+                            setIcon(stages.getFirst() == Shader.ShaderType.Vertex ? Icons.vert : Icons.frag);
+                        }
+                        setToolTipText(assetPath + " (" + badge + ")");
+                    } else {
+                        setToolTipText(assetPath);
+                    }
+                }
+                return this;
+            }
         });
+    }
+
+    private static String stageName(Shader.ShaderType stage) {
+        return stage == Shader.ShaderType.Vertex ? "VS"
+                : stage == Shader.ShaderType.Fragment ? "FS" : stage.name();
+    }
+
+    private static String stageSearchNames(Shader.ShaderType stage) {
+        return stage == Shader.ShaderType.Vertex ? "vertex vs"
+                : stage == Shader.ShaderType.Fragment ? "fragment pixel ps fs" : stage.name();
+    }
+
+    static boolean matchesSearch(String path, List<ShaderNodeDefinition> definitions, String query) {
+        String[] terms = query.toLowerCase(Locale.ROOT).strip().split("\\s+");
+        String lowerPath = path.toLowerCase(Locale.ROOT);
+        boolean stageQuery = java.util.Arrays.stream(terms)
+                .anyMatch(term -> "vs".equals(term) || "ps".equals(term) || "fs".equals(term));
+        if (!stageQuery && containsTerms(lowerPath, terms)) {
+            return true;
+        }
+        for (ShaderNodeDefinition definition : definitions) {
+            String stageNames = stageSearchNames(definition.getType()).toLowerCase(Locale.ROOT);
+            boolean wrongStage = java.util.Arrays.stream(terms)
+                    .anyMatch(term -> ("vs".equals(term) || "ps".equals(term) || "fs".equals(term))
+                            && !List.of(stageNames.split(" ")).contains(term));
+            if (wrongStage) {
+                continue;
+            }
+            String fields = lowerPath + " " + definition.getName() + " " + definition.getType() + " " + stageNames + " "
+                    + (definition.getDocumentation() == null ? "" : definition.getDocumentation());
+            if (containsTerms(fields.toLowerCase(Locale.ROOT), terms)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsTerms(String candidate, String[] terms) {
+        for (String term : terms) {
+            if (!candidate.contains(term)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static TreePath nextResult(JTree tree, int direction) {
+        List<TreePath> results = resultPaths(tree);
+        if (results.isEmpty()) {
+            return null;
+        }
+        int current = results.indexOf(tree.getSelectionPath());
+        if (current < 0) {
+            return direction > 0 ? results.getFirst() : results.getLast();
+        }
+        return results.get(Math.clamp(current + direction, 0, results.size() - 1));
+    }
+
+    private static List<TreePath> resultPaths(JTree tree) {
+        var root = (DefaultMutableTreeNode) tree.getModel().getRoot();
+        var nodes = root.depthFirstEnumeration();
+        var result = new ArrayList<TreePath>();
+        while (nodes.hasMoreElements()) {
+            var node = (DefaultMutableTreeNode) nodes.nextElement();
+            if (!node.getAllowsChildren()) {
+                result.add(new TreePath(node.getPath()));
+            }
+        }
+        return result;
+    }
+
+    static String leafPath(TreePath selection) {
+        if (selection == null || !(selection.getLastPathComponent() instanceof DefaultMutableTreeNode node)
+                || node.getAllowsChildren()) {
+            return null;
+        }
+        String path = TreeUtil.getPath(node.getUserObjectPath());
+        return path.substring(0, path.length() - 1);
     }
 }

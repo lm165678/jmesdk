@@ -68,6 +68,7 @@ public final class MaterialEditorTopComponent extends CloneableTopComponent impl
     private boolean saveImmediate = true;
     private boolean updateProperties = false;
     private boolean importingGeneratedParameters;
+    private MaterialDefinitionSearch materialDefinitionSearch;
     private final SkinMaterialUpdates.Listener skinExportListener = this::skinMaterialExported;
     private final List<MaterialChangeListener> materialListeners = new ArrayList<>();
 
@@ -161,6 +162,7 @@ public final class MaterialEditorTopComponent extends CloneableTopComponent impl
 
     private void initWindow() {
         initComponents();
+        materialDefinitionSearch = new MaterialDefinitionSearch(jComboBox1, this::applyMaterialDefinition);
         configureCompactLayout();
         optionsPane.addComponentListener(new ComponentListener() {
             @Override
@@ -469,13 +471,19 @@ public final class MaterialEditorTopComponent extends CloneableTopComponent impl
     }//GEN-LAST:event_jCheckBox1ActionPerformed
 
     private void jComboBox1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jComboBox1ActionPerformed
+        if (materialDefinitionSearch == null) {
+            applyMaterialDefinition((String) jComboBox1.getSelectedItem());
+        }
+    }//GEN-LAST:event_jComboBox1ActionPerformed
+
+    private void applyMaterialDefinition(String definition) {
         if (materialFile != null) {
             updateProperties = true;
-            materialFile.setMatDefName((String) jComboBox1.getSelectedItem());
+            materialFile.setMatDefName(definition);
             String string = materialFile.getUpdatedContent();
             jTextArea1.setText(string);
         }
-    }//GEN-LAST:event_jComboBox1ActionPerformed
+    }
 
     private void animationCheckBoxActionPerformed(java.awt.event.ActionEvent evt) {
         boolean enabled = animationCheckBox.isSelected();
@@ -709,6 +717,12 @@ public final class MaterialEditorTopComponent extends CloneableTopComponent impl
     }
 
     public void setMatDefList(final String[] matDefs, String selected) {
+        if (materialDefinitionSearch != null) {
+            Set<String> definitions = new TreeSet<>(Arrays.asList(matDefs));
+            definitions.add("");
+            materialDefinitionSearch.setChoices(definitions, selected);
+            return;
+        }
         EditableMaterialFile prop = materialFile;
         materialFile = null;
         jComboBox1.removeAllItems();

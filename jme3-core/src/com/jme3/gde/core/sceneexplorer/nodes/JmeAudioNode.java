@@ -101,7 +101,9 @@ public class JmeAudioNode extends JmeNode {
         set.put(makeProperty(obj, float.class, "getRefDistance", "setRefDistance", "Ref Distance"));
         set.put(makeProperty(obj, float.class, "getTimeOffset", "setTimeOffset", "Time Offset"));
 
-        set.put(makeProperty(obj, AudioSource.Status.class, "getStatus", "setStatus", "Status"));
+        var transport = new com.jme3.gde.core.scene.SceneAudioPreview.StatusControl(obj);
+        set.put(makeEmbedProperty(transport, transport.getClass(), AudioSource.Status.class,
+                "getStatus", "setStatus", "Status"));
 
         set.put(makeProperty(obj, float.class, "getVolume", "setVolume", "Volume"));
         set.put(makeProperty(obj, Vector3f.class, "getVelocity", "setVelocity", "Velocity"));

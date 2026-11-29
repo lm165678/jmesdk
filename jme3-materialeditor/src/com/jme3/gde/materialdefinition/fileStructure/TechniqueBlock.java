@@ -4,6 +4,7 @@
  */
 package com.jme3.gde.materialdefinition.fileStructure;
 
+import com.jme3.gde.materialdefinition.fileStructure.leaves.DefineBlock;
 import com.jme3.gde.materialdefinition.fileStructure.leaves.FragmentShaderFileBlock;
 import com.jme3.gde.materialdefinition.fileStructure.leaves.InputMappingBlock;
 import com.jme3.gde.materialdefinition.fileStructure.leaves.LightModeBlock;
@@ -42,16 +43,21 @@ public class TechniqueBlock extends UberStatement {
         for (Statement statement : sta.getContents()) {
             if (statement.getLine().trim().startsWith("WorldParameters")) {
                 addStatement(new WorldParametersBlock(statement));
-            } else if (statement.getLine().trim().startsWith("LightMode")) {
+            } else if (statement.getLine().trim().startsWith("LightMode ")
+                    || statement.getLine().trim().startsWith("LightModel ")) {
                 addStatement(new LightModeBlock(statement));
             } else if (statement.getLine().trim().startsWith("VertexShader ")) {
                 addStatement(new VertexShaderFileBlock(statement));
             } else if (statement.getLine().trim().startsWith("FragmentShader ")) {
                 addStatement(new FragmentShaderFileBlock(statement));
             } else if (statement.getLine().trim().startsWith("VertexShaderNodes")) {
-                addStatement(new VertexShaderNodesBlock(statement));
+                VertexShaderNodesBlock block = new VertexShaderNodesBlock(statement);
+                block.attachTo(this);
+                addStatement(block);
             } else if (statement.getLine().trim().startsWith("FragmentShaderNodes")) {
-                addStatement(new FragmentShaderNodesBlock(statement));
+                FragmentShaderNodesBlock block = new FragmentShaderNodesBlock(statement);
+                block.attachTo(this);
+                addStatement(block);
             } else if (statement.getLine().trim().startsWith("Defines")) {
                 addStatement(new DefinesBlock(statement));
             } else {
@@ -111,6 +117,15 @@ public class TechniqueBlock extends UberStatement {
         return getBlock(DefinesBlock.class);
     }
 
+    public void addDefine(DefineBlock define) {
+        DefinesBlock block = getDefines();
+        if (block == null) {
+            block = new DefinesBlock(0, "Defines");
+            addStatement(block);
+        }
+        block.addDefineBlock(define);
+    }
+
     public List<WorldParamBlock> getWorldParams() {
         WorldParametersBlock block = getWorldParameters();
         if (block != null)
@@ -135,8 +150,11 @@ public class TechniqueBlock extends UberStatement {
         VertexShaderNodesBlock vblock = getBlock(VertexShaderNodesBlock.class);
 
         if (vblock == null) {
-            vblock = new VertexShaderNodesBlock(0, "VertexShaderNodes ");
-            addStatement(0, vblock);
+            vblock = new VertexShaderNodesBlock(0, "VertexShaderNodes");
+            vblock.attachTo(this);
+            FragmentShaderNodesBlock fragment = getBlock(FragmentShaderNodesBlock.class);
+            int index = fragment == null ? contents.size() : contents.indexOf(fragment);
+            addStatement(index, vblock);
         }
         vblock.addShaderNode(block);
         fire(ADD_SHADER_NODE, null, block);
@@ -146,11 +164,50 @@ public class TechniqueBlock extends UberStatement {
         FragmentShaderNodesBlock fblock = getBlock(FragmentShaderNodesBlock.class);
 
         if (fblock == null) {
-            fblock = new FragmentShaderNodesBlock(0, "FragmentShaderNodes ");
-            addStatement(0, fblock);
+            fblock = new FragmentShaderNodesBlock(0, "FragmentShaderNodes");
+            fblock.attachTo(this);
+            addStatement(fblock);
         }
         fblock.addShaderNode(block);
         fire(ADD_SHADER_NODE, null, block);
+    }
+
+    /**
+     * Tests whether a connection between two named shader nodes is allowed.
+     * Port types are checked by the diagram and the material loader.
+     *
+     * @param source node providing an output
+     * @param target node consuming that output
+     * @return whether the stages and dependency order allow the connection
+     */
+    public boolean canConnectNodes(String source, String target) {
+        ShaderNodesBlock sourceStage = getStage(source);
+        ShaderNodesBlock targetStage = getStage(target);
+        if (sourceStage == null || targetStage == null) {
+            return false;
+        }
+        if (sourceStage != targetStage) {
+            return sourceStage instanceof VertexShaderNodesBlock;
+        }
+        for (ShaderNodeBlock node : targetStage.getShaderNodes()) {
+            if (node.getName().equals(target)) {
+                return targetStage.canConnect(node, source);
+            }
+        }
+        return false;
+    }
+
+    ShaderNodesBlock getStage(String nodeName) {
+        for (Statement statement : contents) {
+            if (statement instanceof ShaderNodesBlock stage) {
+                for (ShaderNodeBlock node : stage.getShaderNodes()) {
+                    if (node.getName().equals(nodeName)) {
+                        return stage;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     public void removeShaderNode(ShaderNodeBlock block) {
@@ -192,6 +249,11 @@ public class TechniqueBlock extends UberStatement {
         cleanMappings(fblock, "WorldParam", worldParam.getName());
 
         fire(REMOVE_WORLD_PARAM, null, worldParam);
+    }
+
+    public List<ShaderNodeBlock> getFragmentShaderNodes() {
+        FragmentShaderNodesBlock fragment = getBlock(FragmentShaderNodesBlock.class);
+        return fragment == null ? List.of() : fragment.getShaderNodes();
     }
 
     public List<ShaderNodeBlock> getShaderNodes() {
@@ -239,7 +301,7 @@ public class TechniqueBlock extends UberStatement {
                 List<InputMappingBlock> lInput = shaderNodeBlock.getInputs();
                 if (lInput != null) {
                     for (InputMappingBlock inputMappingBlock : lInput) {
-                        if (inputMappingBlock.getRightNameSpace().equals(block.getName())) {
+                        if (block.getName().equals(inputMappingBlock.getRightNameSpace())) {
                             shaderNodeBlock.removeInputMapping(inputMappingBlock);
                         }
                     }
@@ -254,7 +316,7 @@ public class TechniqueBlock extends UberStatement {
                 List<InputMappingBlock> lInput = shaderNodeBlock.getInputs();
                 if (lInput != null) {
                     for (InputMappingBlock inputMappingBlock : lInput) {
-                        if (inputMappingBlock.getRightNameSpace().equals(nameSpace) && inputMappingBlock.getRightVar().equals(name)) {
+                        if (nameSpace.equals(inputMappingBlock.getRightNameSpace()) && name.equals(inputMappingBlock.getRightVar())) {
                             shaderNodeBlock.removeInputMapping(inputMappingBlock);
                         }
                     }

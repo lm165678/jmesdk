@@ -36,10 +36,14 @@ import com.jme3.gde.core.errorreport.ExceptionUtils;
 import com.jme3.gde.core.scene.SceneApplication;
 import com.jme3.gde.materialdefinition.fileStructure.MatDefBlock;
 import com.jme3.gde.materialdefinition.fileStructure.MatDefParseException;
+import com.jme3.gde.materialdefinition.fileStructure.ShaderNodeBlock;
+import com.jme3.gde.materialdefinition.fileStructure.ShaderNodesBlock;
 import com.jme3.gde.materialdefinition.fileStructure.TechniqueBlock;
 import com.jme3.gde.materialdefinition.fileStructure.UberStatement;
+import com.jme3.gde.materialdefinition.fileStructure.leaves.DefinitionBlock;
 import com.jme3.gde.materialdefinition.fileStructure.leaves.LeafStatement;
 import com.jme3.gde.materialdefinition.navigator.node.MatDefNode;
+import com.jme3.gde.materialdefinition.utils.BuiltinShaderNodeAssets;
 import com.jme3.material.Material;
 import com.jme3.material.MaterialDef;
 import com.jme3.material.TechniqueDef;
@@ -51,22 +55,29 @@ import com.jme3.shader.Shader;
 import com.jme3.shader.ShaderGenerator;
 import com.jme3.util.blockparser.BlockLanguageParser;
 import com.jme3.util.blockparser.Statement;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.ArrayList;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import javax.swing.SwingUtilities;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyledDocument;
 import org.openide.DialogDisplayer;
+import org.openide.awt.StatusDisplayer;
 import org.openide.NotifyDescriptor;
 import org.openide.cookies.EditorCookie;
 import org.openide.explorer.ExplorerManager;
-import org.openide.filesystems.FileLock;
 import org.openide.filesystems.FileObject;
+import org.openide.filesystems.FileUtil;
 import org.openide.nodes.Node;
 import org.openide.text.NbDocument;
 import org.openide.util.Exceptions;
@@ -81,19 +92,29 @@ import org.openide.util.WeakListeners;
  */
 public class EditableMatDefFile {
 
+    private static final String BUILTIN_ROOT = "Common/MatDefs/ShaderNodes/";
+    private static final Pattern BUILTIN_REFERENCE = Pattern.compile("//[^\\r\\n]*|\\bDefinition\\h*:\\h*[^\\s:;{}]+"
+            + "\\h*:\\h*(" + BUILTIN_ROOT + "[^\\s:;{}]+\\.j3sn)(?=\\h*(?:[;}\\r\\n]|//|$))");
+
     private FileObject matDefFile;
     private final MatDefDataObject obj;
     private Material material;
     private MatDefBlock matDefStructure;
     private TechniqueBlock currentTechnique;
     private MaterialDef materialDef;
-    private static ProjectAssetManager assetManager;
+    private ProjectAssetManager assetManager;
     private ShaderGenerator glsl100;
     private ShaderGenerator glsl150;    
     private final static String GLSL100 = "GLSL100";    
     private Lookup lookup;
     private boolean loaded = false;
     private boolean dirty = false;
+    private boolean applyingGraphEdit;
+    private int graphEditDepth;
+    private boolean graphChangePending;
+    private boolean builtinCompatibilityChecked;
+    private Exception rejectedGraphEdit;
+    private Runnable graphRejectedHandler;
     private MatDefParseException parseError = null;
     private final MatStructChangeListener changeListener = new MatStructChangeListener(this);
 
@@ -103,7 +124,140 @@ public class EditableMatDefFile {
 
     }
 
+    /**
+     * First visual open stages portable built-in definitions and repairs old raw
+     * position assignments as normal undoable document edits.
+     * 第一步：打开旧 J3MD 的 Shader Nodes 页面，预览使用修复后的依赖。
+     * 第二步：保存材质定义，将项目内的 ShaderNodeBuiltins 一起发布。
+     * 第三步：撤销编辑可恢复原引用。重载文档时保留撤销结果。
+     * 旧图中将 vec3 inPosition 当成 vec4 的赋值会改为显式构造，
+     * 原有转换节点保留；Global.position 的 vec4 契约不变。
+     * Call on the EDT. Plain text and navigator loads leave legacy references alone.
+     */
+    public void loadForGraph(Lookup graphLookup) {
+        boolean changed = false;
+        if (!builtinCompatibilityChecked) {
+            builtinCompatibilityChecked = true;
+            try {
+                changed = upgradeBuiltinReferences(graphLookup);
+            } catch (IOException | BadLocationException | RuntimeException ex) {
+                Logger.getLogger(EditableMatDefFile.class.getName()).log(Level.WARNING,
+                        "Could not upgrade legacy built-in shader nodes", ex);
+            }
+            try {
+                changed = upgradePositionMappings(graphLookup) || changed;
+            } catch (IOException | BadLocationException | RuntimeException ex) {
+                Logger.getLogger(EditableMatDefFile.class.getName()).log(Level.WARNING,
+                        "Could not upgrade legacy vertex position mappings", ex);
+            }
+        }
+        if (changed || !isLoaded()) {
+            load(graphLookup);
+        }
+    }
+
+    private boolean upgradePositionMappings(Lookup graphLookup) throws IOException, BadLocationException {
+        ProjectAssetManager assets = graphLookup.lookup(ProjectAssetManager.class);
+        EditorCookie editor = graphLookup.lookup(EditorCookie.class);
+        FileObject source = obj.getPrimaryFile();
+        FileObject assetRoot = assets == null ? null : assets.getAssetFolder();
+        if (editor == null || assetRoot == null || !source.canWrite() || !assetRoot.canWrite()
+                || !FileUtil.isParentOf(assetRoot, source)) {
+            return false;
+        }
+        StyledDocument document = editor.openDocument();
+        String original = document.getText(0, document.getLength());
+        String updated = ShaderNodePositionMappings.repair(original, assets);
+        if (updated.equals(original)) {
+            return false;
+        }
+        AssetKey<MaterialDef> key = new AssetKey<>(assets.getRelativeAssetPath(source.getPath()));
+        new J3MLoader().loadMaterialDef(parseText(updated), assets, key);
+        applyingGraphEdit = true;
+        try {
+            replaceDocument(document, updated);
+        } finally {
+            applyingGraphEdit = false;
+        }
+        dirty = true;
+        return true;
+    }
+
+    private boolean upgradeBuiltinReferences(Lookup graphLookup) throws IOException, BadLocationException {
+        ProjectAssetManager assets = graphLookup.lookup(ProjectAssetManager.class);
+        EditorCookie editor = graphLookup.lookup(EditorCookie.class);
+        FileObject source = obj.getPrimaryFile();
+        if (assets == null || editor == null || !source.canWrite()) {
+            return false;
+        }
+        FileObject assetRoot = assets.getAssetFolder();
+        if (assetRoot == null || !assetRoot.canWrite() || !FileUtil.isParentOf(assetRoot, source)) {
+            return false;
+        }
+        StyledDocument document = editor.openDocument();
+        String original = document.getText(0, document.getLength());
+        if (BUILTIN_REFERENCE.matcher(original).results().noneMatch(match -> match.group(1) != null)) {
+            return false;
+        }
+        MatDefBlock graph = new MatDefBlock(parseText(original).getFirst());
+        Map<String, String> aliases = new HashMap<>();
+        for (TechniqueBlock technique : graph.getTechniques()) {
+            for (Statement block : technique.getContents()) {
+                if (!(block instanceof ShaderNodesBlock stage)) {
+                    continue;
+                }
+                for (ShaderNodeBlock node : stage.getShaderNodes()) {
+                    DefinitionBlock definition = node.getDefinition();
+                    String path = definition == null ? null : definition.getPath();
+                    // Skinning uses a different matrix input contract in its portable definition.
+                    if (path == null || !path.startsWith(BUILTIN_ROOT) || aliases.containsKey(path)
+                            || assetRoot.getFileObject(path) != null
+                            || path.equals(BUILTIN_ROOT + "HardwareSkinning/HardwareSkinning.j3sn")) {
+                        continue;
+                    }
+                    aliases.put(path, BuiltinShaderNodeAssets.prepare(assets, assetRoot, path));
+                }
+            }
+        }
+        String updated = replaceBuiltinReferences(original, aliases);
+        if (updated.equals(original)) {
+            return false;
+        }
+        AssetKey<MaterialDef> key = new AssetKey<>(assets.getRelativeAssetPath(source.getPath()));
+        new J3MLoader().loadMaterialDef(parseText(updated), assets, key);
+        applyingGraphEdit = true;
+        try {
+            replaceDocument(document, updated);
+        } finally {
+            applyingGraphEdit = false;
+        }
+        dirty = true;
+        StatusDisplayer.getDefault().setStatusText("Compatible shader-node references are ready to save.");
+        return true;
+    }
+
+    private static String replaceBuiltinReferences(String original, Map<String, String> aliases) {
+        Matcher matcher = BUILTIN_REFERENCE.matcher(original);
+        StringBuilder updated = new StringBuilder(original.length());
+        int offset = 0;
+        while (matcher.find()) {
+            String path = matcher.group(1);
+            String alias = aliases.get(path);
+            if (alias != null && !alias.equals(path)) {
+                updated.append(original, offset, matcher.start(1)).append(alias);
+                offset = matcher.end(1);
+            }
+        }
+        return updated.append(original, offset, original.length()).toString();
+    }
+
+    private static List<Statement> parseText(String text) throws IOException {
+        return BlockLanguageParser.parse(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
+    }
+
     public final void load(Lookup lookup) {
+        String selectedTechnique = currentTechnique == null ? null : currentTechnique.getName();
+        currentTechnique = null;
         loaded = false;
         parseError = null;
         this.matDefFile = obj.getPrimaryFile();
@@ -125,18 +279,22 @@ public class EditableMatDefFile {
             matToRemove = material;
             material = null;
         }
-        FileLock lock = null;
-        InputStream in = null;
-        boolean matParseError = false;        
-        try {
-            lock = matDefFile.lock();
-            in = obj.getPrimaryFile().getInputStream();
-            List<Statement> sta = BlockLanguageParser.parse(in);
-            matDefStructure = new MatDefBlock(sta.get(0));
+        boolean matParseError = false;
+        EditorCookie cookie = lookup.lookup(EditorCookie.class);
+        StyledDocument document = cookie == null ? null : cookie.getDocument();
+        try (InputStream in = document == null ? matDefFile.getInputStream()
+                : new ByteArrayInputStream(document.getText(0, document.getLength()).getBytes(StandardCharsets.UTF_8))) {
+            List<Statement> statements = BlockLanguageParser.parse(in);
+            matDefStructure = new MatDefBlock(statements.get(0));
             if (assetManager != null) {
-                AssetKey<MaterialDef> matDefKey = new AssetKey<MaterialDef>(assetManager.getRelativeAssetPath(assetManager.getRelativeAssetPath(matDefFile.getPath())));
-                assetManager.deleteFromCache(matDefKey);
-                materialDef = (MaterialDef) assetManager.loadAsset(assetManager.getRelativeAssetPath(matDefFile.getPath()));
+                String name = assetManager.getRelativeAssetPath(matDefFile.getPath());
+                AssetKey<MaterialDef> key = new AssetKey<>(name);
+                if (document == null) {
+                    assetManager.deleteFromCache(key);
+                    materialDef = assetManager.loadAsset(key);
+                } else {
+                    materialDef = new J3MLoader().loadMaterialDef(statements, assetManager, key);
+                }
             }
         } catch (MatDefParseException ex) {
             // The SDK's own parser hit a statement it cannot make sense of.
@@ -167,23 +325,13 @@ public class EditableMatDefFile {
                         + "(org.openide.filesystems.FSException) then don't "
                         + "report it to us, if it differs, do so!", true);
             }
-        } finally {
-            if (lock != null) {
-                lock.releaseLock();
-            }
-            if (in != null) {
-                try {
-                    in.close();
-                } catch (IOException ex) {
-                    Exceptions.printStackTrace(ex);
-                }
-            }
         }
         if ((materialDef != null || parseError != null) && !matParseError) {
             if (matDefStructure != null && !matDefStructure.getTechniques().isEmpty()) {
-                if (currentTechnique == null) {
-                    currentTechnique = matDefStructure.getTechniques().get(0);
-                }
+                List<TechniqueBlock> techniques = matDefStructure.getTechniques();
+                currentTechnique = techniques.stream()
+                        .filter(technique -> technique.getName().equals(selectedTechnique))
+                        .findFirst().orElse(techniques.get(0));
                 registerListener(matDefStructure);
 
                 obj.getLookupContents().add(matDefStructure);
@@ -275,8 +423,6 @@ public class EditableMatDefFile {
         return matDefStructure;
     }
     
-    J3MLoader loader = new J3MLoader();
-
     private void updateLookupWithMaterialData(MatDefDataObject obj) {
         obj.getLookupContents().add(materialDef);
         material = new Material(materialDef);
@@ -312,41 +458,97 @@ public class EditableMatDefFile {
 
     Material matToRemove;
 
-    protected void applyChange() {
+    public boolean isApplyingGraphEdit() {
+        return applyingGraphEdit;
+    }
 
+    public void setGraphRejectedHandler(Runnable handler) {
+        graphRejectedHandler = handler;
+    }
+
+    /** Batches structural edits before validating and publishing a single document update. */
+    public void runGraphEdit(Runnable mutation) {
+        graphEditDepth++;
+        boolean success = false;
         try {
-            EditorCookie ec = lookup.lookup(EditorCookie.class);
-            final StyledDocument doc = ec.getDocument();
-            final BadLocationException[] exc = new BadLocationException[]{null};
-            NbDocument.runAtomicAsUser(ec.getDocument(), new Runnable() {
-                public void run() {
-                    try {
-                    doc.remove(0, doc.getLength());
-                    doc.insertString(doc.getLength(),
-                    matDefStructure.toString(),
-                    SimpleAttributeSet.EMPTY);
-                    } catch (BadLocationException e) {
-                        exc[0] = e;
+            mutation.run();
+            success = true;
+        } finally {
+            graphEditDepth--;
+            if (graphEditDepth == 0) {
+                boolean changed = graphChangePending;
+                graphChangePending = false;
+                if (success && changed) {
+                    applyChange();
+                    if (rejectedGraphEdit != null) {
+                        throw new IllegalArgumentException(rejectedGraphEdit.getMessage(), rejectedGraphEdit);
                     }
                 }
-            });
-        } catch (BadLocationException ex) {
-            Exceptions.printStackTrace(ex);
+            }
         }
-        AssetKey<MaterialDef> key = new AssetKey<MaterialDef>(assetManager.getRelativeAssetPath(matDefFile.getPath()));
-        obj.getLookupContents().remove(materialDef);
-        matToRemove = material;
-
-        List<Statement> l = new ArrayList<Statement>();
-        l.add(matDefStructure);
-        try {
-            materialDef = loader.loadMaterialDef(l, assetManager, key);
-        } catch (IOException ex) {
-            Logger.getLogger(EditableMatDefFile.class.getName()).log(Level.SEVERE, ex.getMessage());
-        }
-        updateLookupWithMaterialData(obj);
     }
-    
+
+    protected void applyChange() {
+        if (graphEditDepth > 0) {
+            graphChangePending = true;
+            return;
+        }
+        applyingGraphEdit = true;
+        rejectedGraphEdit = null;
+        try {
+            if (parseError != null) {
+                throw parseError;
+            }
+            String text = matDefStructure.toString();
+            EditorCookie editor = lookup.lookup(EditorCookie.class);
+            StyledDocument document = editor.openDocument();
+            if (text.equals(document.getText(0, document.getLength()))) {
+                return;
+            }
+
+            // Validate the same serialized order that the runtime loader will read from disk.
+            List<Statement> statements = parseText(text);
+            AssetKey<MaterialDef> key = new AssetKey<>(assetManager.getRelativeAssetPath(matDefFile.getPath()));
+            MaterialDef updated = new J3MLoader().loadMaterialDef(statements, assetManager, key);
+            replaceDocument(document, text);
+            if (materialDef != null) {
+                obj.getLookupContents().remove(materialDef);
+            }
+            matToRemove = material;
+            materialDef = updated;
+            updateLookupWithMaterialData(obj);
+        } catch (IOException | BadLocationException | RuntimeException ex) {
+            Logger.getLogger(EditableMatDefFile.class.getName()).log(Level.WARNING,
+                    "Could not serialize the shader graph", ex);
+            StatusDisplayer.getDefault().setStatusText("Shader graph change was rejected: " + ex.getMessage());
+            rejectedGraphEdit = ex;
+            SwingUtilities.invokeLater(() -> {
+                if (rejectedGraphEdit == ex && graphRejectedHandler != null) {
+                    // A later edit in the same event may already have repaired the transient graph.
+                    graphRejectedHandler.run();
+                }
+            });
+        } finally {
+            applyingGraphEdit = false;
+        }
+    }
+
+    private static void replaceDocument(StyledDocument document, String text) throws BadLocationException {
+        BadLocationException[] failure = new BadLocationException[1];
+        NbDocument.runAtomicAsUser(document, () -> {
+            try {
+                int previousLength = document.getLength();
+                document.insertString(previousLength, text, SimpleAttributeSet.EMPTY);
+                document.remove(0, previousLength);
+            } catch (BadLocationException ex) {
+                failure[0] = ex;
+            }
+        });
+        if (failure[0] != null) {
+            throw failure[0];
+        }
+    }
+
     public void cleanup(){
         if (matDefStructure != null) {
             obj.getLookupContents().remove(matDefStructure);
@@ -364,9 +566,7 @@ public class EditableMatDefFile {
         
         setCurrentTechnique(null);
         setLoaded(false);
+        builtinCompatibilityChecked = false;
     }
     
-    public static ProjectAssetManager getAssetManager(){
-        return assetManager;
-    }
 }

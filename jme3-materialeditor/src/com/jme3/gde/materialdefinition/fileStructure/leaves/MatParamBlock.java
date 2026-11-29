@@ -6,6 +6,7 @@ package com.jme3.gde.materialdefinition.fileStructure.leaves;
 
 import com.jme3.gde.materialdefinition.fileStructure.MatDefParseException;
 import com.jme3.util.blockparser.Statement;
+import java.util.Objects;
 
 /**
  *
@@ -24,7 +25,7 @@ public class MatParamBlock extends LeafStatement {
 
     public MatParamBlock(Statement sta) {
         this(sta.getLineNumber(), sta.getLine());
-        parse(sta);     
+        parse(sta);
          updateLine();
     }
 
@@ -37,8 +38,18 @@ public class MatParamBlock extends LeafStatement {
         updateLine();
     }
 
+    private boolean linear;
+
     private void updateLine() {
-        this.line = type + " " + name + (fixedFuncBinding != null ? " (" + fixedFuncBinding + ") " : "") + (defaultValue != null ? " : " + defaultValue : "");
+        this.line = type + " " + name
+                + (fixedFuncBinding != null ? " (" + fixedFuncBinding + ")" : "")
+                + (linear ? " -LINEAR" : "") + (defaultValue != null ? " : " + defaultValue : "");
+    }
+
+    /** Declares linear texture data without changing the shared source image. */
+    public void setLinear(boolean value) {
+        linear = value;
+        updateLine();
     }
 
     public String getType() {
@@ -73,7 +84,10 @@ public class MatParamBlock extends LeafStatement {
     }
 
     public void setDefaultValue(String defaultValue) {
-        if(!defaultValue.equals(this.defaultValue)){
+        if (defaultValue != null && defaultValue.isBlank()) {
+            defaultValue = null;
+        }
+        if (!Objects.equals(defaultValue, this.defaultValue)) {
             String oldValue = this.defaultValue;
             this.defaultValue = defaultValue;
             updateLine();
@@ -95,15 +109,20 @@ public class MatParamBlock extends LeafStatement {
         hash = 89 * hash + (this.name != null ? this.name.hashCode() : 0);
         return hash;
     }
-    
+
     private void parse(Statement sta) {
-        String[] split = sta.getLine().split(":");
+        String[] split = sta.getLine().split(":", 2);
         String statement = split[0].trim();
 
         // Parse default val
         if (split.length > 1) {
 
             defaultValue = split[1].trim();
+        }
+
+        if (statement.endsWith("-LINEAR")) {
+            linear = true;
+            statement = statement.substring(0, statement.length() - "-LINEAR".length()).trim();
         }
 
         // Parse ffbinding

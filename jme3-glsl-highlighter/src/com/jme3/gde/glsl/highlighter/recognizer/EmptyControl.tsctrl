@@ -1,0 +1,6 @@
+// Requires TessellationControlShader GLSL400 and a matching TES.
+layout(vertices = 3) out;
+
+void main() {
+    // Copy patch vertices and set gl_TessLevelInner/Outer here.
+}

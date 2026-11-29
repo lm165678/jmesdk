@@ -528,6 +528,116 @@ public final class BakeGiProbeVolumeAction implements ToolAction {
         }
     }
 
+    /**
+     * Starts scene-wide Lightmap recomposition using existing Probe data. Call on
+     * the EDT; before/after callbacks run on the scene thread, completion on EDT.
+     * This shares the normal bake queue and supports progress-window cancellation.
+     * No probe baker, GI asset save or shadow capture is invoked.
+     * 第一步：Dynamic 预览调好 GI 强度后点击 Apply / Regen Lightmaps。
+     * 第二步：任务使用已有探针重新混合单张图，取消或失败保留旧绑定。
+     * 第三步：保持原 Mobility；切 Static 查看并 Ctrl+S 保存，Ctrl+Z 撤销。
+     */
+    public static boolean regenerateLightmaps(SceneRequest request, Runnable before,
+            java.util.function.Consumer<java.util.List<com.jme3.scene.Geometry>> after,
+            java.util.function.Consumer<String> finished) {
+        if (isBakeInProgress()) {
+            return false;
+        }
+        SceneApplication app = SceneApplication.getApplication();
+        BakeSession session = new BakeSession("Regenerate Lightmaps", true);
+        QUEUE.addLast(new PendingBake(session, () -> app.enqueue(() -> {
+            app.getStateManager().attach(new BaseAppState() {
+                private com.jme3.gde.core.scene.ProbeLightmapAssets maps;
+                private com.jme3.gde.core.scene.GiBakeReconstructionGuard reconstruction;
+                private boolean settling;
+                private boolean done;
+
+                @Override
+                protected void initialize(Application application) {
+                    reconstruction = new com.jme3.gde.core.scene.GiBakeReconstructionGuard(app.getViewPort());
+                    settling = reconstruction.refresh();
+                }
+
+                @Override
+                public void update(float tpf) {
+                    if (done) {
+                        return;
+                    }
+                    if (session.isCancelled() || app.getCurrentSceneRequest() != request) {
+                        finish("Lightmap regeneration cancelled; original bindings kept.");
+                        return;
+                    }
+                    try {
+                        boolean changed = reconstruction.refresh();
+                        if (settling || changed) {
+                            settling = false;
+                            return;
+                        }
+                        if (maps == null) {
+                            if (request.getJmeNode() == null || request.getJmeNode().isReadOnly()) {
+                                finish("Open an editable scene to regenerate Lightmaps.");
+                                return;
+                            }
+                            before.run();
+                            maps = com.jme3.gde.core.scene.ProbeLightmapAssets.regenerateScene(app, request);
+                            session.handle.progress("Recomposing Lightmaps from existing Probe data...");
+                        }
+                        if (maps.step()) {
+                            if (maps.getCompletedCount() > 0) {
+                                after.accept(maps.getCompletedReceivers());
+                            }
+                            finish("Lightmap regeneration complete." + maps.summary()
+                                    + " Mobility unchanged; switch to Static to view. Save the scene to keep the result.");
+                        }
+                    } catch (RuntimeException failure) {
+                        Logger.getLogger(BakeGiProbeVolumeAction.class.getName()).log(Level.WARNING,
+                                "Lightmap regeneration failed", failure);
+                        finish("Lightmap regeneration failed: " + failure.getMessage());
+                    }
+                }
+
+                private void finish(String message) {
+                    if (!done) {
+                        done = true;
+                        app.getStateManager().detach(this);
+                        session.finish(message);
+                        SwingUtilities.invokeLater(() -> finished.accept(message));
+                    }
+                }
+
+                @Override
+                protected void cleanup(Application application) {
+                    try {
+                        if (maps != null) {
+                            maps.close();
+                        }
+                    } finally {
+                        if (reconstruction != null) {
+                            reconstruction.close();
+                        }
+                        if (!done) {
+                            done = true;
+                            String message = "Lightmap regeneration stopped; original bindings kept.";
+                            session.finish(message);
+                            SwingUtilities.invokeLater(() -> finished.accept(message));
+                        }
+                    }
+                }
+
+                @Override
+                protected void onEnable() {
+                }
+
+                @Override
+                protected void onDisable() {
+                }
+            });
+            return null;
+        })));
+        startNextBake();
+        return true;
+    }
+
     private record PendingBake(BakeSession session, Runnable start) {
     }
 
@@ -711,7 +821,12 @@ public final class BakeGiProbeVolumeAction implements ToolAction {
         private long lastProgress;
 
         BakeSession(String name) {
-            handle = ProgressHandle.createHandle("Bake GI volume" + (name == null ? "" : ": " + name));
+            this(name, false);
+        }
+
+        BakeSession(String name, boolean regeneration) {
+            handle = regeneration ? ProgressHandle.createHandle(name, this::cancel)
+                    : ProgressHandle.createHandle("Bake GI volume" + (name == null ? "" : ": " + name));
             handle.setInitialDelay(0);
         }
 

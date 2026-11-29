@@ -57,7 +57,7 @@ public abstract class MappingBlock extends LeafStatement {
 
     public void setCondition(String condition) {
         String old = this.condition;
-        if (condition.trim().length() == 0 || condition.equals("<null value>")) {
+        if (condition == null || condition.isBlank() || condition.equals("<null value>")) {
             condition = null;
         }
         this.condition = condition;
@@ -79,8 +79,10 @@ public abstract class MappingBlock extends LeafStatement {
     }
 
     public void setRightVar(String rightVar) {
+        String previous = this.rightVar;
         this.rightVar = rightVar;
         updateLine();
+        fire("rightVar", previous, rightVar);
     }
 
     public String getRightNameSpace() {
@@ -100,10 +102,7 @@ public abstract class MappingBlock extends LeafStatement {
 
     public void setLeftVarSwizzle(String leftVarSwizzle) {
         String old = this.leftVarSwizzle;
-        if (leftVarSwizzle.trim().length() == 0) {
-            leftVarSwizzle = null;
-        }
-        this.leftVarSwizzle = leftVarSwizzle;
+        this.leftVarSwizzle = normalizedSwizzle(leftVarSwizzle);
         updateLine();
         fire("leftVarSwizzle", old, leftVarSwizzle);
     }
@@ -115,12 +114,13 @@ public abstract class MappingBlock extends LeafStatement {
     public void setRightVarSwizzle(String rightVarSwizzle) {
         String old = this.rightVarSwizzle;
         this.rightVarSwizzle = rightVarSwizzle;
-        if (rightVarSwizzle.trim().length() == 0) {
-            rightVarSwizzle = null;
-        }
-        this.rightVarSwizzle = rightVarSwizzle;
+        this.rightVarSwizzle = normalizedSwizzle(rightVarSwizzle);
         updateLine();
         fire("rightVarSwizzle", old, rightVarSwizzle);
+    }
+
+    protected static String normalizedSwizzle(String swizzle) {
+        return swizzle == null || swizzle.isBlank() ? null : swizzle.trim();
     }
 
     public String getLeftNameSpace() {

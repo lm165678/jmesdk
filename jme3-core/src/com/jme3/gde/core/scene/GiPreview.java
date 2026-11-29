@@ -59,10 +59,7 @@ final class GiPreview implements AutoCloseable {
         return status;
     }
 
-    void render(SceneApplication app, Runnable draw) {
-        SceneRequest request = app.getCurrentSceneRequest();
-        Spatial root = request == null ? null : request.getRootNode();
-        WorldSettings previewWorld = root == null ? null : root.getControl(WorldSettings.class);
+    void render(SceneApplication app, SceneRequest request, Spatial root, WorldSettings previewWorld, Runnable draw) {
         app.getViewPort().setHalfResolutionProbeGi(previewWorld != null && previewWorld.isHalfResolutionProbeGi());
         app.getViewPort().setProbeGiFullFallback(previewWorld == null || previewWorld.isProbeGiFullFallback());
         app.getViewPort().setGiSpecularOcclusionEnabled(previewWorld != null && previewWorld.isEnabled()
@@ -150,6 +147,7 @@ final class GiPreview implements AutoCloseable {
                         sources.put(volume, new Source(id, data, external, bricks, offset.clone()));
                     }
                     stream.setAppearance(sources.get(volume).id(), volume.getIntensity(), volume.getFadeDistance(), volume.isStabilizedBlending(), volume.isSmoothBlending(), volume.isWideProbeSampling(), volume.isCurvedReceiverCorrection());
+                    stream.setEnvironmentSpecularIntensity(sources.get(volume).id(), volume.getEnvironmentSpecularIntensity());
                 }
                 if (spatial instanceof Geometry geometry && geometry.getMaterial() != null) {
                     materials.add(geometry.getMaterial());

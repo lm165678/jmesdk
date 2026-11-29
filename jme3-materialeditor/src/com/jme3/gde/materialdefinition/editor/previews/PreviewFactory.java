@@ -31,6 +31,7 @@
  */
 package com.jme3.gde.materialdefinition.editor.previews;
 
+import com.jme3.gde.core.assets.ProjectAssetManager;
 import com.jme3.shader.ShaderNodeVariable;
 
 /**
@@ -39,12 +40,13 @@ import com.jme3.shader.ShaderNodeVariable;
  */
 public class PreviewFactory {
     
-    public static BasePreview createPreviewComponent(ShaderNodeVariable output){
+    public static BasePreview createPreviewComponent(ShaderNodeVariable output,
+            ProjectAssetManager assets, boolean color) {
         switch (output.getType()) {
             case "bool":
                 return new BoolPreview(output);
             case "vec4":
-                if(output.getName().toLowerCase().contains("color")){
+                if (color || output.getName().toLowerCase(java.util.Locale.ROOT).contains("color")) {
                     return new ColorPreview(output);
                 } else {
                     return new VecPreview(output, 4);
@@ -55,8 +57,8 @@ public class PreviewFactory {
                 return new VecPreview(output, 2);
             case "float":
                 return new FloatPreview(output);
-            case "sampler2D|sampler2DShadow":
-                return new TexturePreview(output);
+            case "sampler2D", "sampler2D|sampler2DShadow":
+                return assets == null ? null : new TexturePreview(output, assets);
             default:
                 return null;
         }

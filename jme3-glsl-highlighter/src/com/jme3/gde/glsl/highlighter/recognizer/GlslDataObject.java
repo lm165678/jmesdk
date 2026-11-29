@@ -55,7 +55,9 @@ import org.openide.util.NbBundle.Messages;
 @MIMEResolver.ExtensionRegistration(
         displayName = "#LBL_Glsl_LOADER",
         mimeType = "text/x-glsl",
-        extension = {"frag", "FRAG", "vert", "VERT", "glsllib", "GLSLLIB"}
+        extension = {"frag", "FRAG", "vert", "VERT", "glsllib", "GLSLLIB", "glsl", "GLSL",
+            "geo", "GEO", "geom", "GEOM", "tsctrl", "TSCTRL", "tseval", "TSEVAL",
+            "tesc", "TESC", "tese", "TESE", "comp", "COMP"}
 )
 @DataObject.Registration(
         mimeType = "text/x-glsl",

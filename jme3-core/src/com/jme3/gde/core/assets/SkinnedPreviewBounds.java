@@ -13,7 +13,9 @@ import java.nio.FloatBuffer;
 import java.nio.ShortBuffer;
 
 /**
- * Frames the current pose of a private preview model on its render thread.
+ * Frames the current pose of a private preview model on its owning thread.
+ * CPU preparation may run on a worker before handing the model to rendering.
+ * Once attached to a viewport, use its render thread for further updates.
  * Hardware skinning leaves CPU mesh bounds in bind space. Older FBX assets
  * may even have bind vertices and the animated pose in different units.
  *

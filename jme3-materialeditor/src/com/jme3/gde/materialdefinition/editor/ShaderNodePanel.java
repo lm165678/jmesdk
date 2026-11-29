@@ -38,18 +38,26 @@ import com.jme3.gde.materialdefinition.fileStructure.leaves.DefinitionBlock;
 import com.jme3.gde.materialdefinition.fileStructure.leaves.InputMappingBlock;
 import com.jme3.gde.materialdefinition.fileStructure.leaves.OutputMappingBlock;
 import com.jme3.gde.core.editor.icons.Icons;
+import com.jme3.gde.core.assets.ProjectAssetManager;
 import com.jme3.gde.materialdefinition.editor.previews.BasePreview;
 import com.jme3.gde.materialdefinition.editor.previews.PreviewFactory;
+import com.jme3.gde.materialdefinition.utils.ShaderNodeConstants;
 import com.jme3.shader.Shader;
 import com.jme3.shader.ShaderNodeDefinition;
 import com.jme3.shader.ShaderNodeVariable;
 import java.awt.Color;
+import java.awt.Point;
 import java.awt.event.MouseEvent;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import javax.swing.GroupLayout;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
+import javax.swing.JPopupMenu;
+import javax.swing.SwingUtilities;
 import org.openide.util.WeakListeners;
 
 /**
@@ -60,6 +68,13 @@ import org.openide.util.WeakListeners;
 public class ShaderNodePanel extends NodePanel implements InOut, 
         PropertyChangeListener {
     private NodeType type = NodeType.Vertex;
+    private boolean subtractSelection;
+    private ShaderNodeVariable materialParameter;
+    private ProjectAssetManager parameterAssets;
+    private boolean colorParameter;
+    private String parameterReferenceId;
+    private ShaderNodeDefinition tooltipDefinition;
+    private String nodeTooltip;
     protected Shader.ShaderType shaderType;
     // The Name of the currently active Technique
     private String techName;
@@ -88,6 +103,8 @@ public class ShaderNodePanel extends NodePanel implements InOut,
 
     public ShaderNodePanel(ShaderNodeBlock node, ShaderNodeDefinition def) {
         super();
+        tooltipDefinition = def;
+        nodeTooltip = ShaderNodeTooltips.definition(def);
         
         shaderType = def.getType();
         if (shaderType == Shader.ShaderType.Vertex) {
@@ -98,25 +115,127 @@ public class ShaderNodePanel extends NodePanel implements InOut,
         node.addPropertyChangeListener(WeakListeners.propertyChange(this, node));
         this.addPropertyChangeListener(WeakListeners.propertyChange(node, this));
         
-        init(def.getInputs(), def.getOutputs());
+        String defPath = node.getDefinition().getPath();
+        ShaderNodeConstants.Type literalType = ShaderNodeConstants.type(def, defPath);
+        BasePreview literal = null;
+        if (literalType != null) {
+            try {
+                String value = ShaderNodeConstants.value(node, literalType);
+                literal = new ShaderConstantValue(literalType, value, updated -> {
+                    if (getDiagram() != null && getDiagram().getEditorParent() instanceof MatDefEditorlElement editor) {
+                        editor.setConstantValue(node, literalType, updated);
+                    }
+                });
+            } catch (IllegalArgumentException customExpression) {
+                // Hand-edited nonliteral mappings retain the ordinary visible input.
+            }
+        }
+        init(literal == null ? def.getInputs() : List.of(), def.getOutputs(), null, false, literal);
         setToolbar(new ShaderNodeToolBar(this));
         refresh(node);
         
         filePaths.addAll(def.getShadersPath());
-        String defPath = ((DefinitionBlock)node.getContents().get(0)).getPath();
         filePaths.add(defPath);    
     }
 
     public ShaderNodePanel(ShaderNodeVariable singleOut, NodeType type) {
+        this(singleOut, type, null, false);
+    }
+
+    public ShaderNodePanel(ShaderNodeVariable singleOut, NodeType type, ProjectAssetManager assets, boolean color) {
+        this(singleOut, type, assets, color, null);
+    }
+
+    public ShaderNodePanel(ShaderNodeVariable singleOut, NodeType type, ProjectAssetManager assets, boolean color,
+            String referenceId) {
         super();
         this.type = type;
-        List<ShaderNodeVariable> outputs = new ArrayList<>();
-        outputs.add(singleOut);
-        init(new ArrayList<>(), outputs);
+        nodeTooltip = ShaderNodeTooltips.variable(singleOut, type);
+        if (type == NodeType.MatParam) {
+            materialParameter = singleOut;
+            parameterAssets = assets;
+            colorParameter = color;
+            parameterReferenceId = referenceId;
+        }
+        init(List.of(), List.of(singleOut), assets, color);
+        setToolTipText(nodeTooltip);
+        header.setToolTipText(nodeTooltip);
         setToolbar(new ShaderNodeToolBar(this));
+        if (materialParameter != null) {
+            installParameterMenu();
+        }
+    }
+
+    String materialParameterName() {
+        return materialParameter == null ? null : materialParameter.getName();
+    }
+
+    @Override
+    public void setTitle(String title) {
+        super.setTitle(title);
+        if (nodeTooltip != null) {
+            setToolTipText(nodeTooltip);
+            header.setToolTipText(nodeTooltip);
+        }
+    }
+
+    String parameterReferenceId() {
+        return parameterReferenceId;
+    }
+
+    ShaderNodePanel parameterCopy(String referenceId) {
+        ShaderNodeVariable copy = new ShaderNodeVariable(materialParameter.getType(), "MatParam",
+                materialParameter.getName(), materialParameter.getMultiplicity());
+        copy.setDefaultValue(materialParameter.getDefaultValue());
+        return new ShaderNodePanel(copy, NodeType.MatParam, parameterAssets, colorParameter, referenceId);
+    }
+
+    void synchronizeParameterValue(String value) {
+        if (materialParameter == null || Objects.equals(value, materialParameter.getDefaultValue())) {
+            return;
+        }
+        materialParameter.setDefaultValue(value);
+        if (!previews.isEmpty()) {
+            BasePreview previous = (BasePreview) previews.getFirst();
+            BasePreview preview = PreviewFactory.createPreviewComponent(materialParameter, parameterAssets, colorParameter);
+            preview.enablePreviewMenu();
+            preview.addPropertyChangeListener(this);
+            ((GroupLayout) content.getLayout()).replace(previous, preview);
+            previews.set(0, preview);
+            previous.removePropertyChangeListener(this);
+            previous.cleanup();
+            revalidate();
+            repaint();
+        }
+    }
+
+    private void installParameterMenu() {
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem copy = new JMenuItem("Add Parameter Reference");
+        copy.addActionListener(event -> {
+            if (getDiagram() instanceof ShaderNodeDiagram shaderDiagram) {
+                shaderDiagram.duplicateParameterView(this, new Point(getX() + getWidth() + 35, getY() + 25));
+            }
+        });
+        menu.add(copy);
+        JMenuItem remove = new JMenuItem("Remove Material Parameter…");
+        remove.addActionListener(event -> {
+            if (getDiagram() instanceof ShaderNodeDiagram shaderDiagram) {
+                shaderDiagram.removeMaterialParameter(materialParameterName());
+            }
+        });
+        menu.add(remove);
+        setComponentPopupMenu(menu);
+        header.setInheritsPopupMenu(true);
     }
     
-    private void init(List<ShaderNodeVariable> inputs, List<ShaderNodeVariable> outputs) {
+    private void init(List<ShaderNodeVariable> inputs, List<ShaderNodeVariable> outputs,
+            ProjectAssetManager assets, boolean color) {
+        init(inputs, outputs, assets, color, null);
+    }
+
+    private void init(List<ShaderNodeVariable> inputs, List<ShaderNodeVariable> outputs,
+            ProjectAssetManager assets, boolean color, BasePreview literal) {
         if(outputs.size() == 1 && outputs.get(0).getType().startsWith("sampler")){
             setBounds(0, 0, 120, 80);
         } else if(type == NodeType.WorldParam || type == NodeType.Attribute){
@@ -128,7 +247,8 @@ public class ShaderNodePanel extends NodePanel implements InOut,
 
         for (ShaderNodeVariable input : inputs) {
             JLabel label = createLabel(input.getType(), input.getName(), ConnectionEndpoint.ParamType.Input);
-            ConnectionEndpoint dot = createConnectionEndpoint(input.getType(), ConnectionEndpoint.ParamType.Input, input.getName());
+            ShaderNodeDot dot = createConnectionEndpoint(input.getType(), ConnectionEndpoint.ParamType.Input, input.getName());
+            dot.setMultiplicity(input.getMultiplicity());
             inputLabels.add(label);
             inputDots.add(dot);
         }
@@ -136,20 +256,26 @@ public class ShaderNodePanel extends NodePanel implements InOut,
         for (ShaderNodeVariable output : outputs) {
             String outName = output.getName();
             JLabel label = createLabel(output.getType(), outName, ConnectionEndpoint.ParamType.Output);
-            ConnectionEndpoint dot = createConnectionEndpoint(output.getType(), ConnectionEndpoint.ParamType.Output, outName);
+            ShaderNodeDot dot = createConnectionEndpoint(output.getType(), ConnectionEndpoint.ParamType.Output, outName);
+            dot.setMultiplicity(output.getMultiplicity());
             dot.setIndex(index++);
             
             outputLabels.add(label);
             outputDots.add(dot);
             if(type == NodeType.MatParam){
-                BasePreview c = PreviewFactory.createPreviewComponent(output);
+                BasePreview c = PreviewFactory.createPreviewComponent(output, assets, color);
                 
                 if(c != null){
+                    c.enablePreviewMenu();
                     c.addPropertyChangeListener(this);
                     previews.add(c);
                 }
             }
             
+        }
+        if (literal != null) {
+            previews.add(literal);
+            setSize(Math.max(getWidth(), literal.getWidth() + 24), Math.max(getHeight(), literal.getHeight() + 38));
         }
         initComponents();
         updateType();
@@ -157,32 +283,59 @@ public class ShaderNodePanel extends NodePanel implements InOut,
     }
 
     @Override
-    public void mouseReleased(MouseEvent e) {
-        super.mouseReleased(e);
-        if (svdx != getLocation().x || svdy != getLocation().y) {
-            boolean updated = false;
-            for (com.jme3.gde.core.editor.nodes.Selectable selected : diagram.getSelectedItems()) {
-                if (selected instanceof ShaderNodePanel) {
-                    ShaderNodePanel selectedNode = (ShaderNodePanel) selected;
-                    selectedNode.notifyPositionChanged(selectedNode.getDragStartLocation().x,
-                            selectedNode.getLocation().x);
-                    updated |= selectedNode == this;
-                }
-            }
-            if (!updated) {
-                notifyPositionChanged(getDragStartLocation().x, getLocation().x);
-            }
+    public void keyPressed(java.awt.event.KeyEvent event) {
+        if (event.getKeyCode() == java.awt.event.KeyEvent.VK_DELETE) {
+            event.consume();
+            ((ShaderNodeDiagram) getDiagram()).deleteSelectedItems();
+        } else {
+            super.keyPressed(event);
         }
     }
 
-    public void notifyPositionChanged(int oldX, int newX) {
-        firePropertyChange(ShaderNodeBlock.POSITION, oldX, newX);
+    @Override
+    public void mousePressed(MouseEvent event) {
+        if (!SwingUtilities.isLeftMouseButton(event)) {
+            return;
+        }
+        subtractSelection = event.isShiftDown() && diagram.getSelectedItems().remove(this);
+        if (subtractSelection) {
+            diagram.repaint();
+            event.consume();
+            return;
+        }
+        super.mousePressed(event);
+        ((ShaderNodeDiagram) diagram).beginPanelDrag(this, event);
     }
 
     @Override
+    public void mouseDragged(MouseEvent event) {
+        if (!subtractSelection && SwingUtilities.isLeftMouseButton(event)) {
+            ((ShaderNodeDiagram) diagram).dragPanel(this, event);
+        }
+    }
+
+    @Override
+    public void mouseReleased(MouseEvent event) {
+        if (!SwingUtilities.isLeftMouseButton(event)) {
+            return;
+        }
+        if (subtractSelection) {
+            subtractSelection = false;
+            return;
+        }
+        // The controller may already have committed this gesture on a wheel zoom.
+        ((ShaderNodeDiagram) diagram).endPanelDrag(this);
+    }
+
+
+    @Override
     public void propertyChange(PropertyChangeEvent evt) {
-        if(evt.getSource() instanceof BasePreview && evt.getNewValue() instanceof String){
-            diagram.updateDefaultValue(evt.getPropertyName(), (String) evt.getNewValue());
+        if (evt.getSource() instanceof BasePreview preview && evt.getNewValue() instanceof String value) {
+            if (BasePreview.PREVIEW_VALUE.equals(evt.getPropertyName())) {
+                ((MatDefEditorlElement) diagram.getEditorParent()).setPreviewValue(preview.parameterName(), value);
+            } else if (BasePreview.MATERIAL_DEFAULT.equals(evt.getPropertyName())) {
+                diagram.updateDefaultValue(preview.parameterName(), value);
+            }
         } else if (evt.getPropertyName().equals("name")) {
             refresh((ShaderNodeBlock) evt.getSource());
         }
@@ -199,12 +352,17 @@ public class ShaderNodePanel extends NodePanel implements InOut,
             case WorldParam:
                 return "WorldParam." + outputLabels.get(0).getText();
             case MatParam:
-                return "MatParam." + outputLabels.get(0).getText();
+                return materialParameterKey(materialParameterName(), parameterReferenceId);
             default:
                 return techName + "/" + name;
         }
     }
     
+    static String materialParameterKey(String name, String referenceId) {
+        String canonical = "MatParam." + name;
+        return referenceId == null ? canonical : canonical + "/ref/" + referenceId;
+    }
+
     public NodeType getType() {
         return type;
     }
@@ -252,8 +410,19 @@ public class ShaderNodePanel extends NodePanel implements InOut,
      */
     protected final void refresh(ShaderNodeBlock node) {
         setNameAndTitle(node.getName());
+        if (getDiagram() instanceof ShaderNodeDiagram diagram) {
+            diagram.refreshInterpolatorLabels(this);
+        }
     }
     
+    @Override
+    public void cleanup() {
+        for (javax.swing.JComponent preview : previews) {
+            ((BasePreview) preview).cleanup();
+        }
+        super.cleanup();
+    }
+
     @Override
     protected boolean canEdit() {
         return (type == NodeType.Fragment || type == NodeType.Vertex);
@@ -268,12 +437,12 @@ public class ShaderNodePanel extends NodePanel implements InOut,
      */
     protected JLabel createLabel(String glslType, String txt, ConnectionEndpoint.ParamType type) {
         JLabel label = super.createLabel(txt, type);
-        label.setToolTipText(type + " " + glslType + " " + txt);
+        label.setToolTipText(ShaderNodeTooltips.port(type.toString(), glslType, txt, tooltipDefinition, this.type));
         return label;
     }
     
     @Override
-    public ConnectionEndpoint createConnectionEndpoint(String type, 
+    public ShaderNodeDot createConnectionEndpoint(String type,
             ConnectionEndpoint.ParamType paramType, String paramName) {
         ShaderNodeDot dot1 = new ShaderNodeDot();
         dot1.setShaderType(shaderType);
@@ -281,6 +450,7 @@ public class ShaderNodePanel extends NodePanel implements InOut,
         dot1.setText(paramName);
         dot1.setParamType(paramType);
         dot1.setType(type);
+        dot1.setToolTipText(ShaderNodeTooltips.port(paramType.toString(), type, paramName, tooltipDefinition, this.type));
         return dot1;
     }
     

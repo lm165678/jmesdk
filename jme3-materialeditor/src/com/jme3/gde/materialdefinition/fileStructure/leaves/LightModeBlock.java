@@ -15,6 +15,7 @@ import com.jme3.util.blockparser.Statement;
 public class LightModeBlock extends LeafStatement {
 
     protected String lightMode;
+    private String directive = "LightModel";
 
     protected LightModeBlock(int lineNumber, String line) {
         super(lineNumber, line);
@@ -33,7 +34,7 @@ public class LightModeBlock extends LeafStatement {
     }
 
     private void updateLine() {
-        this.line = "LightMode " + lightMode;
+        this.line = directive + " " + lightMode;
     }
 
     public String getLightMode() {
@@ -50,6 +51,7 @@ public class LightModeBlock extends LeafStatement {
         if (split.length < 2) {
             throw new MatDefParseException("LightMode statement is missing its value, expected \"LightMode <Mode>\"", sta.getLineNumber(), sta.getLine());
         }
+        directive = split[0];
         lightMode = split[1].trim();
         try {
             TechniqueDef.LightMode.valueOf(lightMode);

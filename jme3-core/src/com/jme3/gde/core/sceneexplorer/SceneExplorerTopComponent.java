@@ -328,17 +328,63 @@ public final class SceneExplorerTopComponent extends TopComponent implements Exp
         return explorerManager;
     }
 
+    /**
+     * Selects and reveals the displayed scene's canonical nodes without moving
+     * keyboard focus away from the 3D viewer. Calls from workers are queued on EDT.
+     * 第一步：3DViewer 拾取物体；第二步：同步选择并展开 SceneExplorer 中的父级路径。
+     * Duplicate explorer wrappers are resolved by spatial identity, never by name.
+     */
     public void setSelectedNode(AbstractSceneExplorerNode[] nodes) {
-        selectedSpatials = nodes;
-        if (nodes != null) {
-            lastSelected = nodes;
+        if (!SwingUtilities.isEventDispatchThread()) {
+            AbstractSceneExplorerNode[] copy = nodes == null ? null : nodes.clone();
+            SwingUtilities.invokeLater(() -> setSelectedNode(copy));
+            return;
         }
-        try {
-            if (nodes != null) {
-                explorerManager.setSelectedNodes(nodes);
-            } else {
-                explorerManager.setSelectedNodes(new Node[]{});
+        Node displayedRoot = explorerManager.getRootContext();
+        List<AbstractSceneExplorerNode> resolved = new ArrayList<>();
+        if (nodes != null) {
+            for (AbstractSceneExplorerNode candidate : nodes) {
+                Node ancestor = candidate;
+                while (ancestor.getParentNode() != null) {
+                    ancestor = ancestor.getParentNode();
+                }
+                AbstractSceneExplorerNode canonical = candidate;
+                if (ancestor != displayedRoot) {
+                    Spatial spatial = candidate instanceof JmeSpatial
+                            ? candidate.getLookup().lookup(Spatial.class) : null;
+                    canonical = displayedRoot instanceof JmeSpatial scene && spatial != null
+                            ? scene.getChild(spatial) : null;
+                }
+                if (canonical != null && !resolved.contains(canonical)) {
+                    resolved.add(canonical);
+                }
             }
+            if (nodes.length > 0 && resolved.isEmpty()) {
+                return;
+            }
+        }
+        AbstractSceneExplorerNode[] selection = resolved.toArray(AbstractSceneExplorerNode[]::new);
+        try {
+            explorerManager.setSelectedNodes(selection);
+            selectedSpatials = selection;
+            if (nodes != null) {
+                lastSelected = selection;
+            }
+            SwingUtilities.invokeLater(() -> {
+                if (selectedSpatials != selection || explorerManager.getRootContext() != displayedRoot
+                        || selection.length == 0) {
+                    return;
+                }
+                List<Object> path = new ArrayList<>();
+                Node current = selection[0];
+                while (current != null) {
+                    path.add(0, org.openide.explorer.view.Visualizer.findVisualizer(current));
+                    current = current.getParentNode();
+                }
+                if (explorerScrollPane.getViewport().getView() instanceof javax.swing.JTree tree) {
+                    tree.scrollPathToVisible(new javax.swing.tree.TreePath(path.toArray()));
+                }
+            });
         } catch (PropertyVetoException ex) {
             Exceptions.printStackTrace(ex);
         }

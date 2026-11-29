@@ -33,6 +33,7 @@ import org.openide.util.RequestProcessor;
  * 第一步：勾选 Preview，选择资源；文件大小和内存估算显示在名称下方。
  * 第二步：拖动模型旋转，滚轮缩放。选择动画片段后点 Play/Pause。
  * 第三步：贴图用滚轮缩放、拖动平移，Fit 恢复适合窗口的比例；音频用 Play/Stop。
+ * 场景预览保留天空和环境光；物理天空准备期间自动刷新，完成后停止静态刷新。
  * </pre>
  */
 final class AssetInspector extends JPanel {
@@ -56,6 +57,7 @@ final class AssetInspector extends JPanel {
     private volatile long generation;
     private RequestProcessor.Task readTask;
     private boolean modelReady;
+    private boolean modelSky;
     private boolean framePending;
     private boolean frameDirty;
     private boolean playing;
@@ -72,6 +74,8 @@ final class AssetInspector extends JPanel {
     // The render thread owns these resources, including release on selection changes.
     private SceneApplication app;
     private AssetModelPreview model;
+    private ProjectAssetManager modelManager;
+    private ProjectAssetManager modelSource;
     private final AssetAudioPlayer audioPlayer = new AssetAudioPlayer();
 
     AssetInspector(Runnable statusChanged) {
@@ -252,10 +256,19 @@ final class AssetInspector extends JPanel {
 
     private void startModel(Selection entry, long ticket) {
         enqueue(ticket, () -> {
-            model = new AssetModelPreview(app, entry.manager(), entry.path());
+            if (modelManager == null || modelSource != entry.manager()) {
+                modelManager = AssetModelPreview.isolated(entry.manager());
+                modelSource = entry.manager();
+            }
+            model = new AssetModelPreview(app.getRenderManager(), AssetModelPreview.loadPrivate(modelManager, entry.path()));
             var names = model.clips;
             long size = model.memory;
+            boolean sky = model.hasSky();
             onEdt(ticket, () -> {
+                modelSky = sky;
+                if (sky) {
+                    pitch = .08f;
+                }
                 memoryBytes = size;
                 if (!names.isEmpty()) {
                     clips.setModel(new javax.swing.DefaultComboBoxModel<>(names.toArray(String[]::new)));
@@ -289,9 +302,15 @@ final class AssetInspector extends JPanel {
         boolean advance = playing;
         enqueue(ticket, () -> {
             var image = model.render(h, v, d, clip, advance);
+            boolean warming = model.isWarmingUp();
             onEdt(ticket, () -> {
                 picture = image;
                 surface.repaint();
+                if (warming) {
+                    animation.start();
+                } else if (!playing) {
+                    animation.stop();
+                }
                 framePending = false;
                 if (frameDirty) {
                     requestFrame();
@@ -363,6 +382,7 @@ final class AssetInspector extends JPanel {
         framePending = false;
         frameDirty = false;
         modelReady = false;
+        modelSky = false;
         if (readTask != null) {
             readTask.cancel();
             readTask = null;
@@ -397,7 +417,7 @@ final class AssetInspector extends JPanel {
 
     private void resetView() {
         yaw = .65f;
-        pitch = .35f;
+        pitch = modelSky ? .08f : .35f;
         distance = 4.9f;
         zoom = 1;
         panX = 0;

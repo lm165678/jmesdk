@@ -131,6 +131,19 @@ public class MatDefMetaData {
         });
     }
 
+    /**
+     * Checks authored metadata without applying the legacy template defaults.
+     * 第一步：检查节点位置是否已经保存；第二步：仅对没有保存布局的新图执行自动布局。
+     * Call on the Swing EDT together with graph initialization.
+     *
+     * @param key metadata key, including the technique prefix
+     * @return whether the file/session contains this key
+     */
+    public synchronized boolean hasStoredProperty(final String key) {
+        readProperties();
+        return propsMutex.readAccess((Action<Boolean>) () -> props.containsKey(key));
+    }
+
     public synchronized String setProperty(final String key, final String value) {
         readProperties();
         String ret = propsMutex.writeAccess(new Action<String>() {

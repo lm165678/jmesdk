@@ -28,8 +28,8 @@ public class OutputMappingBlock extends MappingBlock {
         super(0, "");
         this.leftVar = leftVar;
         this.rightVar = rightVar;
-        this.leftVarSwizzle = leftVarSwizzle;
-        this.rightVarSwizzle = rightVarSwizzle;
+        this.leftVarSwizzle = normalizedSwizzle(leftVarSwizzle);
+        this.rightVarSwizzle = normalizedSwizzle(rightVarSwizzle);
         this.leftNameSpace = leftNameSpace;
         this.rightNameSpace = rightNameSpace;
         this.condition = condition;

@@ -48,6 +48,7 @@ import org.openide.modules.InstalledFileLocator;
  * <pre>
  * 第一步：用 tools/build-ufbx-jni.ps1 构建并安装当前平台的原生库。
  * 第二步：在项目资产目录中放入 FBX 和其外置纹理，右键 Convert to J3O。
+ * 外置纹理可使用模型相对路径、同级 textures/Textures 子目录或同级文件名。
  * 第三步：用动画面板检查导入的片段，纹理 DDS 由 SDK 在保存模型时生成。
  * 第四步：需要旧导入器时，以 -J-Djme.sdk.fbx.backend=legacy 重启 SDK。
  * </pre>
@@ -247,9 +248,23 @@ public final class UfbxLoader implements AssetLoader {
                     }
                 }
             }
+            // Absolute exporter paths can refer to a different machine. Retain
+            // the conventional texture subfolder when resolving beside the FBX.
+            for (String subfolder : new String[]{"textures/", "Textures/"}) {
+                try {
+                    return loadTexture(folder + subfolder + name);
+                } catch (AssetNotFoundException ex) {
+                    // Try the next local spelling before the basename fallback.
+                }
+            }
             try {
                 return loadTexture(folder + name);
             } catch (AssetNotFoundException ex) {
+                String staged = com.jme3.gde.core.assets.ExternalAssetImport.stageDeclaredFbxTexture(
+                        info.getManager(), info.getKey().getName(), sourcePath);
+                if (staged != null) {
+                    return loadTexture(staged);
+                }
                 throw new IOException("Missing FBX texture " + sourcePath, ex);
             }
         }

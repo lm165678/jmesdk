@@ -16,6 +16,7 @@ import com.jme3.scene.Mesh;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.Start;
 import com.jme3.scene.VertexBuffer.Type;
+import com.jme3.scene.control.FogVolume;
 
 /**
  *
@@ -58,6 +59,11 @@ public class GizmoFactory {
         Start start = node.getLookup().lookup(Start.class);
         if (start != null) {
             return StartGizmo.create(assetManager, start);
+        }
+        Spatial spatial = node.getLookup().lookup(Spatial.class);
+        FogVolume fog = spatial == null ? null : spatial.getControl(FogVolume.class);
+        if (fog != null) {
+            return FogVolumeGizmo.create(assetManager, spatial, fog);
         }
         if (node instanceof JmeLight) {
             return LightGizmoFactory.createGizmo(assetManager, (JmeLight) node);

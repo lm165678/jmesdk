@@ -52,6 +52,8 @@ import org.openide.util.actions.SystemAction;
  * 第二步：Shadow strength (0..1) 默认 1；0.5 减弱遮挡，0 无遮挡。
  * 第三步：恢复 1 回到原有完整阴影；保存场景后偏好随灯光保存。
  * 此参数不改变 GI 数据或其他灯；重新烘焙仍使用完整遮挡。
+ * 第四步：在 SceneComposer 开启 Volumetric Fog，按灯调节 Volumetric Scattering Intensity。
+ * 默认 1，设为 0 只关闭该灯的雾散射。每盏灯可以独立请求 Cast Volumetric Shadow。
  * Changes use the existing embedded-property render-thread mutation path.
  *
  * @author normenhansen
@@ -113,6 +115,8 @@ public class JmeLight extends AbstractSceneExplorerNode {
         // We don't want the user to mess with them
         set.remove("Frustum Check Needed");
         set.remove("Intersects Frustum");
+        set.remove("Volumetric Scattering Intensity");
+        set.remove("Cast Volumetric Shadow");
         if (obj.getType() == Light.Type.Ambient || obj.getType() == Light.Type.Probe) {
             set.remove("Cast Shadow");
         }
@@ -142,6 +146,18 @@ public class JmeLight extends AbstractSceneExplorerNode {
                 shadows.put(makeEmbedProperty(settings, type, float.class, "getShadowDistance", "setShadowDistance", "Shadow distance"));
             }
             sheet.put(shadows);
+            Sheet.Set volumetric = Sheet.createPropertiesSet();
+            volumetric.setName("VolumetricFog");
+            volumetric.setDisplayName("Volumetric Fog");
+            var scattering = FogProperty.create(this, obj, float.class, "getVolumetricScatteringIntensity",
+                    "setVolumetricScatteringIntensity", "Volumetric Scattering Intensity", FogProperty::nonnegative);
+            scattering.setShortDescription("Scale this light's contribution to fog. 1 is the default. 0 turns off fog lighting for this light.");
+            volumetric.put(scattering);
+            var cast = makeProperty(obj, boolean.class, "isCastVolumetricShadow",
+                    "setCastVolumetricShadow", "Cast Volumetric Shadow");
+            cast.setShortDescription("Use this light's managed shadow map in fog. Enable Cast Shadow as well. If no map is available, fog lighting is unshadowed.");
+            volumetric.put(cast);
+            sheet.put(volumetric);
         }
         return sheet;
 

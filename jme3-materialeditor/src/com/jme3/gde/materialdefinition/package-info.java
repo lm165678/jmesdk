@@ -30,7 +30,8 @@
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 @TemplateRegistrations({
-    @TemplateRegistration(folder = "Material", content = "MatDef.j3md", displayName="Material Definition Template (Shader Nodes)"),
+    @TemplateRegistration(folder = "Material", content = "MatDef.j3md", displayName = "Material Definition Template (Shader Nodes)",
+            createHandlerClass = PbrShaderNodeTemplateHandler.class),
     @TemplateRegistration(folder = "Material", content = "CodeBasedMatDef.j3md", displayName="Material Definition Template (Code Based)", 
                          position = 100, scriptEngine = "freemarker"),
 })

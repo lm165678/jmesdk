@@ -52,7 +52,7 @@ public class AssetNode extends FilterNode {
         super(node, isFile(node) ? Children.LEAF : new AssetChildren(manager, node), createLookupProxy(manager, node));
         this.node = node;
         this.importManager = manager;
-        com.jme3.gde.core.assets.ExternalAssetImport.watch(manager);
+        com.jme3.gde.core.assets.ExternalAssetImport.watchOpenProjectLater(manager);
         enableDelegation(DELEGATE_GET_ACTIONS);
         enableDelegation(DELEGATE_GET_CONTEXT_ACTIONS);
     }

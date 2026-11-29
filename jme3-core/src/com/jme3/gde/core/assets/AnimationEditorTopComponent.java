@@ -63,7 +63,8 @@ import org.openide.windows.TopComponent;
  * 动作资源可用 Preview on Model 选择兼容角色，预览不会写入任一文件。
  * 第九步：需要单文件交付时使用 Export embedded J3O，原文件仍保留资源引用。
  * </pre>
- * Shift+wheel zooms around the cursor (25% to 300%); middle drag pans the view.
+ * Ordinary wheel scrolling uses 24-pixel units. Shift+wheel zooms around the
+ * cursor (25% to 300%); middle drag pans the view.
  * Navigation is EDT-only and does not alter saved positions or undo history.
  * Transitions remain non-interruptible. Legacy Masked Override remains readable.
  * Animation layers have independent state machines and shared parameters.
@@ -212,7 +213,10 @@ public final class AnimationEditorTopComponent extends TopComponent {
         top.add(toolbar);
         top.add(playback);
         add(top, BorderLayout.NORTH);
-        tabs.addTab(text("Animation.State_graph"), new JScrollPane(canvas));
+        JScrollPane graphScroll = new JScrollPane(canvas);
+        graphScroll.getVerticalScrollBar().setUnitIncrement(24);
+        graphScroll.getHorizontalScrollBar().setUnitIncrement(24);
+        tabs.addTab(text("Animation.State_graph"), graphScroll);
         layersPanel = new AnimationLayersPanel(() -> owner == null ? null : owner.getControl(AnimComposer.class),
                 this::sharedParameters, layers -> {
                     edit(() -> animationLayers = new ArrayList<>(layers));
@@ -276,7 +280,8 @@ public final class AnimationEditorTopComponent extends TopComponent {
                 return new Dimension(0, size.height);
             }
         };
-        guidance.setHorizontalAlignment(SwingConstants.RIGHT);
+        guidance.setHorizontalAlignment(SwingConstants.LEFT);
+        guidance.setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 4, 0, 4));
         for (JLabel label : new JLabel[]{status, guidance}) {
             label.setMinimumSize(new Dimension(0, label.getPreferredSize().height));
             label.addPropertyChangeListener("text", event -> label.setToolTipText(label.getText()));

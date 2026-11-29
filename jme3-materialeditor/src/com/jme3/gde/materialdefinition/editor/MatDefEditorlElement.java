@@ -35,7 +35,6 @@ import com.jme3.gde.core.editor.nodes.ConnectionEndpoint;
 import com.jme3.gde.core.editor.nodes.Connection;
 import com.jme3.gde.core.editor.nodes.NodeEditor;
 import com.jme3.gde.core.editor.nodes.Diagram;
-import com.jme3.gde.core.editor.nodes.DiagramZoomLayer;
 import com.jme3.gde.core.editor.nodes.NodePanel;
 import com.jme3.gde.core.editor.nodes.Selectable;
 import com.jme3.gde.core.assets.ProjectAssetManager;
@@ -55,7 +54,11 @@ import com.jme3.gde.materialdefinition.fileStructure.leaves.MatParamBlock;
 import com.jme3.gde.materialdefinition.fileStructure.leaves.OutputMappingBlock;
 import com.jme3.gde.materialdefinition.fileStructure.leaves.WorldParamBlock;
 import com.jme3.gde.materialdefinition.navigator.MatDefNavigatorPanel;
+import com.jme3.gde.materialdefinition.utils.BuiltinShaderNodeAssets;
+import com.jme3.gde.materialdefinition.utils.ShaderNodeConstants;
 import com.jme3.gde.materialdefinition.utils.MaterialUtils;
+import com.jme3.gde.materialdefinition.utils.PbrDeferredTechnique;
+import com.jme3.gde.materialdefinition.utils.GBufferOutputNode;
 import com.jme3.material.Material;
 import com.jme3.shader.Shader;
 import com.jme3.shader.ShaderNodeDefinition;
@@ -68,14 +71,24 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javax.swing.Action;
+import javax.swing.SwingUtilities;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.text.StyledDocument;
+import javax.swing.undo.AbstractUndoableEdit;
+import org.netbeans.api.editor.document.CustomUndoDocument;
+import org.openide.text.NbDocument;
 import org.netbeans.core.spi.multiview.CloseOperationState;
 import org.netbeans.core.spi.multiview.MultiViewElement;
 import org.netbeans.core.spi.multiview.MultiViewElementCallback;
@@ -91,9 +104,9 @@ import org.openide.nodes.Children;
 import org.openide.nodes.Node;
 import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
-import org.openide.util.LookupEvent;
 import org.openide.util.LookupListener;
 import org.openide.util.NbBundle.Messages;
+import org.openide.util.RequestProcessor;
 import org.openide.util.WeakListeners;
 import org.openide.util.lookup.InstanceContent;
 import org.openide.windows.TopComponent;
@@ -114,11 +127,48 @@ public final class MatDefEditorlElement extends JPanel implements
     InstanceContent content;
     Selectable prevNode;
     MatDefMetaData metaData;
+    private final RequestProcessor.Task metadataSave = RequestProcessor.getDefault().create(() -> metaData.save());
+    private final Map<String, String> previewValues = new HashMap<>();
+    private Lookup.Result<Material> previewMaterials;
+    private final LookupListener previewListener = event -> refresh();
+    private int previewRevision;
+    private boolean editingGraphLayout;
+    private Lookup.Result<Selectable> navigatorSelection;
+    private final LookupListener navigatorListener = event -> {
+        Iterator<? extends Selectable> selection = navigatorSelection.allInstances().iterator();
+        if (selection.hasNext()) {
+            Selectable selected = selection.next();
+            if (prevNode == null || !selected.getKey().equals(prevNode.getKey())) {
+                prevNode = this.diagram1.select(selected.getKey());
+            }
+        }
+    };
+    private StyledDocument observedDocument;
+    private String layoutRequestedFor;
+    private boolean documentReloadQueued;
+    private final DocumentListener documentListener = new DocumentListener() {
+        @Override
+        public void insertUpdate(DocumentEvent event) {
+            documentChanged();
+        }
+
+        @Override
+        public void removeUpdate(DocumentEvent event) {
+            documentChanged();
+        }
+
+        @Override
+        public void changedUpdate(DocumentEvent event) {
+        }
+    };
 
     @SuppressWarnings("LeakingThisInConstructor")
     public MatDefEditorlElement(final Lookup lkp) {
         initComponents();
-        jScrollPane1.setViewportView(new DiagramZoomLayer(diagram1));
+        jScrollPane1.setViewportView(ShaderGraphZoom.create(diagram1));
+        jScrollPane1.getViewport().setScrollMode(javax.swing.JViewport.SIMPLE_SCROLL_MODE);
+        jScrollPane1.getViewport().setBackground(diagram1.getBackground());
+        jScrollPane1.addComponentListener(diagram1);
         obj = lkp.lookup(MatDefDataObject.class);
         metaData = lkp.lookup(MatDefMetaData.class);
         if (obj == null) { // This happens when there was an error or maybe the object
@@ -129,16 +179,15 @@ public final class MatDefEditorlElement extends JPanel implements
         final EditableMatDefFile file = obj.getEditableFile();
         shaderEditPanel1.setVisible(false);
         shaderEditPanel1.setParent(this);
-        if(!file.isLoaded()){
-            file.load(lkp);
-        }
+        file.loadForGraph(lkp);
 
         if (!file.isLoaded()) {
             throw new IllegalArgumentException("Cannot build MatDefEditorlElement: Failed at loading the EditableMatDefFile");
         }
-        reload(file, lkp);        
+        previewMaterials = lkp.lookupResult(Material.class);
+        previewMaterials.addLookupListener(previewListener);
         toolbar.setParent(this);
-        toolbar.addTechnique(lkp.lookup(MatDefBlock.class).getTechniques());
+        reload(file, lkp);
     }
 
     private void initDiagram(Lookup lkp) throws NumberFormatException {
@@ -158,15 +207,15 @@ public final class MatDefEditorlElement extends JPanel implements
          */
         
         diagram1.clear();
+        prevNode = null;
         diagram1.setEditorParent(this);
-
-        Material mat = lkp.lookup(Material.class);
 
         ProjectAssetManager manager = obj.getLookup().lookup(ProjectAssetManager.class);
         final MatDefBlock matDef = obj.getLookup().lookup(MatDefBlock.class);
         TechniqueBlock technique = getTechnique();
         if (technique == null) {
             // Partial parse: no technique could be built, nothing to draw.
+            diagram1.setCurrentTechniqueName(null);
             return;
         }
 
@@ -187,25 +236,29 @@ public final class MatDefEditorlElement extends JPanel implements
             diagram1.addNode(np);
             Point position = getPositionFromMetaData(np.getKey(), 150 * i + 20, 190);
             np.setLocation(position);
-            sn.setSpatialOrder(np.getLocation().x);
             i++;
         }
-        //  TechniqueDef tech = def.getDefaultTechniques().get(0);
-        for (ShaderNodeVariable shaderNodeVariable : vertexGlobals) {
-            ShaderOutBusPanel out = new ShaderOutBusPanel(shaderNodeVariable.getName(), Shader.ShaderType.Vertex);
-            diagram1.addOutBus(out);
-            Point position = getPositionFromMetaData(out.getKey(), 0, 125);
-            out.setLocation(position);
+        int outputX = 20;
+        for (ShaderNodeBlock sn : technique.getShaderNodes()) {
+            NodePanel node = diagram1.getNodePanel(technique.getName() + "/" + sn.getName());
+            outputX = Math.max(outputX, node.getX() + node.getWidth() + 60);
         }
 
-        i = 2;
-        for (ShaderNodeVariable var : fragmentGlobals) {
-            ShaderOutBusPanel out2 = new ShaderOutBusPanel(var.getName(), Shader.ShaderType.Fragment);
-            diagram1.addOutBus(out2);
-            Point position = getPositionFromMetaData(out2.getKey(), 0, 150 * i + 190);
-            out2.setLocation(position);
-            i++;
+        boolean deferred = PbrDeferredTechnique.isGBuffer(technique);
+        ShaderOutputPanel vertexOutput = null;
+        ShaderOutputPanel fragmentOutput = null;
+        boolean hasNodes = !technique.getShaderNodes().isEmpty();
+        if (hasNodes || metaData.getProperty(technique.getName() + "/VSOutput", null) != null) {
+            vertexOutput = new ShaderOutputPanel(Shader.ShaderType.Vertex);
+            vertexGlobals.forEach(vertexOutput::addGlobal);
+            vertexOutput.setLocation(getPositionFromMetaData(vertexOutput.getKey(), outputX, 125));
         }
+        if (!deferred && (hasNodes || metaData.getProperty(technique.getName() + "/FSOutput", null) != null)) {
+            fragmentOutput = new ShaderOutputPanel(Shader.ShaderType.Fragment);
+            fragmentGlobals.forEach(fragmentOutput::addGlobal);
+            fragmentOutput.setLocation(getPositionFromMetaData(fragmentOutput.getKey(), outputX + 300, 125));
+        }
+        diagram1.setStageOutputs(vertexOutput, fragmentOutput, deferred);
         i = 0;
         for (ShaderNodeVariable shaderNodeVariable : attributes) {
             NodePanel np = diagram1.getNodePanel(shaderNodeVariable.getNameSpace() + "." + shaderNodeVariable.getName());
@@ -221,7 +274,13 @@ public final class MatDefEditorlElement extends JPanel implements
         for (ShaderNodeVariable shaderNodeVariable : uniforms) {
             NodePanel np = diagram1.getNodePanel(shaderNodeVariable.getNameSpace() + "." + shaderNodeVariable.getName());
             if (np == null) {
-                np = new ShaderNodePanel(shaderNodeVariable, shaderNodeVariable.getNameSpace().equals("MatParam") ? NodeType.MatParam : NodeType.WorldParam);
+                if (shaderNodeVariable.getNameSpace().equals("MatParam")) {
+                    MatParamBlock param = matDef.getMatParam(shaderNodeVariable.getName());
+                    np = new ShaderNodePanel(shaderNodeVariable, NodeType.MatParam, manager,
+                            "Color".equals(param.getType()));
+                } else {
+                    np = new ShaderNodePanel(shaderNodeVariable, NodeType.WorldParam);
+                }
                 diagram1.addNode(np);
                 Point position = getPositionFromMetaData(np.getKey(), 150 * i + 20, 65);
                 np.setLocation(position);
@@ -233,69 +292,60 @@ public final class MatDefEditorlElement extends JPanel implements
         diagram1.loadComments(metaData.getProperty(
                 diagram1.getCurrentTechniqueName() + "/__comments", ""));
 
-        for (ShaderNodeBlock sn : technique.getShaderNodes()) {
-            //NodePanel np = diagram1.getNodePanel(sn.getName());
-            List<InputMappingBlock> ins = sn.getInputs();
-            if (ins != null) {
-                for (InputMappingBlock mapping : ins) {
-                    makeConnection(mapping);
-                    if (!mapping.getRightNameSpace().equals("Global")
-                            && !mapping.getRightNameSpace().equals("MatParam")
-                            && !mapping.getRightNameSpace().equals("Attribute")
-                            && !mapping.getRightNameSpace().equals("WorldParam")) {
-                        sn.addInputNode(mapping.getRightNameSpace());
-                    } else if (mapping.getRightNameSpace().equals("Global")) {
-                        sn.setGlobalInput(true);
-                    }
-                }
-            }
-            List<OutputMappingBlock> outs = sn.getOutputs();
-            if (outs != null) {
-                for (OutputMappingBlock mapping : outs) {
-                    makeConnection(mapping);
-                    if (mapping.getLeftNameSpace().equals("Global")) {
-                        sn.setGlobalOutput(true);
-                    }
-                }
-            }
 
+        diagram1.loadParameterLayout(metaData.getProperty(technique.getName() + "/__parameterReferences", ""));
+        diagram1.loadInterpolatorLayout(metaData.getProperty(technique.getName() + "/__interpolators", ""));
+
+        for (ShaderNodeBlock shaderNode : technique.getShaderNodes()) {
+            ShaderNodePanel panel = (ShaderNodePanel) diagram1.getNodePanel(
+                    technique.getName() + "/" + shaderNode.getName());
+            List<InputMappingBlock> inputs = shaderNode.getInputs();
+            if (inputs != null) {
+                for (InputMappingBlock mapping : inputs) {
+                    if (!mapping.isBuiltinSamplerFallback()) {
+                        makeConnection(mapping, panel.shaderType);
+                    }
+                }
+            }
+            List<OutputMappingBlock> outputs = shaderNode.getOutputs();
+            if (outputs != null) {
+                for (OutputMappingBlock mapping : outputs) {
+                    makeConnection(mapping, panel.shaderType);
+                }
+            }
         }
 
-        diagram1.setPreferredSize(new Dimension(jScrollPane1.getWidth() - 2, jScrollPane1.getHeight() - 2));
-        diagram1.revalidate();
-        jScrollPane1.addComponentListener(diagram1);
-
-        
-        diagram1.refreshPreviews(mat,obj.getEditableFile().getCurrentTechnique().getName());
-        final Lookup.Result<Material> resMat = obj.getLookup().lookupResult(Material.class);
-        resMat.addLookupListener(new LookupListener() {
-            @Override
-            public void resultChanged(LookupEvent ev) {
-                Collection<? extends Material> col = (Collection<? extends Material>) resMat.allInstances();
-                if (!col.isEmpty()) {
-                    Material material = col.iterator().next();                    
-                    diagram1.refreshPreviews(material,obj.getEditableFile().getCurrentTechnique().getName());
-                }
+        if (technique.getName().equals(layoutRequestedFor) || !hasSavedGraphLayout(technique)) {
+            layoutRequestedFor = null;
+            diagram1.autoLayout();
+            metaData.setProperty(technique.getName() + "/__layoutInitialized", "true");
+            metadataSave.schedule(150);
+        }
+        diagram1.fixSize();
+        refresh();
+        if (navigatorSelection == null) {
+            MatDefNavigatorPanel nav = obj.getLookup().lookup(MatDefNavigatorPanel.class);
+            if (nav != null) {
+                navigatorSelection = nav.getLookup().lookupResult(Selectable.class);
+                navigatorSelection.addLookupListener(navigatorListener);
             }
-        });
-
-        final MatDefNavigatorPanel nav = obj.getLookup().lookup(MatDefNavigatorPanel.class);
-        if (nav != null) {
-
-            Lookup.Result<Selectable> res = nav.getLookup().lookupResult(Selectable.class);
-            res.addLookupListener(new LookupListener() {
-                @Override
-                public void resultChanged(LookupEvent ev) {
-                    Selectable selected = nav.getLookup().lookup(Selectable.class);
-                    if (selected != null && (prevNode == null || !(selected.getKey().equals(prevNode.getKey())))) {
-                        prevNode = diagram1.select(selected.getKey());
-                    }
-
-                }
-            });
         }
     }
-    
+
+    private boolean hasSavedGraphLayout(TechniqueBlock technique) {
+        String prefix = technique.getName() + "/";
+        if (metaData.hasStoredProperty(prefix + "__layoutInitialized")) {
+            return true;
+        }
+        for (java.awt.Component component : diagram1.getComponents()) {
+            if (component instanceof Selectable selectable
+                    && metaData.hasStoredProperty(prefix + selectable.getKey())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public void switchTechnique(TechniqueBlock tech) {
         obj.getEditableFile().setCurrentTechnique(tech);        
         reload(obj.getEditableFile(), obj.getLookup());
@@ -339,14 +389,52 @@ public final class MatDefEditorlElement extends JPanel implements
     }
 
     public void refresh() {
-
-        Lookup.Result<Material> resMat = obj.getLookup().lookupResult(Material.class);
-        Collection<? extends Material> col = (Collection<? extends Material>) resMat.allInstances();
-        if (!col.isEmpty()) {
-            Material material = col.iterator().next();     
-            diagram1.refreshPreviews(material,obj.getEditableFile().getCurrentTechnique().getName());
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(this::refresh);
+            return;
+        }
+        int revision = ++previewRevision;
+        if (previewMaterials == null) {
+            return;
+        }
+        TechniqueBlock technique = getTechnique();
+        Material material = obj.getLookup().lookup(Material.class);
+        if (technique == null || material == null) {
+            return;
+        }
+        String techniqueName = technique.getName();
+        if (previewValues.isEmpty()) {
+            diagram1.refreshPreviews(material, techniqueName);
+            return;
         }
 
+        MatDefBlock graph = obj.getLookup().lookup(MatDefBlock.class);
+        if (graph == null) {
+            return;
+        }
+        String source = graph.toString();
+        Map<String, String> overrides = Map.copyOf(previewValues);
+        ProjectAssetManager assets = getAssetManager();
+        String path = assets.getRelativeAssetPath(obj.getPrimaryFile().getPath());
+        RequestProcessor.getDefault().post(() -> {
+            try {
+                Material preview = ShaderGraphPreviewMaterial.create(assets, path, source, overrides);
+                SwingUtilities.invokeLater(() -> {
+                    if (revision == previewRevision) {
+                        diagram1.refreshPreviews(preview, techniqueName);
+                    }
+                });
+            } catch (IOException | RuntimeException ex) {
+                Logger.getLogger(MatDefEditorlElement.class.getName()).log(Level.WARNING,
+                        "Could not apply shader graph preview values", ex);
+            }
+        });
+    }
+
+    void setPreviewValue(String parameter, String value) {
+        previewValues.put(parameter, value);
+        diagram1.synchronizeParameterValue(parameter, value);
+        refresh();
     }
 
     public void setModified() {
@@ -359,32 +447,13 @@ public final class MatDefEditorlElement extends JPanel implements
 
     public void showShaderEditor(String nodeName, ShaderNodePanel.NodeType type, List<String> pathList) {
 
-        List<FileObject> fos = new ArrayList<FileObject>();
-        Map<String, String> readOnlyFiles = new HashMap<String, String>();
-        for (String path : pathList) {
-            try {
-                FileObject text = FileUtil.toFileObject(new File(getAssetManager().getAbsoluteAssetPath(path)));
-                fos.add(text);
-            } catch (NullPointerException e) {
-                try {
-                    //cannot load the files because they are probably in a jar
-                    InputStream is = getAssetManager().getResourceAsStream(path);
-                    BufferedReader reader = new BufferedReader(new InputStreamReader(is));
-                    StringBuilder out = new StringBuilder();
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        out.append(line).append("\n");
-                    }
-                    readOnlyFiles.put(path.substring(path.lastIndexOf("/") + 1), out.toString());   //Prints the string content read from input stream
-                    reader.close();
-                } catch (IOException ex) {
-                    Exceptions.printStackTrace(ex);
-                }
-
-            }
-
+        try {
+            ShaderNodeSourceFiles.Sources sources = ShaderNodeSourceFiles.resolve(getAssetManager(), pathList);
+            shaderEditPanel1.setFiles(nodeName, type, sources.editable(), sources.readOnly());
+        } catch (IOException exception) {
+            Exceptions.printStackTrace(exception);
+            return;
         }
-        shaderEditPanel1.setFiles(nodeName, type, fos, readOnlyFiles);
         shaderEditPanel1.revalidate();
         if (!shaderEditPanel1.isVisible() || jSplitPane.getDividerLocation() == jSplitPane.getMinimumDividerLocation()) {
             shaderEditPanel1.setVisible(true);
@@ -501,14 +570,51 @@ public final class MatDefEditorlElement extends JPanel implements
 
     @Override
     public void componentOpened() {
+        boolean reopenPreviews = diagram1.reopenPreviews();
+        obj.getEditableFile().setGraphRejectedHandler(this::reloadCurrentDocument);
+        if (observedDocument == null) {
+            try {
+                observedDocument = obj.getLookup().lookup(EditorCookie.class).openDocument();
+                observedDocument.addDocumentListener(documentListener);
+            } catch (IOException ex) {
+                Exceptions.printStackTrace(ex);
+            }
+        }
+        if (previewMaterials == null) {
+            previewMaterials = obj.getLookup().lookupResult(Material.class);
+            previewMaterials.addLookupListener(previewListener);
+        }
         if (!obj.getEditableFile().isLoaded()) {
             obj.getEditableFile().load(obj.getLookup());
+            reload(obj.getEditableFile(), obj.getLookup());
+        } else if (reopenPreviews) {
+            // A reused multiview element needs fresh private renderers after close.
             reload(obj.getEditableFile(), obj.getLookup());
         }
     }
 
     @Override
     public void componentClosed() {
+        if (sourceUndoRouting != null) {
+            sourceUndoRouting.dispose();
+            sourceUndoRouting = null;
+        }
+        shaderEditPanel1.disposeSourceHistory();
+        metadataSave.schedule(0);
+        obj.getEditableFile().setGraphRejectedHandler(null);
+        if (navigatorSelection != null) {
+            navigatorSelection.removeLookupListener(navigatorListener);
+            navigatorSelection = null;
+        }
+        if (observedDocument != null) {
+            observedDocument.removeDocumentListener(documentListener);
+            observedDocument = null;
+        }
+        ++previewRevision;
+        if (previewMaterials != null) {
+            previewMaterials.removeLookupListener(previewListener);
+            previewMaterials = null;
+        }
         diagram1.cleanup();
     }
 
@@ -536,9 +642,19 @@ public final class MatDefEditorlElement extends JPanel implements
     public void componentDeactivated() {
     }
 
+    private ShaderEditorUndoRedo sourceUndoRouting;
+
+    private UndoRedo graphUndoRedo() {
+        MultiViewEditorElement text = obj.getLookup().lookup(MultiViewEditorElement.class);
+        return text == null ? UndoRedo.NONE : text.getUndoRedo();
+    }
+
     @Override
     public UndoRedo getUndoRedo() {
-        return obj.getLookup().lookup(MultiViewEditorElement.class).getUndoRedo();
+        if (sourceUndoRouting == null) {
+            sourceUndoRouting = new ShaderEditorUndoRedo(this, shaderEditPanel1, this::graphUndoRedo);
+        }
+        return sourceUndoRouting;
     }
 
     @Override
@@ -560,11 +676,25 @@ public final class MatDefEditorlElement extends JPanel implements
     public void notifyRemoveConnection(Connection conn) {
         InOut startNode = (InOut) conn.getStart().getNode();
         InOut endNode = (InOut) conn.getEnd().getNode();
-        if (endNode instanceof ShaderOutBusPanel) {
+        if (conn.getMapping() instanceof OutputMappingBlock) {
             startNode.removeOutputMapping((OutputMappingBlock) conn.getMapping());
         } else {
             endNode.removeInputMapping((InputMappingBlock) conn.getMapping());
         }
+    }
+
+    void prepareBuiltinInputs(ShaderNodeBlock node, ShaderNodeDefinition definition) throws java.io.IOException {
+        ShaderNodeConstants.Type constant = ShaderNodeConstants.type(definition, node.getDefinition().getPath());
+        if (constant != null) {
+            ShaderNodeConstants.setValue(node, constant, constant.initialValue());
+        }
+        if (GBufferOutputNode.isWriter(node)) {
+            throw new IOException("Use Add GBufferOutput on a GBuffer technique to add its output writer.");
+        }
+        MatDefBlock material = obj.getEditableFile().getMatDefStructure();
+        BuiltinShaderNodeAssets.addSkinningDefaults(material, getTechnique(), node, definition);
+        node.addBuiltinInputDefaults(definition);
+        BuiltinShaderNodeAssets.addSamplerDefaults(getAssetManager().getAssetFolder(), material, node, definition);
     }
 
     public void notifyAddNode(ShaderNodeBlock node, ShaderNodeDefinition def) {
@@ -576,14 +706,72 @@ public final class MatDefEditorlElement extends JPanel implements
         }
     }
 
+    void setConstantValue(ShaderNodeBlock node, ShaderNodeConstants.Type type, String expression) {
+        runConnectionEdit(() -> ShaderNodeConstants.setValue(node, type, expression));
+    }
+
     public void notifyAddTechnique(TechniqueBlock tech) {
         MatDefEditorUtil.notifyAddTechnique(getAssetManager(), tech);
         obj.getEditableFile().getMatDefStructure().addTechnique(tech);     
         
     }
 
+    /**
+     * 第一步：打开以 PBRLighting 为最终输出的 Forward 节点图。
+     * 第二步：在空白处右键选择 Create PBR GBuffer，生成单独的 GBuffer Technique。
+     * 第三步：生成后自动布局，编辑表面输入并保存，运行时由延迟管线选择它。
+     */
+    public void createPbrGBuffer() {
+        EditableMatDefFile file = obj.getEditableFile();
+        try {
+            TechniqueBlock gbuffer = PbrDeferredTechnique.create(getAssetManager(), getAssetManager().getAssetFolder(),
+                    file.getMatDefStructure(), file.getCurrentTechnique());
+            layoutRequestedFor = gbuffer.getName();
+            switchTechnique(gbuffer);
+        } catch (IOException | RuntimeException ex) {
+            DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(
+                    ex.getMessage(), NotifyDescriptor.WARNING_MESSAGE));
+        }
+    }
+
+    boolean hasGBufferOutput() {
+        TechniqueBlock technique = getTechnique();
+        return technique != null && technique.getShaderNodes().stream().anyMatch(GBufferOutputNode::isWriter);
+    }
+
+    /**
+     * 第一步：打开 GBuffer Technique。第二步：右键添加 GBufferOutput。
+     * 第三步：将打包后的 vec4 数据连到 gbuffer0 到 gbuffer4，再保存。
+     */
+    void addGBufferOutput(Point location) {
+        EditableMatDefFile file = obj.getEditableFile();
+        TechniqueBlock technique = file.getCurrentTechnique();
+        if (technique == null || !PbrDeferredTechnique.isGBuffer(technique) || hasGBufferOutput()) {
+            return;
+        }
+        try {
+            file.runGraphEdit(() -> {
+                try {
+                    GBufferOutputNode.add(getAssetManager(), getAssetManager().getAssetFolder(),
+                            file.getMatDefStructure(), technique);
+                } catch (IOException failure) {
+                    throw new UncheckedIOException(failure.getMessage(), failure);
+                }
+            });
+            ShaderNodeBlock output = technique.getFragmentShaderNodes().stream()
+                    .filter(GBufferOutputNode::isWriter).findFirst().orElseThrow();
+            savePositionToMetaData(output.getName(), location.x, location.y);
+            reload(file, obj.getLookup());
+        } catch (RuntimeException ex) {
+            DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(
+                    ex.getMessage(), NotifyDescriptor.WARNING_MESSAGE));
+        }
+    }
+
     public void autoLayout(){
         diagram1.autoLayout();
+        metaData.setProperty(diagram1.getCurrentTechniqueName() + "/__layoutInitialized", "true");
+        metadataSave.schedule(150);
     }
     
     public void notifyAddMapParam(String type, String name) {
@@ -612,7 +800,7 @@ public final class MatDefEditorlElement extends JPanel implements
                         }
                     }   break;
                 case MatParam:
-                    matDef.removeMatParam(new MatParamBlock("", node.getKey().replaceAll("MatParam.", ""), "", ""));
+                    // Removing a visual reference keeps the shared material parameter available.
                     break;
                 case WorldParam:
                     getTechnique().removeWorldParam(new WorldParamBlock(node.getKey().replaceAll("WorldParam.", "")));
@@ -627,36 +815,74 @@ public final class MatDefEditorlElement extends JPanel implements
     }
     
     @Override
-    public void notifyDefaultValueUpdated(String matParamName, String value){
+    public void notifyDefaultValueUpdated(String matParamName, String value) {
         MatDefBlock matDef = obj.getLookup().lookup(MatDefBlock.class);
-        matDef.getMatParam(matParamName).setDefaultValue(value);
-        refresh();
-    }
-
-    private ConnectionEndpoint findConnectPoint(String nameSpace, String name, boolean isInput) {
-
-        switch (nameSpace) {
-            case "MatParam", "WorldParam", "Attr" -> {
-                NodePanel np = diagram1.getNodePanel(nameSpace + "." + name);
-                return isInput ? np.getInputConnectPoint(name) : np.getOutputConnectPoint(name);
-            }
-            case "Global" -> {
-                ShaderOutBusPanel outBus = diagram1.getOutBusPanel(name);
-                return outBus.getConnectPoint();
-            }
-            default -> {
-                NodePanel np = diagram1.getNodePanel(diagram1.getCurrentTechniqueName() + "/" + nameSpace);
-                return isInput ? np.getInputConnectPoint(name) : np.getOutputConnectPoint(name);
-            }
+        MatParamBlock param = matDef.getMatParam(matParamName);
+        if (param != null) {
+            previewValues.remove(matParamName);
+            param.setDefaultValue(value);
+            diagram1.synchronizeParameterValue(matParamName, value);
+            refresh();
         }
     }
 
-    private void makeConnection(MappingBlock mapping) {
-        ConnectionEndpoint leftDot = findConnectPoint(mapping.getLeftNameSpace(), mapping.getLeftVar(), true);
-        ConnectionEndpoint rightDot = findConnectPoint(mapping.getRightNameSpace(), mapping.getRightVar(), false);
-        Connection conn = diagram1.connect(leftDot, rightDot);
-        mapping.addPropertyChangeListener(WeakListeners.propertyChange(conn, mapping));
-        conn.makeKey(mapping, diagram1.getCurrentTechniqueName());
+    ShaderNodePanel createParameterPanel(String name, String referenceId) {
+        MatDefBlock material = obj.getEditableFile().getMatDefStructure();
+        MatParamBlock parameter = material == null ? null : material.getMatParam(name);
+        if (parameter == null) {
+            return null;
+        }
+        ShaderNodeVariable variable = new ShaderNodeVariable(MaterialUtils.getMatParamType(parameter), "MatParam", name);
+        variable.setDefaultValue(previewValues.getOrDefault(name, parameter.getDefaultValue()));
+        return new ShaderNodePanel(variable, NodeType.MatParam, getAssetManager(),
+                "Color".equals(parameter.getType()), referenceId);
+    }
+
+    List<String> materialParameterNames() {
+        MatDefBlock material = obj.getEditableFile().getMatDefStructure();
+        return material == null ? List.of() : material.getMatParams().stream().map(MatParamBlock::getName).toList();
+    }
+
+    void removeMaterialParameter(String name) {
+        MatDefBlock material = obj.getEditableFile().getMatDefStructure();
+        MatParamBlock parameter = material == null ? null : material.getMatParam(name);
+        if (parameter != null) {
+            previewValues.remove(name);
+            material.removeMatParam(parameter);
+        }
+    }
+
+    private ConnectionEndpoint findConnectPoint(String namespace, String name, boolean input, Shader.ShaderType stage) {
+        if ("Global".equals(namespace)) {
+            return diagram1.findGlobalPort(stage, name, input);
+        }
+        String key = switch (namespace) {
+            case "MatParam", "WorldParam", "Attr" -> namespace + "." + name;
+            default -> diagram1.getCurrentTechniqueName() + "/" + namespace;
+        };
+        NodePanel panel = diagram1.getNodePanel(key);
+        if (panel == null) {
+            return null;
+        }
+        return input ? panel.getInputConnectPoint(name) : panel.getOutputConnectPoint(name);
+    }
+
+    private void makeConnection(MappingBlock mapping, Shader.ShaderType stage) {
+        ConnectionEndpoint target = findConnectPoint(mapping.getLeftNameSpace(), mapping.getLeftVar(), true, stage);
+        if (!(target instanceof ShaderNodeDot targetDot)) {
+            return;
+        }
+        ConnectionEndpoint source = mapping instanceof InputMappingBlock input && input.getRightExpression() != null
+                ? null : findConnectPoint(mapping.getRightNameSpace(), mapping.getRightVar(), false, stage);
+        Connection connection = diagram1.connectStored((ShaderNodeDot) source, targetDot, mapping);
+        if (connection != null) {
+            mapping.addPropertyChangeListener(WeakListeners.propertyChange(connection, mapping));
+            connection.makeKey(mapping, diagram1.getCurrentTechniqueName());
+        }
+    }
+
+    boolean canConnectNodes(String source, String target) {
+        return getTechnique().canConnectNodes(source, target);
     }
 
     private void ensureGlobal(List<ShaderNodeVariable> globals, String name) {
@@ -674,6 +900,9 @@ public final class MatDefEditorlElement extends JPanel implements
             List<InputMappingBlock> in = sn.getInputs();
             if (in != null) {
                 for (InputMappingBlock map : in) {
+                    if (map.getRightExpression() != null || map.isBuiltinSamplerFallback()) {
+                        continue;
+                    }
                     ShaderNodeVariable var = new ShaderNodeVariable("", map.getRightNameSpace(), map.getRightVar());
                     if (var.getNameSpace().equals("Global")) {
                         var.setType("vec4");
@@ -721,10 +950,11 @@ public final class MatDefEditorlElement extends JPanel implements
         }
 
         for (MatParamBlock matParamBlock : matDef.getMatParams()) {
-            ShaderNodeVariable var = new ShaderNodeVariable("", "MatParam", matParamBlock.getName());
-            if(matParamBlock.getDefaultValue() != null){
-                var.setDefaultValue(matParamBlock.getDefaultValue());
+            if (matParamBlock.getName().startsWith(InputMappingBlock.BUILTIN_SAMPLER_PREFIX)) {
+                continue;
             }
+            ShaderNodeVariable var = new ShaderNodeVariable("", "MatParam", matParamBlock.getName());
+            var.setDefaultValue(previewValues.getOrDefault(matParamBlock.getName(), matParamBlock.getDefaultValue()));
             var.setType(MaterialUtils.getMatParamType(matParamBlock));
             uniforms.add(var);
         }
@@ -742,9 +972,17 @@ public final class MatDefEditorlElement extends JPanel implements
         String pos = metaData.getProperty(diagram1.getCurrentTechniqueName() + "/" + key, defaultx + "," + defaulty);
 
         if (pos != null) {
-            String[] s = pos.split(",");
-            position.x = Integer.parseInt(s[0]);
-            position.y = Integer.parseInt(s[1]);
+            String[] coordinates = pos.split(",");
+            if (coordinates.length == 2) {
+                try {
+                    position.x = Math.max(0, Integer.parseInt(coordinates[0].trim()));
+                    position.y = Math.max(0, Integer.parseInt(coordinates[1].trim()));
+                    return position;
+                } catch (NumberFormatException ex) {
+                    // A stale layout cannot prevent opening the material.
+                }
+            }
+            position.setLocation(defaultx, defaulty);
         }
         return position;
     }
@@ -752,10 +990,184 @@ public final class MatDefEditorlElement extends JPanel implements
     @Override
     public void savePositionToMetaData(String key, int x, int y) throws NumberFormatException {
         metaData.setProperty(diagram1.getCurrentTechniqueName() + "/" + key, x + "," + y);
+        if (!editingGraphLayout) {
+            metadataSave.schedule(150);
+        }
     }
 
-    public void saveCommentsToMetaData(String encodedComments) {
-        metaData.setProperty(diagram1.getCurrentTechniqueName() + "/__comments", encodedComments);
+    void runInterpolatorEdit(Runnable mutation) {
+        runGraphLayoutEdit("__interpolators", "Shader interpolators", mutation);
+    }
+
+    void runParameterEdit(Runnable mutation) {
+        runGraphLayoutEdit("__parameterReferences", "Shader parameter references", mutation);
+    }
+
+    void saveParameterLayout(String encoded) {
+        storeGraphLayout(diagram1.getCurrentTechniqueName() + "/__parameterReferences", encoded);
+    }
+
+    void runConnectionEdit(Runnable mutation) {
+        runGraphLayoutEdit("__interpolators", "Shader connection", mutation);
+    }
+
+    private Map<String, String> graphLayoutSnapshot(String technique, String suffix) {
+        Map<String, String> snapshot = new java.util.LinkedHashMap<>();
+        for (String part : List.of(suffix, "__interpolators", "__parameterReferences")) {
+            String key = technique + "/" + part;
+            snapshot.put(key, metaData.getProperty(key, ""));
+        }
+        return snapshot;
+    }
+
+    private void runGraphLayoutEdit(String suffix, String label, Runnable mutation) {
+        if (editingGraphLayout) {
+            mutation.run();
+            return;
+        }
+        String technique = diagram1.getCurrentTechniqueName();
+        Map<String, String> before = graphLayoutSnapshot(technique, suffix);
+        try {
+            StyledDocument document = obj.getLookup().lookup(EditorCookie.class).openDocument();
+            editingGraphLayout = true;
+            NbDocument.runAtomicAsUser(document, () -> {
+                obj.getEditableFile().runGraphEdit(mutation);
+                Map<String, String> after = graphLayoutSnapshot(technique, suffix);
+                if (!before.equals(after)) {
+                    AbstractUndoableEdit layout = new AbstractUndoableEdit() {
+                        @Override
+                        public String getPresentationName() {
+                            return label;
+                        }
+
+                        @Override
+                        public void undo() {
+                            super.undo();
+                            restore(before);
+                        }
+
+                        @Override
+                        public void redo() {
+                            super.redo();
+                            restore(after);
+                        }
+
+                        private void restore(Map<String, String> values) {
+                            values.forEach(MatDefEditorlElement.this::storeGraphLayout);
+                            SwingUtilities.invokeLater(() -> {
+                                if (technique.equals(diagram1.getCurrentTechniqueName())) {
+                                    reloadCurrentDocument();
+                                }
+                            });
+                        }
+                    };
+                    if (document instanceof CustomUndoDocument custom) {
+                        custom.addUndoableEdit(layout);
+                    } else if (graphUndoRedo() instanceof UndoRedo.Manager manager) {
+                        manager.addEdit(layout);
+                    }
+                }
+            });
+        } catch (IOException | javax.swing.text.BadLocationException | RuntimeException ex) {
+            before.forEach(this::storeGraphLayout);
+            reloadCurrentDocument();
+            DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(
+                    ex.getMessage(), NotifyDescriptor.WARNING_MESSAGE));
+        } finally {
+            editingGraphLayout = false;
+            metadataSave.schedule(150);
+        }
+    }
+
+    void saveInterpolatorLayout(String encoded, boolean undoable) {
+        String technique = diagram1.getCurrentTechniqueName();
+        String key = technique + "/__interpolators";
+        String previous = metaData.getProperty(key, "");
+        if (previous.equals(encoded)) {
+            return;
+        }
+        storeGraphLayout(key, encoded);
+        if (undoable && !editingGraphLayout && graphUndoRedo() instanceof UndoRedo.Manager manager) {
+            manager.addEdit(new AbstractUndoableEdit() {
+                @Override
+                public String getPresentationName() {
+                    return "Shader graph interpolator";
+                }
+
+                @Override
+                public void undo() {
+                    super.undo();
+                    restore(previous);
+                }
+
+                @Override
+                public void redo() {
+                    super.redo();
+                    restore(encoded);
+                }
+
+                private void restore(String layout) {
+                    storeGraphLayout(key, layout);
+                    if (technique.equals(diagram1.getCurrentTechniqueName())) {
+                        reloadCurrentDocument();
+                    }
+                }
+            });
+        }
+    }
+
+    void saveCommentsToMetaData(String encodedComments, Map<String, Point> before, Map<String, Point> after) {
+        String technique = diagram1.getCurrentTechniqueName();
+        String key = technique + "/__comments";
+        String previous = metaData.getProperty(key, "");
+        String normalized = ShaderCommentPanel.encodeComments(ShaderCommentPanel.decodeComments(previous));
+        if (normalized.equals(encodedComments) && before.isEmpty()) {
+            return;
+        }
+        storeGraphLayout(key, encodedComments);
+        if (graphUndoRedo() instanceof UndoRedo.Manager manager) {
+            manager.addEdit(new AbstractUndoableEdit() {
+                @Override
+                public String getPresentationName() {
+                    return before.isEmpty() ? "Shader graph comment" : "Move shader graph items";
+                }
+
+                @Override
+                public void undo() {
+                    super.undo();
+                    restore(previous, before);
+                }
+
+                @Override
+                public void redo() {
+                    super.redo();
+                    restore(encodedComments, after);
+                }
+
+                private void restore(String layout, Map<String, Point> positions) {
+                    boolean current = technique.equals(diagram1.getCurrentTechniqueName());
+                    positions.forEach((node, position) -> {
+                        metaData.setProperty(technique + "/" + node, position.x + "," + position.y);
+                        if (current) {
+                            diagram1.restoreLayoutPosition(node, position);
+                        }
+                    });
+                    storeGraphLayout(key, layout);
+                    if (current) {
+                        diagram1.loadComments(layout);
+                        diagram1.persistInterpolatorLayout(false);
+                        diagram1.fixSize();
+                    }
+                }
+            });
+        }
+    }
+
+    private void storeGraphLayout(String key, String layout) {
+        metaData.setProperty(key, layout);
+        if (!editingGraphLayout) {
+            metadataSave.schedule(150);
+        }
     }
 
     public void reload() {
@@ -768,8 +1180,35 @@ public final class MatDefEditorlElement extends JPanel implements
         }
     }
 
+    private void documentChanged() {
+        EditableMatDefFile file = obj.getEditableFile();
+        if (file.isApplyingGraphEdit() || documentReloadQueued) {
+            return;
+        }
+        documentReloadQueued = true;
+        SwingUtilities.invokeLater(() -> {
+            documentReloadQueued = false;
+            if (observedDocument == null) {
+                return;
+            }
+            file.setLoaded(false);
+            if (isShowing()) {
+                reloadCurrentDocument();
+            }
+        });
+    }
+
+    private void reloadCurrentDocument() {
+        EditableMatDefFile file = obj.getEditableFile();
+        file.load(obj.getLookup());
+        reload(file, obj.getLookup());
+    }
+
     private void reload(final EditableMatDefFile file, final Lookup lkp) throws NumberFormatException {
         if (file.isLoaded()) {
+            MatDefBlock structure = file.getMatDefStructure();
+            toolbar.loadTechniques(structure == null ? List.of() : structure.getTechniques(),
+                    file.getCurrentTechnique());
             initDiagram(lkp);
             MatDefNavigatorPanel nav = obj.getLookup().lookup(MatDefNavigatorPanel.class);
             if (nav != null) {

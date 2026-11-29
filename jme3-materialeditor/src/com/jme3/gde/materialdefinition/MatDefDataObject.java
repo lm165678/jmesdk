@@ -135,10 +135,10 @@ public class MatDefDataObject extends MultiDataObject {
     @SuppressWarnings("LeakingThisInConstructor")
     public MatDefDataObject(FileObject pf, MultiFileLoader loader) throws DataObjectExistsException, IOException {
         super(pf, loader);
-        registerEditor("text/jme-materialdefinition", true);
         contentLookup = new AbstractLookup(lookupContents);
         lookupContents.add(this);
         lookup = new ProxyLookup(getCookieSet().getLookup(), contentLookup);
+        MaterialDefinitionViews.register(this, getCookieSet());
         findAssetManager();
         final MatDefMetaData metaData = new MatDefMetaData(this);
         lookupContents.add(metaData);
@@ -147,10 +147,11 @@ public class MatDefDataObject extends MultiDataObject {
             public void fileChanged(FileEvent fe) {
                 super.fileChanged(fe);
                 metaData.save();
-                if (file.isDirty()) {
+                if (file != null && file.isDirty()) {
                     file.setLoaded(false);
                     file.setDirty(false);
                 }
+                MaterialDefinitionReload.saved(pf, getLookup().lookup(ProjectAssetManager.class));
             }
         });
 
@@ -193,7 +194,7 @@ public class MatDefDataObject extends MultiDataObject {
     @MultiViewElement.Registration(
         displayName = "#LBL_MatDef_EDITOR",
     iconBase = "com/jme3/gde/core/editor/icons/matdef.png",
-    mimeType = "text/jme-materialdefinition",
+    mimeType = {MaterialDefinitionViews.MATERIAL_MIME, MaterialDefinitionViews.CODE_VIEW_MIME},
     persistenceType = TopComponent.PERSISTENCE_ONLY_OPENED,
     preferredID = "MatDef",
     position = 1000)

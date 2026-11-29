@@ -3,11 +3,9 @@ package com.jme3.gde.materialdefinition.fileStructure.leaves;
 import com.jme3.gde.materialdefinition.fileStructure.MatDefParseException;
 import com.jme3.util.blockparser.Statement;
 import java.util.Objects;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
- * Handles one row of Defines in a MaterialDef, ie ALBEDOMAP : AlbedoMap
+ * Handles a material-parameter mapping or an always-enabled constant define.
  * @author rickard
  */
 public final class DefineBlock extends LeafStatement {
@@ -33,7 +31,7 @@ public final class DefineBlock extends LeafStatement {
     }
 
     private void updateLine() {
-        this.line = String.format("%s : %s", name, define == null ? "" : define);
+        this.line = define == null ? name : name + " : " + define;
     }
 
     public String getName() {
@@ -57,9 +55,7 @@ public final class DefineBlock extends LeafStatement {
     private void parse(Statement sta) {
         String content = sta.getLine();
         int commentIndex = content.indexOf("//");
-        String comment = null;
         if (commentIndex != -1) {
-            comment = content.substring(commentIndex + 2).trim();
             content = content.substring(0, commentIndex);
         }
         String[] values = content.split(":", 2);
@@ -68,20 +64,8 @@ public final class DefineBlock extends LeafStatement {
             throw new MatDefParseException("Define has no name, expected \"DEFINE_NAME : MaterialParam\"", sta.getLineNumber(), sta.getLine());
         }
         if (values.length < 2 || values[1].trim().isEmpty()) {
-            // Older j3md files (and some hand written ones) contain defines
-            // without a mapped material parameter, e.g. "HAS_COLORMAP // comment".
-            // The engine treats these as defines that are always set, so we
-            // keep the line but leave the define unmapped.
+            // Constant defines are valid J3MD syntax and need no material mapping.
             define = null;
-            if (comment != null && !comment.isEmpty()) {
-                Logger.getLogger(DefineBlock.class.getName()).log(Level.WARNING,
-                        "Define \"{0}\" at line {1} has no material parameter mapping (missing \": ParamName\"), it will always be set. Comment: {2}",
-                        new Object[]{name, sta.getLineNumber(), comment});
-            } else {
-                Logger.getLogger(DefineBlock.class.getName()).log(Level.WARNING,
-                        "Define \"{0}\" at line {1} has no material parameter mapping (missing \": ParamName\"), it will always be set.",
-                        new Object[]{name, sta.getLineNumber()});
-            }
             return;
         }
         define = values[1].trim();

@@ -50,6 +50,7 @@ import com.jme3.light.LightProbe;
 import com.jme3.light.PointLight;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
+import com.jme3.post.WorldSettings;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
@@ -94,12 +95,25 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     private static boolean failMessageShown = false;
     private final ColorRGBA backgroundColor = new ColorRGBA().setAsSrgb(0.25f, 0.25f, 0.25f, 1.0f);
     private PointLight camLight;
-    private static SceneApplication application;
+    private static volatile SceneApplication application;
 
     public static SceneApplication getApplication() {
         if (application == null) {
             application = new SceneApplication();
         }
+        return application;
+    }
+
+    /**
+     * Returns the existing editor renderer, or null before its first use.
+     * 第一步：文件监听器调用 getExistingApplication；为空时直接返回，避免保存文本时启动 GL。
+     * 第二步：存在时通过 enqueue 提交场景和 GPU 操作，并在任务中复查当前 SceneRequest。
+     * This accessor starts no renderer and grants no scene-thread ownership.
+     * The returned application may be closing; callers must guard its lifecycle.
+     *
+     * @return the current application, or null if it has not been created
+     */
+    public static SceneApplication getExistingApplication() {
         return application;
     }
     protected Node rootNode = new Node("Root Node") {
@@ -429,6 +443,15 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             }
         }
         editorPostProcessing.sync();
+        SceneRequest request = getCurrentSceneRequest();
+        Spatial previewRoot = request == null ? null : request.getRootNode();
+        WorldSettings world = previewRoot == null ? null : previewRoot.getControl(WorldSettings.class);
+        // The viewport contains the editor wrapper, while scene settings are on the loaded J3O root.
+        if (world != null && world.isVolumetricFogEnabled()) {
+            viewPort.setVolumetricFog(world, getAssetManager());
+        } else {
+            viewPort.setVolumetricFog(null, null);
+        }
         // Copy scene depth after FPP so tools in the unfiltered viewport
         // can still be occluded by scene geometry.
         if (editorToolDepth != null && (viewPort.getProcessors().isEmpty()
@@ -436,7 +459,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             viewPort.removeProcessor(editorToolDepth);
             viewPort.addProcessor(editorToolDepth);
         }
-        giPreview.render(this, () -> renderPreviewLodFrame(tpf));
+        giPreview.render(this, request, previewRoot, world, () -> renderPreviewLodFrame(tpf));
         if (gBufferPreview != null && context.isRenderable()) {
             // Draw the GUI to the AWT presentation target once viewports finish.
             // The scene FPP's temporary HDR target is no longer the output at this point.
@@ -828,6 +851,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                 }
                 float tpf = timer.getTimePerFrame();
                 camLight.setPosition(cam.getLocation());
+                SceneAudioPreview.updateListener(listener, cam);
                 secondCounter += tpf;
                 int fps = (int) timer.getFrameRate();
                 if (secondCounter >= 1.0f) {
@@ -1092,6 +1116,8 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         //TODO: state list is not thread safe..
         fakeApp.removeCurrentStates();
         enqueue(() -> {
+            SceneAudioPreview.stop(rootNode);
+            SceneAudioPreview.stop(oldRequest.getRootNode());
             resetPhysicsInThread();
             //TODO: possibly dangerous (new var is created in EDT
             if (fakeApp != null) {

@@ -64,6 +64,13 @@ public class AddMaterialParameterDialog extends javax.swing.JDialog {
         typeField.setModel(model);
     }
 
+    /** Opens the existing parameter dialog with the searched type selected. */
+    public AddMaterialParameterDialog(java.awt.Frame parent, boolean modal, ShaderNodeDiagram diagram,
+            Point clickPosition, String selectedType) {
+        this(parent, modal, diagram, clickPosition);
+        typeField.setSelectedItem(selectedType);
+    }
+
     /**
      * This method is called from within the constructor to initialize the form.
      * WARNING: Do NOT modify this code. The content of this method is always

@@ -34,9 +34,12 @@ package com.jme3.gde.materialdefinition.editor.previews;
 import com.jme3.gde.materials.multiview.widgets.ColorRGBADialog;
 import com.jme3.shader.ShaderNodeVariable;
 import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Frame;
+import java.awt.Window;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
-import javax.swing.JFrame;
+import javax.swing.SwingUtilities;
 import javax.swing.border.LineBorder;
 
 /**
@@ -55,29 +58,43 @@ public class ColorPreview extends BasePreview implements MouseListener {
         setBackground(new Color(rgba[0], rgba[1], rgba[2], rgba[3]));
         addMouseListener(this);
         setBorder(new LineBorder(Color.DARK_GRAY));
-        setSize(20, 20);
+        setPreferredSize(new Dimension(28, 20));
+        setSize(getPreferredSize());
     }
 
     private void populateRGBA(String colorString) {
-        if(colorString != null && !colorString.isEmpty()){
-            String[] split = colorString.split(" ");
-            rgba[0] = Float.parseFloat(split[0]);
-            rgba[1] = Float.parseFloat(split[1]);
-            rgba[2] = Float.parseFloat(split[2]);
-            rgba[3] = Float.parseFloat(split[3]);
+        if (colorString == null || colorString.isBlank()) {
+            return;
+        }
+        String[] values = colorString.trim().split("\\s+");
+        for (int i = 0; i < Math.min(values.length, rgba.length); i++) {
+            try {
+                float value = Float.parseFloat(values[i]);
+                if (Float.isFinite(value)) {
+                    rgba[i] = Math.max(0f, Math.min(1f, value));
+                }
+            } catch (NumberFormatException ex) {
+                return;
+            }
         }
     }
 
     @Override
     public void mouseClicked(MouseEvent e) {
-        ColorRGBADialog dialog = new ColorRGBADialog(new JFrame(), true);
-        dialog.setLocationRelativeTo(null);
+        if (!SwingUtilities.isLeftMouseButton(e)) {
+            return;
+        }
+        Window owner = SwingUtilities.getWindowAncestor(this);
+        ColorRGBADialog dialog = new ColorRGBADialog(owner instanceof Frame frame ? frame : null, true);
+        dialog.setLocationRelativeTo(this);
         dialog.setColor(new Color(rgba[0], rgba[1], rgba[2], rgba[3]));
         dialog.setVisible(true);
-        if (dialog.getColorAsText() != null) {
+        String value = dialog.getColorAsText();
+        dialog.dispose();
+        if (value != null) {
             setBackground(dialog.getColor());
-            populateRGBA(dialog.getColorAsText());
-            onDefaultValueChanged(dialog.getColorAsText());
+            populateRGBA(value);
+            onDefaultValueChanged(value);
         }
     }
 

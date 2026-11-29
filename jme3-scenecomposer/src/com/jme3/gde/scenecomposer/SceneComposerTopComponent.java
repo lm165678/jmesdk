@@ -236,8 +236,9 @@ public final class SceneComposerTopComponent extends TopComponent implements
         for (javax.swing.JPanel section : new javax.swing.JPanel[]{tools, cameraPanel,
                 foldSection("Spawn", spawnPanel),
                 foldSection(ui("GiStreamingWorldSettings"), new EditorGiStreamingPanel()),
-                foldSection("Baked Lightmaps", new EditorLightmapPanel(this::clearSceneLightmaps)),
+                foldSection("Baked Lightmaps", new EditorLightmapPanel(this::clearSceneLightmaps, this::regenerateSceneLightmaps)),
                 foldSection("GPU Scene LOD", new EditorGpuLodPanel()),
+                foldSection("Volumetric Fog", new EditorVolumetricFogPanel()),
                 foldSection(ui("PostProcessing"), new EditorPostProcessingPanel()),
                 foldSection(ui("Advanced"), advanced),
                 foldSection(ui("PhysicsEffects"), jPanel4), foldSection(ui("SceneInformation"), sceneInfoPanel)}) {
@@ -258,6 +259,36 @@ public final class SceneComposerTopComponent extends TopComponent implements
         add(scroll, java.awt.BorderLayout.CENTER);
         setMinimumSize(new java.awt.Dimension(100, 80));
         setPreferredSize(new java.awt.Dimension(310, 640));
+    }
+
+    /** Recompose existing Probe data; the task owns the bake queue, not scene Mobility. */
+    private void regenerateSceneLightmaps(Runnable finished) {
+        SceneRequest request = currentRequest;
+        SceneEditorController editor = editorController;
+        if (request == null || editor == null || request.getRootNode() == null
+                || request.getJmeNode() == null || request.getJmeNode().isReadOnly()) {
+            StatusDisplayer.getDefault().setStatusText("Open an editable scene to regenerate Lightmaps.");
+            finished.run();
+            return;
+        }
+        SceneLightmapRegenEdit[] edit = new SceneLightmapRegenEdit[1];
+        boolean started = BakeGiProbeVolumeAction.regenerateLightmaps(request,
+                () -> edit[0] = new SceneLightmapRegenEdit(request.getRootNode(), () -> editor.setNeedsSave(true)),
+                receivers -> {
+                    edit[0].captureResult(receivers);
+                    if (edit[0].size() > 0) {
+                        Lookup.getDefault().lookup(SceneUndoRedoManager.class).addEdit(this, edit[0]);
+                        editor.setNeedsSave(true);
+                        SwingUtilities.invokeLater(() -> request.getJmeNode().refresh(true));
+                    }
+                }, message -> {
+                    StatusDisplayer.getDefault().setStatusText(message);
+                    finished.run();
+                });
+        if (!started) {
+            StatusDisplayer.getDefault().setStatusText("Finish or cancel the current GI/Lightmap task first.");
+            finished.run();
+        }
     }
 
     /**

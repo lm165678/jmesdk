@@ -1,17 +1,33 @@
-MaterialDef Simple {
+MaterialDef PBR Lighting {
     MaterialParameters {
-        Color Color
+        Color BaseColor : 1.0 1.0 1.0 1.0
+        Float Metallic : 0.0
+        Float Roughness : 0.5
+        Float Ao : 1.0
     }
     Technique {
+        LightModel MultiPass
         WorldParameters {
             WorldViewProjectionMatrix
+            WorldMatrix
+            WorldNormalMatrix
+            CameraPosition
+            ViewMatrixInverse
+            LightColor
+            LightPosition
+            LightDirection
+            AmbientLightColor
         }
         VertexShaderNodes {
-            ShaderNode CommonVert {
-                Definition : CommonVert : Common/MatDefs/ShaderNodes/Common/CommonVert.j3sn
+            ShaderNode PBRLightingVert {
+                Definition : PBRLightingVert : Common/MatDefs/ShaderNodes/PBRLighting/PBRLightingVert.j3sn
                 InputMappings {
+                    modelPosition = Attr.inPosition
+                    modelNormal = Attr.inNormal
                     worldViewProjectionMatrix = WorldParam.WorldViewProjectionMatrix
-                    modelPosition = Global.position.xyz
+                    worldMatrix = WorldParam.WorldMatrix
+                    worldNormalMatrix = WorldParam.WorldNormalMatrix
+                    cameraPosition = WorldParam.CameraPosition
                 }
                 OutputMappings {
                     Global.position = projPosition
@@ -19,11 +35,21 @@ MaterialDef Simple {
             }
         }
         FragmentShaderNodes {
-            ShaderNode ColorMult {
-                Definition : ColorMult : Common/MatDefs/ShaderNodes/Basic/ColorMult.j3sn
+            ShaderNode PBRLighting {
+                Definition : PBRLighting : Common/MatDefs/ShaderNodes/PBRLighting/PBRLighting.j3sn
                 InputMappings {
-                    color1 = MatParam.Color
-                    color2 = Global.color
+                    baseColor = MatParam.BaseColor
+                    metallic = MatParam.Metallic
+                    roughness = MatParam.Roughness
+                    ao = MatParam.Ao
+                    worldPosition = PBRLightingVert.worldPosition
+                    worldNormal = PBRLightingVert.worldNormal
+                    viewDir = PBRLightingVert.viewDir
+                    lightColor = WorldParam.LightColor
+                    lightPosition = WorldParam.LightPosition
+                    viewMatrixInverse = WorldParam.ViewMatrixInverse
+                    lightDirection = WorldParam.LightDirection
+                    ambientLightColor = WorldParam.AmbientLightColor
                 }
                 OutputMappings {
                     Global.color = outColor

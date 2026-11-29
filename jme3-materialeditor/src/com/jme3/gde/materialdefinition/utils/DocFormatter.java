@@ -59,7 +59,8 @@ public class DocFormatter {
         }
 
         try {
-            String[] lines = def.getDocumentation().split("\\n");
+            String documentation = def.getDocumentation();
+            String[] lines = documentation == null ? new String[0] : documentation.split("\\n");
             doc.insertString(doc.getLength(), "Shader type : " + def.getType().toString() + "\n", doc.getStyle("regular"));
 
             for (int i = 0; i < def.getShadersLanguage().size(); i++) {
@@ -74,16 +75,20 @@ public class DocFormatter {
                     int spaceIdx = l.indexOf(' ');
                     doc.insertString(doc.getLength(), "\n", doc.getStyle("regular"));
                     doc.insertString(doc.getLength(), " ", doc.getStyle("input"));
-                    doc.insertString(doc.getLength(), l.substring(0, spaceIdx), doc.getStyle("bold"));
-                    doc.insertString(doc.getLength(), l.substring(spaceIdx), doc.getStyle("regular"));
+                    doc.insertString(doc.getLength(), spaceIdx >= 0 ? l.substring(0, spaceIdx) : l, doc.getStyle("bold"));
+                    if (spaceIdx >= 0) {
+                        doc.insertString(doc.getLength(), l.substring(spaceIdx), doc.getStyle("regular"));
+                    }
 
                 } else if (l.startsWith("@output")) {
                     l = l.substring(7).trim();
                     int spaceIdx = l.indexOf(' ');
                     doc.insertString(doc.getLength(), "\n", doc.getStyle("regular"));
                     doc.insertString(doc.getLength(), " ", doc.getStyle("output"));
-                    doc.insertString(doc.getLength(), l.substring(0, spaceIdx), doc.getStyle("bold"));
-                    doc.insertString(doc.getLength(), l.substring(spaceIdx), doc.getStyle("regular"));
+                    doc.insertString(doc.getLength(), spaceIdx >= 0 ? l.substring(0, spaceIdx) : l, doc.getStyle("bold"));
+                    if (spaceIdx >= 0) {
+                        doc.insertString(doc.getLength(), l.substring(spaceIdx), doc.getStyle("regular"));
+                    }
 
                 } else {
                     doc.insertString(doc.getLength(), l, doc.getStyle("regular"));

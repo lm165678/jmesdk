@@ -40,6 +40,8 @@ import org.openide.windows.TopComponent;
  * Normal browsing lists immediate child folders first, then files; searches
  * include descendants. Double-click/Enter opens folders and synchronizes the tree,
  * or opens a file in its editor. Type filters keep folder navigation available.
+ * Immediate folders/files are published before the recursive search index;
+ * filesystem watching and node discovery must not delay that first listing.
  * GUI thumbnails render the first Nifty screen without game controllers;
  * standalone shader files show source because they need a material context.
  * File actions use NetBeans Explorer/DataObject operations, including delete
@@ -54,7 +56,7 @@ import org.openide.windows.TopComponent;
  * 第三步：双击资产打开编辑器，拖动模型或材质到当前项目的 3D Viewer。
  * 第四步：源模型右键 Convert to J3O 配置导出，取消不会写入文件。
  * 第五步：右键 Dependencies 查看该资产的实际加载/内嵌引用及间接依赖。
- * 点击路径打开资产，旁边箭头定位到当前 Asset Browser；内置或缺失资源不可定位。
+ * 点击路径打开资产；引用资源用右箭头定位，引用当前资源的项目资产用左箭头定位。定位后关闭依赖窗口。
  * 普通保存只更新相关文件和依赖缩略图，目录增删更新目录树；Refresh 可主动全量重建缓存。
  * </pre>
  */
@@ -77,6 +79,7 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
     private final JComboBox<String> types = new JComboBox<>();
     private final JTree folders = new JTree(new DefaultMutableTreeNode(new Folder("")));
     private final org.openide.explorer.ExplorerManager explorer = new org.openide.explorer.ExplorerManager();
+    private final AssetSelectionContext selectionContext = new AssetSelectionContext(explorer, this::report);
     private FileObject folderMenuTarget;
     private Action copyAsset;
     private Action pasteAsset;
@@ -95,13 +98,23 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
     private final javax.swing.Timer heapTimer = new javax.swing.Timer(1500, event -> updateHeap());
     private String catalogStatus = " ";
     private final RequestProcessor io = new RequestProcessor("Asset catalog", 1, true);
+    private final RequestProcessor browsing = new RequestProcessor("Asset folder listing", 2, true);
+    private final RequestProcessor indexing = new RequestProcessor("Asset search index", 2, true);
+    private final RequestProcessor watching = new RequestProcessor("Asset browser watching", 1, true);
+    private RequestProcessor.Task indexTask;
+    private final Set<String> requestedDirectories = new HashSet<>();
     private final javax.swing.Timer refreshTimer = new javax.swing.Timer(350, event -> refreshChanged());
     private final javax.swing.Timer searchTimer = new javax.swing.Timer(180, event -> filter());
+    private final RequestProcessor referenceWorker = new RequestProcessor("Asset reverse references", 1, true);
+    private final AssetReferenceIndex referenceIndex = new AssetReferenceIndex();
     private AssetThumbnails thumbnails;
     private final BufferedImage pendingImage = AssetThumbnails.card("...", "", new Color(89, 133, 180));
     private List<Entry> all = List.of();
-    private ProjectAssetManager manager;
+    private volatile ProjectAssetManager manager;
     private File watched;
+    private File registeredWatch;
+    private boolean watchRequested;
+    private volatile long watchGeneration;
     private String directory = "";
     private final Map<String, Entry> catalog = new HashMap<>();
     private final Set<String> catalogDirectories = new HashSet<>();
@@ -109,12 +122,19 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
     private boolean catalogLoading;
     private final Set<JDialog> dependencyDialogs = new HashSet<>();
     private String revealedPath;
-    private long generation;
-    private boolean active;
+    private volatile long generation;
+    private volatile boolean active;
+    private boolean rebuildingTree;
     private boolean changingProjects;
     private boolean rebuildingGrid;
     private int tileSize = 96;
-    private final PropertyChangeListener projectListener = event -> SwingUtilities.invokeLater(this::reloadProjects);
+    private final PropertyChangeListener projectListener = event -> {
+        if (event.getPropertyName() == null
+                || OpenProjects.PROPERTY_OPEN_PROJECTS.equals(event.getPropertyName())
+                || OpenProjects.PROPERTY_MAIN_PROJECT.equals(event.getPropertyName())) {
+            SwingUtilities.invokeLater(this::reloadProjects);
+        }
+    };
     private final FileChangeListener filesListener = new FileChangeAdapter() {
         private void changed(FileEvent event, String previous) {
             FileObject changedFile = event.getFile();
@@ -280,11 +300,17 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
         gridScroll.getVerticalScrollBar().setUnitIncrement(28);
         folders.setRootVisible(true);
         folders.addTreeSelectionListener(event -> {
+            if (rebuildingTree) {
+                return;
+            }
             Object value = folders.getLastSelectedPathComponent();
             if (value instanceof DefaultMutableTreeNode node && node.getUserObject() instanceof Folder folder) {
                 directory = folder.path();
                 syncAssetSelection();
                 filter();
+                if (catalogLoading) {
+                    listDirectory(manager, generation, directory, false);
+                }
             }
         });
         folders.addMouseListener(new MouseAdapter() {
@@ -369,7 +395,11 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
     public void stop() {
         closeDependencies();
         active = false;
+        selectionContext.clear();
         generation++;
+        if (indexTask != null) {
+            indexTask.cancel();
+        }
         refreshTimer.stop();
         searchTimer.stop();
         heapTimer.stop();
@@ -396,14 +426,56 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
         }
         if (projects.getItemCount() > 0) { projects.setSelectedIndex(selected); }
         changingProjects = false;
-        chooseProject();
+        ProjectItem item = (ProjectItem) projects.getSelectedItem();
+        if (item == null || item.manager() != manager) {
+            chooseProject();
+        }
     }
 
     private void unwatch() {
-        if (watched != null) {
-            FileUtil.removeRecursiveListener(filesListener, watched);
-            watched = null;
+        watched = null;
+        watchRequested = false;
+        watchGeneration++;
+        watching.post(() -> {
+            if (registeredWatch != null) {
+                FileUtil.removeRecursiveListener(filesListener, registeredWatch);
+                registeredWatch = null;
+            }
+        });
+    }
+
+    private void watch(ProjectAssetManager assets, FileObject root) {
+        if (watchRequested) {
+            return;
         }
+        watchRequested = true;
+        watched = FileUtil.toFile(root);
+        File disk = watched;
+        long ticket = watchGeneration;
+        Project owner = assets.getProject();
+        watching.post(() -> {
+            if (!active || manager != assets || ticket != watchGeneration
+                    || (owner != null && !OpenProjects.getDefault().isProjectOpen(owner))) {
+                return;
+            }
+            // The importer outlives this browser while its project remains open.
+            com.jme3.gde.core.assets.ExternalAssetImport.watchOpenProject(assets);
+            if (disk == null || !active || manager != assets || ticket != watchGeneration) {
+                return;
+            }
+            try {
+                FileUtil.addRecursiveListener(filesListener, disk,
+                        () -> !active || manager != assets || ticket != watchGeneration);
+                if (!active || manager != assets || ticket != watchGeneration) {
+                    FileUtil.removeRecursiveListener(filesListener, disk);
+                } else {
+                    registeredWatch = disk;
+                }
+            } catch (RuntimeException failure) {
+                java.util.logging.Logger.getLogger(AssetContentPanel.class.getName())
+                        .log(java.util.logging.Level.WARNING, "Could not watch asset directory", failure);
+            }
+        });
     }
 
     private void chooseProject() {
@@ -413,25 +485,25 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
         grid.clearSelection();
         ProjectItem item = (ProjectItem) projects.getSelectedItem();
         manager = item == null ? null : item.manager();
-        if (manager != null) {
-            com.jme3.gde.core.assets.ExternalAssetImport.watch(manager);
-        }
         directory = "";
         changedPaths.clear();
         catalog.clear();
         catalogDirectories.clear();
+        all = List.of();
+        entries.clear();
+        folderMenuTarget = null;
+        rebuildTree();
         revealedPath = null;
-        FileObject root = manager == null ? null : manager.getAssetFolder();
-        if (root != null) {
-            watched = FileUtil.toFile(root);
-            if (watched != null) { FileUtil.addRecursiveListener(filesListener, watched); }
-        }
         syncAssetSelection();
         scan();
     }
 
     private void scan() {
         long ticket = ++generation;
+        if (indexTask != null) {
+            indexTask.cancel();
+        }
+        requestedDirectories.clear();
         ProjectAssetManager assets = manager;
         FileObject root = assets == null ? null : assets.getAssetFolder();
         if (root == null) {
@@ -448,66 +520,198 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
         catalogLoading = true;
         catalogStatus = text("Scanning");
         updateSelectionStatus();
-        io.post(() -> {
-            List<Entry> found = new ArrayList<>();
-            SortedSet<String> dirs = new TreeSet<>();
-            collect(root, root, found, dirs, new HashSet<>());
-            found.sort(Comparator.comparing((Entry entry) -> !entry.file().isFolder())
-                    .thenComparing(Entry::path, String.CASE_INSENSITIVE_ORDER)
-                    .thenComparing(Entry::path));
-            found.removeIf(entry -> !entry.file().isFolder() && isSidecar(entry.file()));
-            SwingUtilities.invokeLater(() -> {
-                if (!active || ticket != generation) { return; }
-                catalogLoading = false;
-                catalog.clear();
-                found.forEach(entry -> catalog.put(entry.path(), entry));
-                catalogDirectories.clear();
-                catalogDirectories.addAll(dirs);
-                all = List.copyOf(found);
-                DefaultMutableTreeNode tree = new DefaultMutableTreeNode(new Folder(""));
-                Map<String, DefaultMutableTreeNode> nodes = new HashMap<>();
-                nodes.put("", tree);
-                for (String dir : dirs) {
-                    int slash = dir.lastIndexOf('/');
-                    String parent = slash < 0 ? "" : dir.substring(0, slash);
-                    DefaultMutableTreeNode node = new DefaultMutableTreeNode(new Folder(dir));
-                    nodes.get(parent).add(node);
-                    nodes.put(dir, node);
+        listDirectory(assets, ticket, directory, true);
+    }
+
+    private boolean current(ProjectAssetManager assets, long ticket) {
+        return active && manager == assets && generation == ticket;
+    }
+
+    private void listDirectory(ProjectAssetManager assets, long ticket, String path, boolean startIndex) {
+        if (assets == null || !requestedDirectories.add(path)) {
+            return;
+        }
+        browsing.post(() -> {
+            if (!current(assets, ticket)) {
+                return;
+            }
+            FileObject root = assets.getAssetFolder();
+            FileObject folder = root == null || path.isEmpty() ? root : root.getFileObject(path);
+            List<Entry> children = new ArrayList<>();
+            List<FileObject> files = new ArrayList<>();
+            if (folder != null && inside(root, folder, null)) {
+                for (FileObject file : folder.getChildren()) {
+                    if (!current(assets, ticket)) {
+                        return;
+                    }
+                    if (file.getNameExt().startsWith(".")) {
+                        continue;
+                    }
+                    String relative = FileUtil.getRelativePath(root, file);
+                    if (relative == null) {
+                        continue;
+                    }
+                    if (file.isFolder()) {
+                        children.add(new Entry(file, relative, AssetKind.OTHER));
+                    } else if (!isSidecar(file)) {
+                        files.add(file);
+                    }
                 }
-                folders.setModel(new DefaultTreeModel(tree));
-                DefaultMutableTreeNode selected = nodes.getOrDefault(directory, tree);
-                folders.setSelectionPath(new TreePath(selected.getPath()));
-                if (!changedPaths.isEmpty()) {
-                    refreshTimer.restart();
+            }
+            List<Entry> folderEntries = List.copyOf(children);
+            SwingUtilities.invokeLater(() -> publishChildren(assets, ticket, path, folderEntries, false));
+            for (FileObject file : files) {
+                if (!current(assets, ticket)) {
+                    return;
                 }
-                filter();
-            });
+                String relative = FileUtil.getRelativePath(root, file);
+                if (relative != null && file.isValid()) {
+                    children.add(new Entry(file, relative, AssetKind.of(file)));
+                }
+            }
+            SwingUtilities.invokeLater(() -> publishChildren(assets, ticket, path, children, true));
+            if (startIndex) {
+                SwingUtilities.invokeLater(() -> {
+                    if (current(assets, ticket)) {
+                        indexTask = indexing.post(() -> index(assets, root, ticket));
+                    }
+                });
+            }
         });
     }
 
-    private void collect(FileObject root, FileObject folder, List<Entry> found, Set<String> dirs, Set<Path> visited) {
-        if (!active) { return; }
+    private void publishChildren(ProjectAssetManager assets, long ticket, String path,
+            List<Entry> children, boolean complete) {
+        if (!current(assets, ticket) || !catalogLoading) {
+            return;
+        }
+        if (complete) {
+            catalog.entrySet().removeIf(item -> parentPath(item.getKey()).equals(path));
+        }
+        for (Entry entry : children) {
+            catalog.put(entry.path(), entry);
+            if (entry.file().isFolder()) {
+                catalogDirectories.add(entry.path());
+            }
+        }
+        all = sorted(catalog.values());
+        rebuildTree();
+        filter();
+        if (!complete && !watchRequested && assets.getAssetFolder() != null) {
+            watch(assets, assets.getAssetFolder());
+        }
+    }
+
+    private static String parentPath(String path) {
+        int slash = path.lastIndexOf('/');
+        return slash < 0 ? "" : path.substring(0, slash);
+    }
+
+    private void index(ProjectAssetManager assets, FileObject root, long ticket) {
+        List<Entry> found = new ArrayList<>();
+        SortedSet<String> dirs = new TreeSet<>();
+        collect(root, root, found, dirs, new HashSet<>(), assets, ticket);
+        found.sort(Comparator.comparing((Entry entry) -> !entry.file().isFolder())
+                .thenComparing(Entry::path, String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(Entry::path));
+        found.removeIf(entry -> !entry.file().isFolder() && isSidecar(entry.file()));
+        SwingUtilities.invokeLater(() -> {
+            if (!current(assets, ticket)) {
+                return;
+            }
+            catalogLoading = false;
+            catalog.clear();
+            found.forEach(entry -> catalog.put(entry.path(), entry));
+            catalogDirectories.clear();
+            catalogDirectories.addAll(dirs);
+            all = List.copyOf(found);
+            rebuildTree();
+            if (!changedPaths.isEmpty()) {
+                refreshTimer.restart();
+            }
+            filter();
+        });
+    }
+
+    private void rebuildTree() {
+        rebuildingTree = true;
+        try {
+            DefaultMutableTreeNode tree = new DefaultMutableTreeNode(new Folder(""));
+            Map<String, DefaultMutableTreeNode> nodes = new HashMap<>();
+            nodes.put("", tree);
+            for (String dir : new TreeSet<>(catalogDirectories)) {
+                DefaultMutableTreeNode node = new DefaultMutableTreeNode(new Folder(dir));
+                DefaultMutableTreeNode parent = nodes.get(parentPath(dir));
+                if (parent != null) {
+                    parent.add(node);
+                    nodes.put(dir, node);
+                }
+            }
+            Set<String> expanded = new HashSet<>();
+            var paths = folders.getExpandedDescendants(new TreePath(folders.getModel().getRoot()));
+            while (paths != null && paths.hasMoreElements()) {
+                var old = (DefaultMutableTreeNode) paths.nextElement().getLastPathComponent();
+                if (old.getUserObject() instanceof Folder folder) {
+                    expanded.add(folder.path());
+                }
+            }
+            folders.setModel(new DefaultTreeModel(tree));
+            for (String path : expanded) {
+                DefaultMutableTreeNode node = nodes.get(path);
+                if (node != null) {
+                    folders.expandPath(new TreePath(node.getPath()));
+                }
+            }
+            DefaultMutableTreeNode selected = nodes.getOrDefault(directory, tree);
+            if (!catalogLoading) {
+                directory = ((Folder) selected.getUserObject()).path();
+            }
+            folders.setSelectionPath(new TreePath(selected.getPath()));
+        } finally {
+            rebuildingTree = false;
+        }
+    }
+
+    private void collect(FileObject root, FileObject folder, List<Entry> found, Set<String> dirs, Set<Path> visited,
+            ProjectAssetManager assets, long ticket) {
+        if (!current(assets, ticket) || !inside(root, folder, visited)) {
+            return;
+        }
+        for (FileObject file : folder.getChildren()) {
+            if (!current(assets, ticket)) {
+                return;
+            }
+            if (file.getNameExt().startsWith(".")) {
+                continue;
+            }
+            String relative = FileUtil.getRelativePath(root, file);
+            if (relative == null) {
+                continue;
+            }
+            if (file.isFolder()) {
+                dirs.add(relative);
+                found.add(new Entry(file, relative, AssetKind.OTHER));
+                collect(root, file, found, dirs, visited, assets, ticket);
+            } else {
+                found.add(new Entry(file, relative, AssetKind.of(file)));
+            }
+        }
+    }
+
+    private static boolean inside(FileObject root, FileObject folder, Set<Path> visited) {
+        if (root == null || folder == null || !root.isValid() || !folder.isValid()) {
+            return false;
+        }
         try {
             File local = FileUtil.toFile(folder);
             File base = FileUtil.toFile(root);
-            if (local != null && base != null) {
-                Path real = local.toPath().toRealPath();
-                if (!real.startsWith(base.toPath().toRealPath()) || !visited.add(real)) { return; }
+            if (local == null || base == null) {
+                return true;
             }
-            for (FileObject file : folder.getChildren()) {
-                if (file.getNameExt().startsWith(".")) { continue; }
-                String relative = FileUtil.getRelativePath(root, file);
-                if (relative == null) { continue; }
-                if (file.isFolder()) {
-                    dirs.add(relative);
-                    found.add(new Entry(file, relative, AssetKind.OTHER));
-                    collect(root, file, found, dirs, visited);
-                } else {
-                    found.add(new Entry(file, relative, AssetKind.of(file)));
-                }
-            }
-        } catch (java.io.IOException ignored) {
-            // A folder can disappear between filesystem notification and scan.
+            Path real = local.toPath().toRealPath();
+            return real.startsWith(base.toPath().toRealPath()) && (visited == null || visited.add(real));
+        } catch (IOException failure) {
+            return false;
         }
     }
 
@@ -544,7 +748,8 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
         }
         if (selected != null) { grid.setSelectedValue(selected, false); }
         rebuildingGrid = false;
-        catalogStatus = "Assets/" + directory + "  —  " + entries.size() + " " + text("Assets");
+        catalogStatus = "Assets/" + directory + "  —  " + entries.size() + " " + text("Assets")
+                + (catalogLoading ? "  —  " + text("Scanning") : "");
         showSelected();
         syncAssetSelection();
     }
@@ -674,24 +879,14 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
     }
 
     private void syncAssetSelection() {
-        try {
-            FileObject folder = currentFolder();
-            if (folder == null) {
-                explorer.setRootContext(org.openide.nodes.Node.EMPTY);
-                return;
-            }
-            var root = org.openide.loaders.DataFolder.findFolder(folder).getNodeDelegate();
-            explorer.setRootContext(root);
-            java.util.List<org.openide.nodes.Node> nodes = new ArrayList<>();
-            for (Entry entry : grid.getSelectedValuesList()) {
-                if (entry.file().isValid() && FileUtil.isParentOf(folder, entry.file())) {
-                    nodes.add(DataObject.find(entry.file()).getNodeDelegate());
-                }
-            }
-            explorer.setSelectedNodes(nodes.toArray(org.openide.nodes.Node[]::new));
-        } catch (Exception error) {
-            report(error);
-        }
+        FileObject folder = currentFolder();
+        ProjectAssetManager owner = manager;
+        List<FileObject> files = grid.getSelectedValuesList().stream().map(Entry::file)
+                .filter(file -> file.isValid() && folder != null && FileUtil.isParentOf(folder, file)).toList();
+        selectionContext.update(owner, folder, files, () -> active && owner == manager
+                && Objects.equals(folder, currentFolder()) && files.equals(grid.getSelectedValuesList().stream()
+                        .map(Entry::file).filter(file -> file.isValid() && folder != null
+                                && FileUtil.isParentOf(folder, file)).toList()));
     }
 
     private java.util.List<Entry> selectedFileEntries() {
@@ -1092,6 +1287,18 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
         }
         menu.add(new JMenuItem(copyAsset)).setText(text("Copy"));
         if (selected != null) {
+            ProjectAssetManager projectAssets = manager;
+            Action instance = com.jme3.gde.core.assets.MaterialInstances.action(projectAssets, selected.file(), created -> {
+                if (active && manager == projectAssets) {
+                    String path = FileUtil.getRelativePath(projectAssets.getAssetFolder(), created);
+                    if (path != null) {
+                        reveal(created, path);
+                    }
+                }
+            });
+            if (instance != null) {
+                menu.add(instance);
+            }
             var convertTexture = com.jme3.gde.core.assets.ExternalAssetImport.textureAction(manager, selected.file());
             if (convertTexture != null) {
                 menu.add(convertTexture);
@@ -1133,19 +1340,24 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
         }
         ProjectAssetManager project = manager;
         Set<String> observed = thumbnails.dependencies(entry.path());
-        JDialog dialog = new JDialog((Frame) SwingUtilities.getAncestorOfClass(Frame.class, this),
-                text("Dependencies") + ": " + entry.path(), false);
+        JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this),
+                text("Dependencies") + ": " + entry.path(), Dialog.ModalityType.MODELESS);
+        dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         dependencyDialogs.add(dialog);
+        var cancelled = new java.util.concurrent.atomic.AtomicBoolean();
         dialog.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosed(WindowEvent event) {
+                cancelled.set(true);
                 dependencyDialogs.remove(dialog);
             }
         });
-        JPanel rows = new JPanel();
-        rows.setLayout(new BoxLayout(rows, BoxLayout.Y_AXIS));
-        rows.add(new JLabel(text("LoadingDependencies")));
-        dialog.add(new JScrollPane(rows), BorderLayout.CENTER);
+        JTabbedPane tabs = new JTabbedPane();
+        JPanel outgoing = dependencyRows(text("LoadingDependencies"));
+        JPanel incoming = dependencyRows(text("LoadingReferencers"));
+        tabs.addTab(text("References"), dependencyScroll(outgoing));
+        tabs.addTab(text("ReferencedBy"), dependencyScroll(incoming));
+        dialog.add(tabs, BorderLayout.CENTER);
         JButton close = new JButton(text("CloseDependencies"));
         close.addActionListener(event -> dialog.dispose());
         dialog.add(close, BorderLayout.SOUTH);
@@ -1153,6 +1365,9 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
         dialog.setLocationRelativeTo(this);
         dialog.setVisible(true);
         io.post(() -> {
+            if (cancelled.get() || manager != project) {
+                return;
+            }
             var isolated = AssetDependencies.isolated(project);
             AssetDependencies.Scan scan;
             try {
@@ -1164,48 +1379,94 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
             complete.addAll(observed);
             var result = new AssetDependencies.Scan(Set.copyOf(complete), scan.warning());
             SwingUtilities.invokeLater(() -> {
-                if (!dialog.isDisplayable()) {
-                    return;
+                if (!cancelled.get() && manager == project && dialog.isDisplayable()) {
+                    populateDependencies(outgoing, result.paths(), result.warning(), project, dialog, false);
                 }
-                rows.removeAll();
-                if (!result.warning().isEmpty()) {
-                    JLabel warning = new JLabel(result.warning());
-                    warning.setToolTipText(result.warning());
-                    rows.add(warning);
-                }
-                if (result.paths().isEmpty()) {
-                    rows.add(new JLabel(text("NoDependencies")));
-                }
-                for (String path : new TreeSet<>(result.paths())) {
-                    FileObject file = project.getAssetFolder().getFileObject(path);
-                    JPanel row = new JPanel(new BorderLayout(6, 2));
-                    JButton open = new JButton(path);
-                    open.setHorizontalAlignment(SwingConstants.LEFT);
-                    open.setToolTipText(text("OpenDependency"));
-                    open.setEnabled(file != null && file.isData());
-                    open.addActionListener(event -> {
-                        if (manager == project) {
-                            open(new Entry(file, path, AssetKind.of(file)));
-                        }
-                    });
-                    JButton reveal = new JButton("\u2192");
-                    reveal.setToolTipText(text("RevealDependency"));
-                    reveal.setEnabled(file != null);
-                    reveal.addActionListener(event -> {
-                        if (manager == project) {
-                            reveal(file, path);
-                            dialog.toBack();
-                        }
-                    });
-                    row.add(open, BorderLayout.CENTER);
-                    row.add(reveal, BorderLayout.EAST);
-                    row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
-                    rows.add(row);
-                }
-                rows.revalidate();
-                rows.repaint();
             });
         });
+        referenceWorker.post(() -> {
+            try {
+                var result = referenceIndex.inspect(project, entry.path(),
+                        () -> cancelled.get() || manager != project);
+                SwingUtilities.invokeLater(() -> {
+                    if (!cancelled.get() && manager == project && dialog.isDisplayable()) {
+                        String warning = result.failed() == 0 ? ""
+                                : text("IncompleteReferences") + " " + result.failed();
+                        populateDependencies(incoming, result.paths(), warning, project, dialog, true);
+                    }
+                });
+            } catch (java.util.concurrent.CancellationException ignored) {
+                // Closed dialogs and project switches do not publish old results.
+            } catch (Exception | LinkageError error) {
+                SwingUtilities.invokeLater(() -> {
+                    if (!cancelled.get() && manager == project && dialog.isDisplayable()) {
+                        populateDependencies(incoming, Set.of(), error.toString(), project, dialog, true);
+                    }
+                });
+            }
+        });
+    }
+
+    private static JPanel dependencyRows(String message) {
+        JPanel rows = new JPanel();
+        rows.setLayout(new BoxLayout(rows, BoxLayout.Y_AXIS));
+        rows.add(new JLabel(message));
+        return rows;
+    }
+
+    private static JScrollPane dependencyScroll(JPanel rows) {
+        JScrollPane scroll = new JScrollPane(rows);
+        scroll.getVerticalScrollBar().setUnitIncrement(24);
+        scroll.getHorizontalScrollBar().setUnitIncrement(24);
+        return scroll;
+    }
+
+    private void populateDependencies(JPanel rows, Set<String> paths, String warning,
+            ProjectAssetManager project, JDialog dialog, boolean incoming) {
+        rows.removeAll();
+        if (!warning.isEmpty()) {
+            JLabel label = new JLabel(warning);
+            label.setToolTipText(warning);
+            rows.add(label);
+        }
+        if (paths.isEmpty()) {
+            rows.add(new JLabel(text(incoming ? "NoReferencers" : "NoDependencies")));
+        }
+        for (String path : new TreeSet<>(paths)) {
+            FileObject file = project.getAssetFolder().getFileObject(path);
+            JPanel row = new JPanel(new BorderLayout(6, 2));
+            JButton open = new JButton(path);
+            open.setHorizontalAlignment(SwingConstants.LEFT);
+            open.setToolTipText(text("OpenDependency"));
+            open.setEnabled(file != null && file.isData());
+            open.addActionListener(event -> {
+                if (manager == project) {
+                    open(new Entry(file, path, AssetKind.of(file)));
+                }
+            });
+            JButton locate = new JButton(incoming ? "\u2190" : "\u2192");
+            locate.setToolTipText(text(incoming ? "RevealReferencer" : "RevealDependency"));
+            locate.setEnabled(file != null);
+            locate.addActionListener(event -> {
+                if (manager == project) {
+                    // Dispose the owned dialog before activating its editor window.
+                    // toBack() also lowers the application behind unrelated windows.
+                    dialog.dispose();
+                    reveal(file, path);
+                    Window owner = SwingUtilities.getWindowAncestor(this);
+                    if (owner != null) {
+                        owner.toFront();
+                        owner.requestFocus();
+                    }
+                }
+            });
+            row.add(open, BorderLayout.CENTER);
+            row.add(locate, incoming ? BorderLayout.WEST : BorderLayout.EAST);
+            row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
+            rows.add(row);
+        }
+        rows.revalidate();
+        rows.repaint();
     }
 
     private void reveal(FileObject file, String path) {

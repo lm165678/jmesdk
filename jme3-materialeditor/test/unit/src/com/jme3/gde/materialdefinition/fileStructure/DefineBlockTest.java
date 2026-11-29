@@ -52,7 +52,7 @@ import org.junit.jupiter.api.Test;
 public class DefineBlockTest {
 
     private static Statement statement(int lineNumber, String line) {
-        return new Statement(lineNumber, line);
+        return new Statement(lineNumber, line) {};
     }
 
     @Test
@@ -86,6 +86,18 @@ public class DefineBlockTest {
         DefineBlock block = new DefineBlock(statement(6, "HAS_COLORMAP"));
         assertEquals("HAS_COLORMAP", block.getName());
         assertNull(block.getDefine());
+    }
+
+    @Test
+    public void testConstantDefineRoundTripUsesNativeSyntax() {
+        DefineBlock constant = new DefineBlock("DEFERRED_GBUFFER", null);
+        assertEquals("DEFERRED_GBUFFER", constant.getLine());
+        DefineBlock loaded = new DefineBlock(statement(117, constant.getLine()));
+        assertEquals(constant, loaded);
+        assertNull(loaded.getDefine());
+        DefineBlock legacy = new DefineBlock(statement(117, "DEFERRED_GBUFFER : "));
+        assertEquals("DEFERRED_GBUFFER", legacy.getLine());
+        assertNull(legacy.getDefine());
     }
 
     @Test

@@ -176,6 +176,7 @@ public class AddAttributeDialog extends javax.swing.JDialog {
             case Binormal:
 
             case Normal:
+            case Position:
                 typeField.setText("vec3");
                 break;
 
@@ -183,7 +184,6 @@ public class AddAttributeDialog extends javax.swing.JDialog {
                 typeField.setText("float");
                 break;
 
-            case Position:
             case BindPosePosition:
             case BindPoseTangent:
             case Tangent:

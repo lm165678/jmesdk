@@ -32,6 +32,7 @@
 package com.jme3.gde.materialdefinition.shadervisual;
 
 import com.jme3.gde.materialdefinition.MatDefDataObject;
+import com.jme3.gde.materialdefinition.MaterialDefinitionViews;
 import javax.swing.Action;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
@@ -48,7 +49,7 @@ import org.openide.windows.TopComponent;
 @MultiViewElement.Registration(
     displayName = "#LBL_MatDef_SHADER",
 iconBase = "com/jme3/gde/core/editor/icons/matdef.png",
-mimeType = "text/jme-materialdefinition",
+mimeType = {MaterialDefinitionViews.MATERIAL_MIME, MaterialDefinitionViews.CODE_VIEW_MIME},
 persistenceType = TopComponent.PERSISTENCE_ONLY_OPENED,
 preferredID = "MatDefVisual",
 position = 3000)

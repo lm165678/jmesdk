@@ -60,6 +60,11 @@ public class MatDefEditorToolBar extends JPanel {
      */
     public MatDefEditorToolBar() {
         initComponents();
+        jToggleButton2.setIcon(new ShaderGraphLiveIcon());
+        jToggleButton2.setMargin(new java.awt.Insets(2, 2, 2, 2));
+        jToggleButton2.setHorizontalAlignment(javax.swing.SwingConstants.CENTER);
+        jToggleButton2.setSelected(true);
+        jToggleButton2.getAccessibleContext().setAccessibleName("Live preview");
         techniqueComboBox.setModel(comboModel);
         final DefaultListCellRenderer renderer = new DefaultListCellRenderer();
         techniqueComboBox.setRenderer(new ListCellRenderer<TechniqueBlock>() {
@@ -67,7 +72,7 @@ public class MatDefEditorToolBar extends JPanel {
             @Override
             public Component getListCellRendererComponent(JList<? extends TechniqueBlock> list, TechniqueBlock value, int index, boolean isSelected, boolean cellHasFocus) {
                 JLabel c = (JLabel) renderer.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
-                c.setText(value.getName());
+                c.setText(value == null ? "" : value.getName());
                 return c;
             }
             
@@ -77,6 +82,19 @@ public class MatDefEditorToolBar extends JPanel {
 
     public void setParent(MatDefEditorlElement parent) {
         this.parent = parent;
+        parent.getDiagram().toggleUpdateThread(jToggleButton2.isSelected());
+    }
+
+    private boolean updatingTechniques;
+
+    public void loadTechniques(List<TechniqueBlock> techniques, TechniqueBlock selected) {
+        updatingTechniques = true;
+        try {
+            addTechnique(techniques);
+            techniqueComboBox.setSelectedItem(selected);
+        } finally {
+            updatingTechniques = false;
+        }
     }
 
     public void addTechnique(List<TechniqueBlock> tech) {
@@ -184,6 +202,9 @@ public class MatDefEditorToolBar extends JPanel {
     }// </editor-fold>//GEN-END:initComponents
 
     private void techniqueComboBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_techniqueComboBoxActionPerformed
+        if (updatingTechniques) {
+            return;
+        }
         if (techniqueComboBox.getSelectedItem() == null) {
             if (techniqueComboBox.getItemCount() > 0) {
                 if (techniqueComboBox.getItemCount() > 1) {
@@ -219,11 +240,13 @@ public class MatDefEditorToolBar extends JPanel {
     }//GEN-LAST:event_jButton2ActionPerformed
 
     /**
-     * Toggle continuous updates thread 
+     * Toggle cached preview animation. No graph edits or shader reloads occur.
      * @param evt 
      */
     private void jToggleButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jToggleButton2ActionPerformed
-        parent.getDiagram().toggleUpdateThread(((JToggleButton)evt.getSource()).isSelected());
+        if (parent != null) {
+            parent.getDiagram().toggleUpdateThread(((JToggleButton)evt.getSource()).isSelected());
+        }
     }//GEN-LAST:event_jToggleButton2ActionPerformed
 
     // Variables declaration - do not modify//GEN-BEGIN:variables

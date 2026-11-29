@@ -46,7 +46,7 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         toggle(global, "Enabled", true);
         toggle(global, "LegacyPipeline", false);
         toggle(global, "ShaderSrgbOutput", true);
-        toggle(global, "SrgbOutputDithering", false);
+        toggle(global, "SrgbOutputDithering", true);
         JComboBox<String> gameOutput = new JComboBox<>(new String[]{
             EditorMessages.text("PostGameDisplayOutputApplication"),
             EditorMessages.text("PostGameDisplayOutputSdr"),

@@ -62,7 +62,7 @@ public class ProjectAssetsNode extends FilterNode {
 //        proj.getLookup().lookup(AntProjectHelper.class).getProperties(PROP_NAME);
 //        proj.getLookup().lookup(ProjectClassPathModifier.class).#
         this.importManager = manager;
-        com.jme3.gde.core.assets.ExternalAssetImport.watch(manager);
+        com.jme3.gde.core.assets.ExternalAssetImport.watchOpenProjectLater(manager);
         enableDelegation(DELEGATE_GET_ACTIONS);
         enableDelegation(DELEGATE_GET_CONTEXT_ACTIONS);
         setDisplayName("Project Assets");

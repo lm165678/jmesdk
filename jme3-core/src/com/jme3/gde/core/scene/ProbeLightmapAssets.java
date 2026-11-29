@@ -72,6 +72,31 @@ public final class ProbeLightmapAssets implements AutoCloseable {
     private final SceneRequest scene;
     private final GiProbeVolume volume;
     private final GiProbeData data;
+    private final boolean regenerate;
+    private final List<VolumeSnapshot> snapshots = new ArrayList<>();
+    private CompletableFuture<ProbeLightmapAsset> previous;
+    private Geometry previousGeometry;
+    private ProbeLightmapControl previousControl;
+
+    private record VolumeSnapshot(GiProbeVolume volume, GiProbeData data, Object streaming,
+            String asset, Transform transform, float intensity, float fade,
+            boolean stabilized, boolean wide, boolean curved) {
+        static VolumeSnapshot capture(GiProbeVolume volume) {
+            return new VolumeSnapshot(volume, volume.getData(), volume.getStreamingData(),
+                    volume.getStreamAsset(), volume.getWorldTransform().clone(), volume.getIntensity(),
+                    volume.getFadeDistance(), volume.isStabilizedBlending(), volume.isWideProbeSampling(),
+                    volume.isCurvedReceiverCorrection());
+        }
+
+        boolean unchanged(com.jme3.scene.Spatial root) {
+            return (volume == root || root instanceof Node node && volume.hasAncestor(node))
+                    && volume.getData() == data && volume.getStreamingData() == streaming
+                    && java.util.Objects.equals(volume.getStreamAsset(), asset)
+                    && volume.getWorldTransform().equals(transform) && volume.getIntensity() == intensity
+                    && volume.getFadeDistance() == fade && volume.isStabilizedBlending() == stabilized
+                    && volume.isWideProbeSampling() == wide && volume.isCurvedReceiverCorrection() == curved;
+        }
+    }
     private final boolean singleVisibility;
     private final boolean octahedral;
     private final boolean blendSeams;
@@ -96,11 +121,12 @@ public final class ProbeLightmapAssets implements AutoCloseable {
     private final ArrayDeque<Geometry> remaining = new ArrayDeque<>();
     private final List<Entry> outputs = new ArrayList<>();
     private CompletableFuture<WriteResult> write;
+    private final List<Geometry> published = new ArrayList<>();
     private int skipped;
     private String firstFailure;
 
     private record Entry(Geometry geometry, Mesh source, Mesh mesh, Transform transform, String key, int resolution,
-            String directionalKey) {
+            String directionalKey, ProbeLightmapControl binding) {
     }
 
     private record WriteResult(Entry entry, String error, String directionalNote) {
@@ -142,6 +168,49 @@ public final class ProbeLightmapAssets implements AutoCloseable {
     public ProbeLightmapAssets(SceneApplication app, SceneRequest scene, GiProbeVolume volume,
             boolean blendSeams, boolean bakeDirect, int directShadowSize, int shadowRadius,
             int shadowSamplesPerAxis, boolean bakeDirectionalIndirect) {
+        this(app, scene, volume, blendSeams, bakeDirect, directShadowSize, shadowRadius,
+                shadowSamplesPerAxis, bakeDirectionalIndirect, false);
+    }
+
+    /**
+     * Creates one scene-wide recomposition from already baked embedded or streamed
+     * Probe data. No Probe capture is started. Each supported receiver is queued
+     * once, irrespective of overlapping Volumes. Ordinary Dynamic receivers are
+     * included for authoring comparison; their Mobility remains unchanged.
+     * Deformable meshes, skeletons, morphs and particles are always excluded.
+     * Existing direct/shadow bands are retained, not recaptured. Linked receivers
+     * require the matching engine AssetLinkNode per-scene Lightmap persistence.
+     * Changed Volumes
+     * invalidate publication; cancellation leaves old bindings intact.
+     * <pre>{@code
+     * // 第一步：切 Dynamic，用已烘焙的探针调整各 Volume GI intensity。
+     * // 第二步：在场景渲染线程创建任务，逐帧 step；无需重烘焙 Probe。
+     * ProbeLightmapAssets maps = ProbeLightmapAssets.regenerateScene(app, scene);
+     * // 第三步：成功后切 Static 查看每个物体的一张合成图，Ctrl+S 保存。
+     * // 完成、失败、取消或关闭场景均在渲染线程调用 maps.close()。
+     * }</pre>
+     */
+    public static ProbeLightmapAssets regenerateScene(SceneApplication app, SceneRequest scene) {
+        List<GiProbeVolume> available = new ArrayList<>();
+        scene.getRootNode().depthFirstTraversal(spatial -> {
+            if (spatial instanceof GiProbeVolume candidate && ProbeLightmapRegion.Source.capture(candidate) != null) {
+                available.add(candidate);
+            }
+        });
+        if (available.isEmpty()) {
+            throw new IllegalStateException("Bake Probe data before regenerating Lightmaps.");
+        }
+        GiProbeVolume recipe = available.get(0);
+        boolean seams = !Boolean.FALSE.equals(recipe.getUserData("jme.sdk.giBake.smoothLightmapSeams"));
+        boolean directional = Boolean.TRUE.equals(recipe.getUserData("jme.sdk.giBake.bakeDirectionalIndirect"));
+        return new ProbeLightmapAssets(app, scene, recipe, seams, false, 2048, 0, 3,
+                directional, true);
+    }
+
+    private ProbeLightmapAssets(SceneApplication app, SceneRequest scene, GiProbeVolume volume,
+            boolean blendSeams, boolean bakeDirect, int directShadowSize, int shadowRadius,
+            int shadowSamplesPerAxis, boolean bakeDirectionalIndirect, boolean regenerate) {
+        this.regenerate = regenerate;
         this.bakeDirectionalIndirect = bakeDirectionalIndirect;
         this.shadowRadius = shadowRadius;
         this.shadowSamplesPerAxis = shadowSamplesPerAxis;
@@ -158,7 +227,13 @@ public final class ProbeLightmapAssets implements AutoCloseable {
         var folder = scene.getManager().getAssetFolder();
         var local = folder == null ? null : FileUtil.toFile(folder);
         assetRoot = local == null ? null : local.toPath();
-        if (assetRoot == null || data == null) {
+        if (assetRoot == null) {
+            if (regenerate) {
+                throw new IllegalStateException("Regeneration requires a local project asset folder.");
+            }
+            return;
+        }
+        if (!regenerate && data == null) {
             return;
         }
         var region = ProbeLightmapRegion.Source.capture(volume);
@@ -167,9 +242,14 @@ public final class ProbeLightmapAssets implements AutoCloseable {
                 var source = ProbeLightmapRegion.Source.capture(other);
                 if (source != null) {
                     sources.add(source);
+                    snapshots.add(VolumeSnapshot.capture(other));
                 }
-            } else if (spatial instanceof Geometry geometry && supported(geometry)
-                    && region.intersects(geometry.getWorldBound())) {
+            }
+        });
+        scene.getRootNode().depthFirstTraversal(spatial -> {
+            if (spatial instanceof Geometry geometry && supported(geometry, regenerate)
+                    && (regenerate ? sources.stream().anyMatch(source -> source.intersects(geometry.getWorldBound()))
+                            : region.intersects(geometry.getWorldBound()))) {
                 remaining.add(geometry);
             }
         });
@@ -261,8 +341,13 @@ public final class ProbeLightmapAssets implements AutoCloseable {
     }
 
     private static boolean supported(Geometry geometry) {
+        return supported(geometry, false);
+    }
+
+    private static boolean supported(Geometry geometry, boolean includeDynamic) {
         if (LightmapUvGenerator.isDeformable(geometry)
-                || geometry.getMobility() != Mobility.Static || geometry.getMaterial() == null
+                || !includeDynamic && geometry.getMobility() != Mobility.Static
+                || geometry instanceof com.jme3.effect.ParticleEmitter || geometry.getMaterial() == null
                 || geometry.getMesh() == null || geometry.getMesh().isAnimated()
                 || geometry.getMesh().getMorphTargets().length != 0 || geometry.getMesh().getBuffer(Type.Normal) == null) {
             return false;
@@ -343,10 +428,39 @@ public final class ProbeLightmapAssets implements AutoCloseable {
             reading.cancel(false);
             reading = null;
         }
-        if (local.isEmpty() || !supported(geometry)) {
+        if (local.isEmpty() || !supported(geometry, regenerate)) {
             close();
             remaining.removeFirst();
             skipped++;
+            return false;
+        }
+        if (regenerate && previousGeometry != geometry) {
+            closePrevious();
+            previousGeometry = geometry;
+            previousControl = geometry.getControl(ProbeLightmapControl.class);
+            if (previousControl == null) {
+                previous = CompletableFuture.completedFuture(null);
+            } else {
+                String key = previousControl.getAssetPath();
+                previous = new CompletableFuture<>();
+                CompletableFuture<ProbeLightmapAsset> pending = previous;
+                RequestProcessor.getDefault().post(() -> {
+                    try {
+                        var info = scene.getManager().locateAsset(new com.jme3.asset.AssetKey<>(key));
+                        if (info == null) {
+                            throw new IOException("Cannot preserve missing Lightmap " + key);
+                        }
+                        try (var input = info.openStream()) {
+                            pending.complete(ProbeLightmapAsset.fromSaved(
+                                    new com.jme3.export.binary.BinaryImporter().load(input)));
+                        }
+                    } catch (IOException | RuntimeException failure) {
+                        pending.completeExceptionally(failure);
+                    }
+                });
+            }
+        }
+        if (previous != null && !previous.isDone()) {
             return false;
         }
         boolean fine = local.stream().anyMatch(ProbeLightmapRegion.Source::hasBricks);
@@ -371,6 +485,10 @@ public final class ProbeLightmapAssets implements AutoCloseable {
         remaining.removeFirst();
         Mesh source = geometry.getMesh();
         try {
+            ProbeLightmapAsset old = previous == null ? null : previous.join();
+            if (regenerate && geometry.getControl(ProbeLightmapControl.class) != previousControl) {
+                throw new IOException("Lightmap binding changed during regeneration");
+            }
             if (reading != null) {
                 var result = reading;
                 reading = null;
@@ -380,6 +498,12 @@ public final class ProbeLightmapAssets implements AutoCloseable {
             Integer requested = geometry.getUserData(LightmapUvGenerator.RESOLUTION_KEY);
             int lightmapResolution = requested == null ? RESOLUTION : requested;
             Mesh mesh = source;
+            if (old != null && old.getDirectTexture() != null) {
+                if (source.getBuffer(Type.TexCoord2) == null) {
+                    throw new IOException("Existing direct Lightmap requires unchanged UV2; rebake direct lighting after UV edits");
+                }
+                lightmapResolution = old.getTexture().getImage().getWidth();
+            }
             if (source.getBuffer(Type.TexCoord2) == null) {
                 int limit = app.getRenderer().getLimits()
                         .getOrDefault(com.jme3.renderer.Limits.TextureSize, 0);
@@ -407,12 +531,22 @@ public final class ProbeLightmapAssets implements AutoCloseable {
             }
             Texture2D texture = ProbeLightmapBaker.bakeField(app.getRenderManager(), scene.getManager(),
                     proxy, field, lightmapResolution, lightmapResolution, blendSeams);
-            ProbeLightmapAsset map = makeMap(geometry, proxy, texture, lightmapResolution);
-            Texture2D directional = bakeDirectionalIndirect ? bakeDirectionalMap(proxy, lightmapResolution) : null;
+            ProbeLightmapAsset map = old == null ? makeMap(geometry, proxy, texture, lightmapResolution)
+                    : old.withIndirect(texture, true);
+            boolean directionalRequested = regenerate && old != null
+                    ? previousControl.getDirectionalAssetPath() != null : bakeDirectionalIndirect;
+            Texture2D directional = directionalRequested ? bakeDirectionalMap(proxy, lightmapResolution) : null;
             String stem = revision + UUID.randomUUID();
             String key = stem + ".j3o";
             String directionalKey = directional == null ? null : stem + "-direction.j3o";
-            Entry written = new Entry(geometry, source, mesh, transform, key, lightmapResolution, directionalKey);
+            Entry written = new Entry(geometry, source, mesh, transform, key, lightmapResolution, directionalKey,
+                    geometry.getControl(ProbeLightmapControl.class));
+            if (old != null) {
+                old.getTexture().getImage().dispose();
+            }
+            previous = null;
+            previousGeometry = null;
+            previousControl = null;
             write = new CompletableFuture<>();
             CompletableFuture<WriteResult> pending = write;
             RequestProcessor.getDefault().post(() -> {
@@ -426,7 +560,7 @@ public final class ProbeLightmapAssets implements AutoCloseable {
                             saveAsset(directional, directionalKey);
                         } catch (IOException | RuntimeException failure) {
                             Entry baseOnly = new Entry(written.geometry(), written.source(), written.mesh(),
-                                    written.transform(), key, written.resolution(), null);
+                                    written.transform(), key, written.resolution(), null, written.binding());
                             pending.complete(new WriteResult(baseOnly, null,
                                     "Directional Lightmap write failed for " + key + ": " + failure.getMessage()));
                             return;
@@ -447,6 +581,7 @@ public final class ProbeLightmapAssets implements AutoCloseable {
                 }
             });
         } catch (IOException | RuntimeException failure) {
+            closePrevious();
             skipped++;
             if (firstFailure == null) {
                 firstFailure = failure.getMessage();
@@ -459,6 +594,7 @@ public final class ProbeLightmapAssets implements AutoCloseable {
 
     @Override
     public void close() {
+        closePrevious();
         if (reading != null) {
             reading.cancel(false);
             reading = null;
@@ -473,6 +609,22 @@ public final class ProbeLightmapAssets implements AutoCloseable {
         }
     }
 
+    private void closePrevious() {
+        if (previous != null) {
+            previous.whenComplete((asset, failure) -> {
+                if (asset != null) {
+                    asset.getTexture().getImage().dispose();
+                    if (asset.getDirectTexture() != null) {
+                        asset.getDirectTexture().getImage().dispose();
+                    }
+                }
+            });
+            previous = null;
+        }
+        previousGeometry = null;
+        previousControl = null;
+    }
+
     private void closeField() {
         if (field != null) {
             field.close();
@@ -485,12 +637,26 @@ public final class ProbeLightmapAssets implements AutoCloseable {
         closeField();
         int saved = 0;
         var uvSources = new IdentityHashMap<Geometry, Mesh>();
-        if (volume.getData() == data && app.getCurrentSceneRequest() == scene) {
+        List<GiProbeVolume> currentVolumes = new ArrayList<>();
+        if (regenerate) {
+            scene.getRootNode().depthFirstTraversal(spatial -> {
+                if (spatial instanceof GiProbeVolume candidate && ProbeLightmapRegion.Source.capture(candidate) != null) {
+                    currentVolumes.add(candidate);
+                }
+            });
+        }
+        boolean validSources = !regenerate || currentVolumes.size() == snapshots.size()
+                && snapshots.stream().allMatch(snapshot -> snapshot.unchanged(scene.getRootNode()));
+        if (!validSources) {
+            firstFailure = "Volumes changed during regeneration; original Lightmaps were kept";
+        }
+        if (validSources && volume.getData() == data && app.getCurrentSceneRequest() == scene) {
             for (Entry item : outputs) {
                 Geometry geometry = item.geometry();
                 if (geometry.getMesh() != item.source()
                         || !geometry.getWorldTransform().equals(item.transform())
-                        || geometry.getMobility() != Mobility.Static
+                        || !regenerate && geometry.getMobility() != Mobility.Static
+                        || regenerate && geometry.getControl(ProbeLightmapControl.class) != item.binding()
                         || (scene.getRootNode() != geometry && (!(scene.getRootNode() instanceof Node root)
                         || !geometry.hasAncestor(root)))) {
                     continue;
@@ -507,6 +673,7 @@ public final class ProbeLightmapAssets implements AutoCloseable {
                     directionalCompleted++;
                 }
                 saved++;
+                published.add(geometry);
             }
         }
         if (saved > 0) {
@@ -520,20 +687,35 @@ public final class ProbeLightmapAssets implements AutoCloseable {
             for (BakedDirectionalShadow shadow : bakedShadows) {
                 shadow.acceptUvRemaps(uvSources);
             }
-            volume.setBakedDirectionalShadows(bakedShadows.toArray(new BakedDirectionalShadow[0]));
+            if (!regenerate) {
+                volume.setBakedDirectionalShadows(bakedShadows.toArray(new BakedDirectionalShadow[0]));
+            }
             committed = true;
         } else {
             close();
         }
         completed = saved;
+        if (regenerate && completed == 0 && skipped == 0 && firstFailure == null) {
+            firstFailure = "No supported rigid receivers intersect the existing Probe data";
+        }
     }
 
     private int completed;
     private int directionalCompleted;
 
+    /** Returns the immutable set of published receivers for scene-thread undo bookkeeping. */
+    public List<Geometry> getCompletedReceivers() {
+        return List.copyOf(published);
+    }
+
+    /** Returns successfully published receiver count, on the scene thread. */
+    public int getCompletedCount() {
+        return completed;
+    }
+
     public String summary() {
-        return completed == 0 && skipped == 0 ? ""
-                : " Lightmaps saved: " + completed + "; continued with live probes: " + skipped + "."
+        return completed == 0 && skipped == 0 && firstFailure == null ? ""
+                : " Lightmaps saved: " + completed + "; skipped receivers: " + skipped + "."
                         + (completed == 0 ? "" : " Lightmap seam smoothing: " + (blendSeams ? "on." : "off."))
                         + (bakeDirect ? " Static directional shadow maps: " + bakedShadows.size() + "." : "")
                         + (directNote == null ? "" : " " + directNote)

@@ -158,6 +158,32 @@ public final class AnimationEditorSmoke {
                 System.out.println("ANIMATION_LINK_REFRESH_PRESERVES_DRAFT_PASS");
 
                 AnimationEditorTopComponent editor = new AnimationEditorTopComponent(data, root, List.of(root));
+                AnimationEditorTopComponent wheelEditor = new AnimationEditorTopComponent(data, root, List.of(root));
+                JTabbedPane graphTabs = (JTabbedPane) field(wheelEditor, "tabs");
+                JScrollPane graphScroll = (JScrollPane) graphTabs.getComponentAt(0);
+                JComponent graphCanvas = (JComponent) field(wheelEditor, "canvas");
+                graphScroll.setSize(420, 280);
+                graphScroll.doLayout();
+                graphScroll.getViewport().doLayout();
+                graphScroll.getVerticalScrollBar().setValue(100);
+                int scrollBefore = graphScroll.getVerticalScrollBar().getValue();
+                graphScroll.dispatchEvent(new java.awt.event.MouseWheelEvent(graphScroll,
+                        java.awt.event.MouseEvent.MOUSE_WHEEL, 0, 0, 200, 200, 0, false,
+                        java.awt.event.MouseWheelEvent.WHEEL_UNIT_SCROLL, 3, 1));
+                int scrollDelta = graphScroll.getVerticalScrollBar().getValue() - scrollBefore;
+                require(scrollDelta == 72, "Graph wheel must move 72 logical pixels per ordinary notch: " + scrollDelta);
+                require(graphScroll.getHorizontalScrollBar().getUnitIncrement() == 24,
+                        "Graph horizontal scroll unit");
+                double zoomBefore = ((Number) field(graphCanvas, "zoom")).doubleValue();
+                int positionBeforeZoom = graphScroll.getVerticalScrollBar().getValue();
+                graphCanvas.dispatchEvent(new java.awt.event.MouseWheelEvent(graphCanvas,
+                        java.awt.event.MouseEvent.MOUSE_WHEEL, 0, java.awt.event.InputEvent.SHIFT_DOWN_MASK,
+                        200, 200, 0, false, java.awt.event.MouseWheelEvent.WHEEL_UNIT_SCROLL, 3, -1));
+                require(((Number) field(graphCanvas, "zoom")).doubleValue() > zoomBefore,
+                        "Shift wheel must still zoom");
+                require(graphScroll.getVerticalScrollBar().getValue() == positionBeforeZoom,
+                        "Shift zoom must not also scroll");
+                System.out.println("ANIMATION_GRAPH_WHEEL_PASS");
                 AnimationEditorTopComponent emptyEditor = new AnimationEditorTopComponent(data, root, List.of(root));
                 DefaultTableModel emptyStates = (DefaultTableModel) field(emptyEditor, "states");
                 emptyStates.setRowCount(0);

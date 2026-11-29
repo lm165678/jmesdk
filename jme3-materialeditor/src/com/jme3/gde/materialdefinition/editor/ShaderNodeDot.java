@@ -34,82 +34,203 @@ package com.jme3.gde.materialdefinition.editor;
 import com.jme3.gde.core.editor.nodes.ConnectionEndpoint;
 import com.jme3.gde.core.editor.icons.Icons;
 import com.jme3.shader.Shader;
-import com.jme3.shader.ShaderUtils;
+import java.awt.event.MouseEvent;
+import java.util.Objects;
+import javax.swing.SwingUtilities;
 
 /**
- * This is the input/ouput connector of a ShaderNode.
- * @author MeFisto94
+ * Shader graph connector with stage and GLSL type validation.
  */
 public class ShaderNodeDot extends ConnectionEndpoint {
     protected Shader.ShaderType shaderType;
-    
-        
-    public void setShaderType(Shader.ShaderType shaderType){
-         this.shaderType = shaderType;
+    private ShaderNodeDot interpolatorSource;
+    private String interpolatorChannel;
+    private String readerId;
+    private String sourceExpression;
+    private boolean interpolatorConnected;
+    private String multiplicity;
+
+    public void setShaderType(Shader.ShaderType shaderType) {
+        this.shaderType = shaderType;
     }
-    
+
+    Shader.ShaderType stage() {
+        return shaderType;
+    }
+
+    boolean needsNumericConversion(ShaderNodeDot target) {
+        return multiplicity == null && target.multiplicity == null
+                && ShaderNodeNumericConversions.required(getType(), target.getType());
+    }
+
+    void setMultiplicity(String multiplicity) {
+        this.multiplicity = multiplicity;
+    }
+
+    String multiplicity() {
+        return multiplicity;
+    }
+
+    void setInterpolatorChannel(String channel, String reader) {
+        this.interpolatorChannel = channel;
+        this.readerId = reader;
+    }
+
+    String channelId() {
+        return interpolatorChannel;
+    }
+
+    String readerId() {
+        return readerId;
+    }
+
+    void setSourceExpression(String expression) {
+        sourceExpression = expression;
+    }
+
+    public String getSourceExpression() {
+        return sourceExpression;
+    }
+
+    void setInterpolatorSource(ShaderNodeDot interpolatorSource) {
+        this.interpolatorSource = interpolatorSource;
+    }
+
+    void setInterpolatorConnected(boolean active) {
+        interpolatorConnected = active;
+        reset();
+    }
+
+    @Override
+    public boolean isConnected() {
+        return interpolatorConnected || super.isConnected();
+    }
+
+    boolean isInterpolatorTarget() {
+        return interpolatorChannel != null && readerId == null;
+    }
+
+    ShaderNodeDot logicalSource() {
+        return interpolatorSource == null ? this : interpolatorSource;
+    }
+
+    boolean crossesStage(ShaderNodeDot target) {
+        return shaderType == Shader.ShaderType.Vertex && target.shaderType == Shader.ShaderType.Fragment
+                && getNode() instanceof ShaderNodePanel && target.getNode() instanceof ShaderNodePanel;
+    }
+
     @Override
     public boolean canConnect(ConnectionEndpoint pair) {
-        if (pair == null || paramType == ParamType.Input) {
-            setIcon(Icons.imgOrange);
-            return false;
-        } else if (allowConnection(pair)) {
-            setIcon(Icons.imgGreen);
-            return true;
-        } else {
-            setIcon(Icons.imgRed);
-            return false;
-        }
+        boolean allowed = pair != null && allowConnection(pair);
+        setIcon(pair == null ? Icons.imgOrange : allowed ? Icons.imgGreen : Icons.imgRed);
+        return allowed;
     }
 
     @Override
     protected boolean allowConnection(ConnectionEndpoint pair) {
-        boolean directionAllowed = pair.getParamType() != getParamType()
-                || pair.getParamType() == ParamType.Both
-                || getParamType() == ParamType.Both;
-        boolean typesAllowed = matches(pair.getType(), getType())
-                || ShaderUtils.isSwizzlable(pair.getType())
-                && ShaderUtils.isSwizzlable(getType());
-        return directionAllowed && typesAllowed && isStageConnectionAllowed(pair);
+        return allowConnection(pair, true);
     }
 
-    private boolean isStageConnectionAllowed(ConnectionEndpoint pair) {
-        if (!(pair instanceof ShaderNodeDot)) {
-            return true;
-        }
-        ShaderNodeDot other = (ShaderNodeDot) pair;
-        if (pair.getNode() instanceof ShaderOutBusPanel || node instanceof ShaderOutBusPanel) {
-            return shaderType == other.shaderType;
-        }
-        if (shaderType == Shader.ShaderType.Fragment
-                && other.shaderType == Shader.ShaderType.Vertex) {
-            return false;
-        }
-        if (node instanceof ShaderNodePanel
-                && ((ShaderNodePanel) node).getType() == ShaderNodePanel.NodeType.Attribute
-                && other.shaderType == Shader.ShaderType.Fragment) {
-            return false;
-        }
-        return true;
+    boolean allowNewNodeConnection(ShaderNodeDot pair) {
+        // Detached candidates have no graph edges yet. The final connection is
+        // validated again after adding the real node to the technique.
+        return allowConnection(pair, false);
     }
-    
-    /**
-     * This method checks if any of the both strings contain the same substring
-     * seperated by \|
-     * @param type1 The Typelist 1
-     * @param type2 The Typelist 2
-     * @return whether they contain the same substring
-     */
-    private boolean matches(String type1, String type2) {
-        String[] s1 = type1.split("\\|");
-        String[] s2 = type2.split("\\|");
-        for (String string : s1) {
-            for (String string1 : s2) {
-                if (string.equals(string1)) {
+
+    private boolean allowConnection(ConnectionEndpoint pair, boolean checkDependencies) {
+        if (!(pair instanceof ShaderNodeDot target) || getParamType() != ParamType.Output
+                || target.getParamType() != ParamType.Input || getNode() == target.getNode()) {
+            return false;
+        }
+        ShaderNodeDot source = logicalSource();
+        if (target.isInterpolatorTarget()) {
+            return readerId == null && source.shaderType == Shader.ShaderType.Vertex
+                    && source.getNode() instanceof ShaderNodePanel
+                    && source.multiplicity == null && source.getType().equals(target.getType())
+                    && isSmoothVaryingType(source.getType());
+        }
+        if (readerId != null && (target.shaderType != Shader.ShaderType.Fragment
+                || !(target.getNode() instanceof ShaderNodePanel)
+                || interpolatorSource == null && sourceExpression == null)) {
+            return false;
+        }
+        if (target.getNode() instanceof ShaderOutputPanel) {
+            if (interpolatorSource != null || !(source.getNode() instanceof ShaderNodePanel)
+                    || source.shaderType != target.shaderType) {
+                return false;
+            }
+        } else if (source.getNode() instanceof ShaderOutputPanel) {
+            if (source.shaderType != target.shaderType) {
+                return false;
+            }
+        } else if (target.shaderType == Shader.ShaderType.Vertex
+                && source.shaderType == Shader.ShaderType.Fragment) {
+            return false;
+        } else if (target.shaderType == Shader.ShaderType.Fragment && source.getNode() instanceof ShaderNodePanel panel
+                && panel.getType() == ShaderNodePanel.NodeType.Attribute) {
+            return false;
+        }
+        if (source.crossesStage(target) && (source.multiplicity != null || !isSmoothVaryingType(source.getType()))) {
+            return false;
+        }
+        if (target.getType().startsWith("sampler") && (!(source.getNode() instanceof ShaderNodePanel panel)
+                || panel.getType() != ShaderNodePanel.NodeType.MatParam)) {
+            return false;
+        }
+        if (source.getNode() instanceof ShaderNodePanel && target.getNode() instanceof ShaderNodePanel
+                && checkDependencies
+                && source.shaderType != null && target.shaderType != null
+                && getDiagram() instanceof ShaderNodeDiagram diagram
+                && !diagram.canConnectNodes(source.getNode().getName(), target.getNode().getName())) {
+            return false;
+        }
+        return Objects.equals(source.multiplicity, target.multiplicity)
+                && (matches(source.getType(), target.getType()) || canSwizzle(source.getType(), target.getType()));
+    }
+
+    static boolean isSmoothVaryingType(String type) {
+        return isFloatType(type) || type.equals("mat2") || type.equals("mat3") || type.equals("mat4");
+    }
+
+    static boolean canSwizzle(String source, String target) {
+        return isFloatType(source) && isFloatType(target);
+    }
+
+    private static boolean isFloatType(String type) {
+        return type.equals("float") || type.equals("vec2") || type.equals("vec3") || type.equals("vec4");
+    }
+
+    private static boolean matches(String first, String second) {
+        for (String firstType : first.split("\\|")) {
+            for (String secondType : second.split("\\|")) {
+                if (firstType.equals(secondType)) {
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    @Override
+    public void mousePressed(MouseEvent event) {
+        if (SwingUtilities.isLeftMouseButton(event)) {
+            super.mousePressed(event);
+        }
+    }
+
+    @Override
+    public void mouseReleased(MouseEvent event) {
+        if (SwingUtilities.isLeftMouseButton(event) && getDiagram() instanceof ShaderNodeDiagram diagram) {
+            diagram.finishConnection(this, SwingUtilities.convertMouseEvent(this, event, diagram));
+        }
+    }
+
+    @Override
+    public void mouseEntered(MouseEvent event) {
+        // ShaderNodeDiagram resolves the target at the current cursor position while dragging.
+    }
+
+    @Override
+    public void mouseExited(MouseEvent event) {
     }
 }

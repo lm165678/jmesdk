@@ -45,10 +45,8 @@ import javax.swing.JToggleButton;
 import javax.swing.text.EditorKit;
 import org.openide.awt.UndoRedo;
 import org.openide.cookies.EditorCookie;
-import org.openide.filesystems.FileLock;
 import org.openide.filesystems.FileObject;
 import org.openide.loaders.DataObject;
-import org.openide.loaders.DataObjectNotFoundException;
 import org.openide.text.CloneableEditorSupport;
 import org.openide.util.Exceptions;
 
@@ -60,11 +58,17 @@ public class ShaderEditPanel extends JPanel {
 
     private DataObject currentDataObject = null;
     private MatDefEditorlElement parent = null;
+    private final Map<javax.swing.text.Document, UndoRedo.Manager> sourceHistory = new java.util.IdentityHashMap<>();
     private UndoRedo.Manager undoRedoManager;
     private final String MIME = "text/x-glsl";
 
     /**
-     * Creates new form ShaderEditPanel
+     * Creates a source viewer. Built-in/external tabs use detached read-only
+     * documents; only project-owned custom node sources have live editor documents.
+     *
+     * <p>第一步：打开工程自建 J3SN 节点的代码面板并编辑源文件。
+     * 第二步：切换标签或按 Ctrl+S 保存。内置节点仅提供只读查看，
+     * 切换至内置标签不会向先前的工程文档写入快照。</p>
      */
     public ShaderEditPanel() {
         initComponents();
@@ -72,6 +76,30 @@ public class ShaderEditPanel extends JPanel {
         EditorKit ek = CloneableEditorSupport.getEditorKit(MIME);
         shaderEditorPane.setEditorKit(ek);
         shaderEditorPane.setContentType(MIME);
+        shaderEditorPane.getInputMap().put(javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_Z,
+                java.awt.event.InputEvent.CTRL_DOWN_MASK), "shaderSourceUndo");
+        shaderEditorPane.getInputMap().put(javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_Y,
+                java.awt.event.InputEvent.CTRL_DOWN_MASK), "shaderSourceRedo");
+        shaderEditorPane.getInputMap().put(javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_Z,
+                java.awt.event.InputEvent.CTRL_DOWN_MASK | java.awt.event.InputEvent.SHIFT_DOWN_MASK), "shaderSourceRedo");
+        shaderEditorPane.getActionMap().put("shaderSourceUndo", new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                UndoRedo undo = sourceUndoRedo();
+                if (undo.canUndo()) {
+                    undo.undo();
+                }
+            }
+        });
+        shaderEditorPane.getActionMap().put("shaderSourceRedo", new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                UndoRedo undo = sourceUndoRedo();
+                if (undo.canRedo()) {
+                    undo.redo();
+                }
+            }
+        });
 
         shaderEditorPane.addKeyListener(new KeyListener() {
 
@@ -94,10 +122,11 @@ public class ShaderEditPanel extends JPanel {
 
     public void setParent(MatDefEditorlElement parent) {
         this.parent = parent;
-        undoRedoManager = (UndoRedo.Manager) parent.getUndoRedo();
     }
 
     public void setFiles(String title, ShaderNodePanel.NodeType type, List<FileObject> fos, final Map<String, String> readOnlyFiles) {       
+        saveCurrent();
+        detachDocument();
         headerText.setText(title);
         headerText.setIcon(Icons.getIconForShaderType(type));
         boolean firstItem = true;
@@ -116,7 +145,6 @@ public class ShaderEditPanel extends JPanel {
                 b.addActionListener(new ActionListener() {
                     @Override
                     public void actionPerformed(ActionEvent e) {
-                        saveCurrent();
                         try {
                             switchEditableDoc(b);
                         } catch (IOException ex) {
@@ -137,7 +165,8 @@ public class ShaderEditPanel extends JPanel {
 
         for (String key : readOnlyFiles.keySet()) {
             final Tab b = new Tab();
-            b.setText(key);
+            b.setText(key.substring(key.lastIndexOf('/') + 1));
+            b.setToolTipText("Read-only: " + key);
             buttonGroup1.add(b);
             final String theKey = key;
             b.addActionListener(new ActionListener() {
@@ -158,45 +187,68 @@ public class ShaderEditPanel extends JPanel {
     }
 
     private void switchEditableDoc(Tab b) throws IOException {
-        if(currentDataObject != null){
-            currentDataObject.getLookup().lookup(EditorCookie.class).close();
-        }        
-        shaderEditorPane.setDocument(b.dataObject.getLookup().lookup(EditorCookie.class).openDocument());
-        undoRedoManager.discardAllEdits();
-        shaderEditorPane.getDocument().addUndoableEditListener(undoRedoManager);
+        saveCurrent();
+        detachDocument();
+        EditorCookie cookie = b.dataObject.getLookup().lookup(EditorCookie.class);
+        if (cookie == null) {
+            throw new IOException("No text editor for " + b.dataObject.getPrimaryFile().getPath());
+        }
+        shaderEditorPane.setDocument(cookie.openDocument());
+        javax.swing.text.Document document = shaderEditorPane.getDocument();
+        undoRedoManager = sourceHistory.computeIfAbsent(document, key -> {
+            UndoRedo.Manager manager = new UndoRedo.Manager();
+            key.addUndoableEditListener(manager);
+            return manager;
+        });
         shaderEditorPane.setEditable(true);
+        shaderEditorPane.setToolTipText(b.dataObject.getPrimaryFile().getPath());
         currentDataObject = b.dataObject;
+        firePropertyChange("sourceUndo", null, undoRedoManager);
     }
 
     private void switchReadOnlyDoc(String text) {
-        if(currentDataObject != null){
-            currentDataObject.getLookup().lookup(EditorCookie.class).close();
-        }
+        saveCurrent();
+        detachDocument();
+        // A snapshot must not be inserted into the previous project's live document.
         shaderEditorPane.setText(text);
-        undoRedoManager.discardAllEdits();
-        shaderEditorPane.setEditable(false);
+        shaderEditorPane.setCaretPosition(0);
+        shaderEditorPane.setToolTipText("Built-in or external shader source (read-only)");
+    }
+
+    private void detachDocument() {
+        undoRedoManager = null;
         currentDataObject = null;
+        // NetBeans caret-row listeners run during setDocument, before the caret
+        // model is replaced. Zero is valid in both the old and the empty document.
+        shaderEditorPane.setCaretPosition(0);
+        shaderEditorPane.setDocument(shaderEditorPane.getEditorKit().createDefaultDocument());
+        shaderEditorPane.setEditable(false);
+        firePropertyChange("sourceUndo", null, UndoRedo.NONE);
+    }
+
+    UndoRedo sourceUndoRedo() {
+        return shaderEditorPane.isEditable() && undoRedoManager != null ? undoRedoManager : UndoRedo.NONE;
+    }
+
+    void disposeSourceHistory() {
+        detachDocument();
+        sourceHistory.forEach((document, manager) -> document.removeUndoableEditListener(manager));
+        sourceHistory.clear();
     }
 
     public void saveCurrent() {
-        if (currentDataObject != null && currentDataObject.isModified()) {
-            FileLock lock = null;
-
+        if (shaderEditorPane.isEditable() && currentDataObject != null && currentDataObject.isModified()) {
             try {
                 currentDataObject.getLookup().lookup(EditorCookie.class).saveDocument();
                 currentDataObject.setModified(false);
-                if (currentDataObject.getPrimaryFile().getExt().equalsIgnoreCase("j3sn")) {
-                    parent.reload();
+                if (parent != null) {
+                    if (currentDataObject.getPrimaryFile().getExt().equalsIgnoreCase("j3sn")) {
+                        parent.reload();
+                    }
+                    parent.refresh();
                 }
-                parent.refresh();
-            } catch (DataObjectNotFoundException ex) {
-                Exceptions.printStackTrace(ex);
-            } catch (IOException ex) {
-                Exceptions.printStackTrace(ex);
-            } finally {
-                if (lock != null) {
-                    lock.releaseLock();
-                }
+            } catch (IOException exception) {
+                Exceptions.printStackTrace(exception);
             }
         }
     }
@@ -294,8 +346,8 @@ public class ShaderEditPanel extends JPanel {
 
     private void closeButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_closeButtonActionPerformed
         setVisible(false);
-        shaderEditorPane.getDocument().removeUndoableEditListener(undoRedoManager);
         saveCurrent();
+        detachDocument();
 
 
     }//GEN-LAST:event_closeButtonActionPerformed

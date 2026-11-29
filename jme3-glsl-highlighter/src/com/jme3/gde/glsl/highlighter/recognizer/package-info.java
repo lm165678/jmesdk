@@ -33,7 +33,31 @@
     @TemplateRegistration(folder = "GLSL", displayName = "Fragment Shader",
             iconBase = "com/jme3/gde/glsl/highlighter/recognizer/fragIcon.png", content = "FragmentShader.frag"),
     @TemplateRegistration(folder = "GLSL", displayName = "Vertex Shader",
-            iconBase = "com/jme3/gde/glsl/highlighter/recognizer/vertIcon.png", content = "VertexShader.vert")
+            iconBase = "com/jme3/gde/glsl/highlighter/recognizer/vertIcon.png", content = "VertexShader.vert"),
+    @TemplateRegistration(folder = "GLSL", displayName = "Lighting Vertex Shader (VS)", position = 210,
+            content = "LightingVS.vert", createHandlerClass = BuiltinShaderTemplateHandler.class),
+    @TemplateRegistration(folder = "GLSL", displayName = "Lighting Fragment Shader (FS)", position = 220,
+            content = "LightingFS.frag", createHandlerClass = BuiltinShaderTemplateHandler.class),
+    @TemplateRegistration(folder = "GLSL", displayName = "PBRLighting Vertex Shader (VS)", position = 230,
+            content = "PBRLightingVS.vert", createHandlerClass = BuiltinShaderTemplateHandler.class),
+    @TemplateRegistration(folder = "GLSL", displayName = "PBRLighting Fragment Shader (FS)", position = 240,
+            content = "PBRLightingFS.frag", createHandlerClass = BuiltinShaderTemplateHandler.class),
+    @TemplateRegistration(folder = "GLSL", displayName = "Unshaded Vertex Shader (VS)", position = 250,
+            content = "UnshadedVS.vert", createHandlerClass = BuiltinShaderTemplateHandler.class),
+    @TemplateRegistration(folder = "GLSL", displayName = "Unshaded Fragment Shader (FS)", position = 260,
+            content = "UnshadedFS.frag", createHandlerClass = BuiltinShaderTemplateHandler.class),
+    @TemplateRegistration(folder = "GLSL", displayName = "Geometry Shader (GS, triangle pass-through)", position = 310,
+            iconBase = "com/jme3/gde/glsl/highlighter/recognizer/vertIcon.png", content = "PassthroughGeometry.geo"),
+    @TemplateRegistration(folder = "GLSL", displayName = "Empty Geometry Shader (GS)", position = 320,
+            iconBase = "com/jme3/gde/glsl/highlighter/recognizer/vertIcon.png", content = "EmptyGeometry.geo"),
+    @TemplateRegistration(folder = "GLSL", displayName = "Tessellation Control Shader (TCS, triangles)", position = 330,
+            iconBase = "com/jme3/gde/glsl/highlighter/recognizer/vertIcon.png", content = "TriangleControl.tsctrl"),
+    @TemplateRegistration(folder = "GLSL", displayName = "Empty Tessellation Control Shader (TCS)", position = 340,
+            iconBase = "com/jme3/gde/glsl/highlighter/recognizer/vertIcon.png", content = "EmptyControl.tsctrl"),
+    @TemplateRegistration(folder = "GLSL", displayName = "Tessellation Evaluation Shader (TES, triangles)", position = 350,
+            iconBase = "com/jme3/gde/glsl/highlighter/recognizer/vertIcon.png", content = "TriangleEvaluation.tseval"),
+    @TemplateRegistration(folder = "GLSL", displayName = "Empty Tessellation Evaluation Shader (TES)", position = 360,
+            iconBase = "com/jme3/gde/glsl/highlighter/recognizer/vertIcon.png", content = "EmptyEvaluation.tseval")
 })
 package com.jme3.gde.glsl.highlighter.recognizer;
 

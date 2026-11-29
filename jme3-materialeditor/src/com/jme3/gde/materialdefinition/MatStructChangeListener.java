@@ -69,7 +69,7 @@ class MatStructChangeListener implements PropertyChangeListener {
                         if (inputMappingBlock.getLeftNameSpace().equals(oldValue)) {
                             inputMappingBlock.setLeftNameSpace(newValue);
                         }
-                        if (inputMappingBlock.getRightNameSpace().equals(oldValue)) {
+                        if (oldValue.equals(inputMappingBlock.getRightNameSpace())) {
                             inputMappingBlock.setRightNameSpace(newValue);
                         }
                     }
@@ -108,7 +108,10 @@ class MatStructChangeListener implements PropertyChangeListener {
                 }
             }
         }
-        if (evt.getPropertyName().equals(MatDefBlock.ADD_MAT_PARAM) || evt.getPropertyName().equals(TechniqueBlock.ADD_SHADER_NODE) || evt.getPropertyName().equals(ShaderNodeBlock.ADD_MAPPING)) {
+        if (evt.getPropertyName().equals(MatDefBlock.ADD_MAT_PARAM)
+                || evt.getPropertyName().equals(MatDefBlock.ADD_TECHNIQUE)
+                || evt.getPropertyName().equals(TechniqueBlock.ADD_SHADER_NODE)
+                || evt.getPropertyName().equals(ShaderNodeBlock.ADD_MAPPING)) {
             matDefFile.registerListener((Statement) evt.getNewValue());
         }
         matDefFile.applyChange();

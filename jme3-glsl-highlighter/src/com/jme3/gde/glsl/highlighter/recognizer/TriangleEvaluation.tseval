@@ -1,0 +1,9 @@
+// Requires TessellationEvaluationShader GLSL400 (OpenGL 4.0).
+// Position-only triangle example. Extend the interface for extra varyings.
+layout(triangles, equal_spacing, ccw) in;
+
+void main() {
+    gl_Position = gl_TessCoord[0] * gl_in[0].gl_Position
+            + gl_TessCoord[1] * gl_in[1].gl_Position
+            + gl_TessCoord[2] * gl_in[2].gl_Position;
+}
