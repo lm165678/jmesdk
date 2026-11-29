@@ -1,3 +1,7 @@
+## 2026-11-30 Animation layer source checkpoint
+
+- Compatible implementation pair: engine `192b4422b63e84df715e193eb579e5c4728ca307` and SDK `ecf766362149925742acbc7adfe9d493940e58e6`. Documentation-only revisions may follow. Commits are local; no push was performed. Engine core export and the user's SDK rebuild are required before installed-SDK acceptance. Separate working-tree changes remain intact.
+
 ## 2026-11-30 Masked layers with independent state machines
 
 - Animation Editor adds Animation layers with layer order/weight/mode, shared Parameters, a selected joint-subtree mask, an editable state graph, state/blend table and ordered transition table. Nodes can move and right-dragging between nodes creates a transition. Clip cells offer a picker and accept pipe-separated blend clips. Empty clip states contribute no pose; Exit=-2 waits for clip/blend completion. Each layer supports OVERRIDE or ADDITIVE (initial local pose reference). The runtime remains entirely in the engine; J3O does not require SDK classes.
