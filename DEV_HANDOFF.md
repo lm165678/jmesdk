@@ -1,3 +1,7 @@
+## 2026-11-30 Animation layer source checkpoint
+
+- Compatible implementation pair: engine `cd88187fdf5f0cd6a8c5245846c44d79b222c11c` and SDK `2c7edee824fc1e28338f35a32df084167afcd190`. Documentation-only revisions may follow. Commits are local; no push was performed. Engine core export and the user's SDK rebuild are required before installed-SDK acceptance. Separate working-tree changes remain intact.
+
 ## 2026-11-30 Empty animation layer and node text fixes
 
 - Add layer initially contains only Empty. A valid selected joint mask can now be confirmed and saved before assigning clips, using the paired engine's corrected empty-layer validation. Existing populated layers still reject clips that do not animate any selected joints. New/reopened layer dialogs initialize temporary mask focus from their saved selection; close/apply/cancel still clears it.
