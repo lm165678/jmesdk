@@ -27,6 +27,10 @@ import org.openide.util.lookup.ServiceProvider;
  * Bake from the Properties inspector or Tools / Bake GI volume; save the scene
 
  * to persist completed probe data. The SDK applies valid data only while drawing.
+ * EnvironmentLight specular GI intensity is a finite nonnegative runtime multiplier,
+ * defaulting to 0.05. It affects only distant environment reflections where
+ * usable probe GI is present; diffuse GI and local reflection probes are unchanged.
+ * Editing this value does not invalidate the bake; one restores unscaled reflections.
 
  */
 
@@ -77,6 +81,10 @@ public final class JmeGiProbeVolume extends JmeNode {
             properties.put(makeProperty(volume, Vector3f.class, "getProbeCounts", "setProbeCounts", "Probe counts"));
 
             properties.put(makeProperty(volume, float.class, "getIntensity", "setIntensity", "GI intensity"));
+            // 第一步：在 GI Light Probe Volume 属性中调整环境镜面 GI，默认 0.05。
+            // 第二步：直接预览并保存 J3O；无需重新烘焙，也不需要设置材质参数。
+            // 第三步：设为 1 恢复未缩放的环境反射；漫反射和局部反射探针不变。
+            properties.put(environmentSpecularIntensityProperty());
             // Poll on the render thread and keep using the last bake until the new one succeeds.
             properties.put(makeProperty(volume, String.class, "getSkyBakeStatus", null, "Sky bake status"));
 
@@ -133,6 +141,49 @@ public final class JmeGiProbeVolume extends JmeNode {
 
         return GiProbeVolume.class;
 
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private org.openide.nodes.Node.Property<Float> environmentSpecularIntensityProperty() {
+        try {
+            var property = new com.jme3.gde.core.properties.SceneExplorerProperty(volume,
+                    float.class, "getEnvironmentSpecularIntensity",
+                    readOnly ? null : "setEnvironmentSpecularIntensity", this) {
+                @Override
+                public boolean canWrite() {
+                    return !JmeGiProbeVolume.this.readOnly && super.canWrite();
+                }
+
+                @Override
+                public void setValue(Object value) throws IllegalAccessException,
+                        java.lang.reflect.InvocationTargetException {
+                    if (!canWrite()) {
+                        throw new IllegalAccessException("Read-only GI volume");
+                    }
+                    if (!(value instanceof Float) || !Float.isFinite((Float) value) || (Float) value < 0f) {
+                        throw new IllegalArgumentException("Environment specular GI intensity must be finite and nonnegative");
+                    }
+                    super.setValue(value);
+                }
+
+                @Override
+                public boolean supportsDefaultValue() {
+                    return canWrite();
+                }
+
+                @Override
+                public void restoreDefaultValue() throws IllegalAccessException,
+                        java.lang.reflect.InvocationTargetException {
+                    setValue(0.05f);
+                }
+            };
+            property.setName("EnvironmentLight specular GI intensity");
+            property.setShortDescription(">=0, default 0.05. Scales only EnvironmentLight specular where baked Probe GI contributes. "
+                    + "No rebake required. 1 restores unscaled reflections; diffuse and local reflection probes are unaffected.");
+            return property;
+        } catch (NoSuchMethodException failure) {
+            throw new IllegalStateException("The matching engine must provide GI environment specular intensity", failure);
+        }
     }
 
 
