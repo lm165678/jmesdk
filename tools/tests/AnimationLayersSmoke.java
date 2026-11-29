@@ -26,6 +26,7 @@ public final class AnimationLayersSmoke {
     static Throwable failure;
     static int stage;
     static int ticks;
+    static boolean emptyDraftChecked;
     public static void main(String[] args) throws Exception {
         Node actor = new Node("Actor");
         AnimComposer composer = new AnimComposer();
@@ -76,6 +77,12 @@ public final class AnimationLayersSmoke {
                                 }
                             }
                             require(!focus.isEmpty(), "Mask focus");
+                            if (!emptyDraftChecked) {
+                                verifyNodeLabels(dialog);
+                                stage = 3;
+                                find(dialog, JOptionPane.class).get(0).setValue(JOptionPane.OK_OPTION);
+                                continue;
+                            }
                             stage = 1;
                             SwingUtilities.invokeLater(() -> click(dialog, "Aim / Fire template"));
                         } else if (stage == 1 && dialog.getTitle().equals("Replace layer with Aim / Fire")) {
@@ -105,6 +112,15 @@ public final class AnimationLayersSmoke {
             });
             timer.start();
             click(panel, "Add layer");
+            timer.stop();
+            require(failure == null && result.size() == 1 && result.get(0).states.size() == 1
+                    && result.get(0).states.get(0).clips.isEmpty(), "Save new Empty layer before assigning clips");
+            emptyDraftChecked = true;
+            panel.setLayers(result);
+            stage = 0;
+            ticks = 0;
+            timer.restart();
+            click(panel, "Edit layer");
             timer.stop();
         });
         if (failure != null) {
@@ -164,13 +180,55 @@ public final class AnimationLayersSmoke {
             loaded.updateLogicalState(1.1f);
             require(player.getLayerStateName(result.get(0).name).equals("Aim"), "Fire completes and returns to Aim");
         }
-        System.out.println("ANIMATION_LAYERS_NATIVE_TEMPLATE_SAVE_UNDO_RUNTIME_PASS");
+        System.out.println("ANIMATION_LAYERS_NATIVE_EMPTY_TEMPLATE_SAVE_UNDO_RUNTIME_PASS");
         System.exit(0);
     }
     private static Object field(Object owner, String name) throws Exception {
         Field field = owner.getClass().getDeclaredField(name);
         field.setAccessible(true);
         return field.get(owner);
+    }
+
+    private static void verifyNodeLabels(Component dialog) throws Exception {
+        JComponent graph = find(dialog, JPanel.class).stream()
+                .filter(panel -> panel.getClass().getName().endsWith("$Graph")).findFirst().orElseThrow();
+        var states = (javax.swing.table.DefaultTableModel) field(graph, "states");
+        Object original = states.getValueAt(0, 0);
+        String longName = "A very long upper body state name <full text>";
+        try {
+            states.setValueAt(longName, 0, 0);
+            int x = Integer.parseInt(states.getValueAt(0, 6).toString());
+            int y = Integer.parseInt(states.getValueAt(0, 7).toString());
+            String tooltip = graph.getToolTipText(new java.awt.event.MouseEvent(graph,
+                    java.awt.event.MouseEvent.MOUSE_MOVED, 0, 0, x + 15, y + 25, 0, false));
+            require(tooltip.contains("A very long upper body state name &lt;full text&gt;")
+                    && tooltip.contains("Empty (base passes through)"), "Full escaped node tooltip");
+            var image = new java.awt.image.BufferedImage(700, 200, java.awt.image.BufferedImage.TYPE_INT_RGB);
+            graph.setSize(700, 200);
+            java.awt.Graphics2D graphics = image.createGraphics();
+            try {
+                graph.paint(graphics);
+                Method fit = graph.getClass().getDeclaredMethod("ellipsize", java.awt.Graphics2D.class, String.class, int.class);
+                fit.setAccessible(true);
+                graphics.setFont(graph.getFont());
+                String fitted = (String) fit.invoke(null, graphics, longName, 130);
+                require(fitted.endsWith("...") && graphics.getFontMetrics().stringWidth(fitted) <= 130,
+                        "Long node label uses ellipsis within width");
+            } finally {
+                graphics.dispose();
+            }
+            int background = graph.getBackground().getRGB() & 0xffffff;
+            for (int yy = y; yy < y + 60; yy++) {
+                for (int xx = x + 150; xx < x + 400; xx++) {
+                    require((image.getRGB(xx, yy) & 0xffffff) == background, "Node text stays inside node bounds");
+                }
+            }
+            require(graph.getToolTipText(new java.awt.event.MouseEvent(graph,
+                    java.awt.event.MouseEvent.MOUSE_MOVED, 0, 0, 650, 180, 0, false)) == null,
+                    "No node tooltip outside a node");
+        } finally {
+            states.setValueAt(original, 0, 0);
+        }
     }
     private static <T> List<T> find(Component component, Class<T> type) {
         List<T> found = new ArrayList<>();

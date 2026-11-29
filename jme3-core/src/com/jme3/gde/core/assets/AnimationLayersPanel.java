@@ -29,8 +29,10 @@ import javax.swing.tree.*;
  * EDT-owned masked layer drafts. Apply commits one editor undo step; cancel leaves
  * the definition untouched. Parameters are shared with the controller, never copied
  * into a separate editable parameter table. Preview bone focus is temporary.
+ * Node titles and captions are clipped and ellipsized; hover reveals full text.
  * <pre>
  * 第一步：Parameters 创建 IsAiming BOOLEAN 和 Shot TRIGGER。
+ * 新层默认只有 Empty；选择有效骨骼遮罩即可先保存空层，稍后再添加动画状态。
  * 第二步：Animation layers 添加层，选胸椎分支，然后使用 Aim / Fire template。
  * 第三步：选择瞄准和开枪片段；Fire 非循环，Exit=-2 等待片段结束。
  * 第四步：Apply layer 后 Apply preview，保持 IsAiming=true 并触发 Shot。
@@ -158,6 +160,7 @@ final class AnimationLayersPanel extends JPanel {
             mask.setSelectionPaths(paths.toArray(new TreePath[0]));
         }
         mask.addTreeSelectionListener(event -> focus.accept(selected(mask)));
+        focus.accept(selected(mask));
         JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT));
         header.add(new JLabel("Layer"));
         header.add(name);
@@ -191,7 +194,7 @@ final class AnimationLayersPanel extends JPanel {
         JPanel panel = new JPanel(new BorderLayout());
         panel.add(header, BorderLayout.NORTH);
         panel.add(split);
-        panel.add(new JLabel("Drag a node to move; right-drag between nodes to add a transition. ADDITIVE uses the initial local pose as reference."), BorderLayout.SOUTH);
+        panel.add(new JLabel("Empty passes through the base pose. Drag nodes to move; right-drag to connect. ADDITIVE references the initial local pose."), BorderLayout.SOUTH);
         panel.setPreferredSize(new Dimension(1050, 570));
         try {
             while (JOptionPane.showConfirmDialog(this, panel, "Animation layer", JOptionPane.OK_CANCEL_OPTION,
@@ -398,6 +401,7 @@ final class AnimationLayersPanel extends JPanel {
             this.states = states;
             this.edges = edges;
             setPreferredSize(new Dimension(1000, 650));
+            setToolTipText(" ");
             MouseAdapter mouse = new MouseAdapter() {
                 @Override
                 public void mousePressed(MouseEvent event) {
@@ -430,6 +434,36 @@ final class AnimationLayersPanel extends JPanel {
                 }
             }
             return -1;
+        }
+
+        @Override
+        public String getToolTipText(MouseEvent event) {
+            try {
+                int row = hit(event.getX(), event.getY());
+                if (row >= 0) {
+                    String detail = cell(states, row, 1).isEmpty()
+                            ? "Empty (base passes through)" : cell(states, row, 1);
+                    return "<html>" + html(cell(states, row, 0)) + "<br>" + html(detail) + "</html>";
+                }
+            } catch (RuntimeException invalidDraft) {
+                // Numeric positions may be incomplete while editing the table.
+            }
+            return null;
+        }
+
+        private static String html(String text) {
+            return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        }
+
+        private static String ellipsize(Graphics2D g, String text, int width) {
+            if (g.getFontMetrics().stringWidth(text) <= width) {
+                return text;
+            }
+            int end = text.length();
+            while (end > 0 && g.getFontMetrics().stringWidth(text.substring(0, end) + "...") > width) {
+                end = text.offsetByCodePoints(end, -1);
+            }
+            return text.substring(0, end) + "...";
         }
         @Override
         protected void paintComponent(Graphics graphics) {
@@ -468,9 +502,15 @@ final class AnimationLayersPanel extends JPanel {
                     int y = (int) number(states, i, 7);
                     g.setColor(new Color(55, 85, 110));
                     g.fillRoundRect(x, y, 150, 60, 12, 12);
-                    g.setColor(Color.WHITE);
-                    g.drawString(cell(states, i, 0), x + 10, y + 23);
-                    g.drawString(cell(states, i, 1).isEmpty() ? "Empty (base passes through)" : "Clip / blend", x + 10, y + 45);
+                    Graphics2D label = (Graphics2D) g.create(x + 10, y, 130, 60);
+                    try {
+                        label.setColor(Color.WHITE);
+                        label.drawString(ellipsize(label, cell(states, i, 0), 130), 0, 23);
+                        String detail = cell(states, i, 1).isEmpty() ? "Empty (base passes through)" : "Clip / blend";
+                        label.drawString(ellipsize(label, detail, 130), 0, 45);
+                    } finally {
+                        label.dispose();
+                    }
                 }
             } catch (RuntimeException invalidDraft) {
                 // Incomplete numeric cells are validated when applying the draft.
