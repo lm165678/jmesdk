@@ -29,7 +29,8 @@ import java.util.Set;
  * 应用带遮罩的图后，绿色标出配置的覆盖分支，是否启用由预览 Boolean 控制。
  * 骨骼使用实线和菱形轮廓；普通节点到模型内父节点的关系使用紫色虚线，不能视为蒙皮骨骼。
  * 高亮不代表所有受父级运动间接影响的关节，也不代表当前片段全部正在运动。
- * 根运动选择器打开时，选择轨道以黄色显示该目标及子级，放大根标记；关闭后恢复原显示。
+ * 根运动／遮罩选择器打开时，以黄色显示选中目标、子级及连线；遮罩支持多分支。
+ * 关闭选择器恢复原显示；临时高亮不写入模型。
  * No overlay data is attached to the saved model. Hidden overlays do no update work.
  */
 final class AnimationTargetOverlay extends AbstractControl {
@@ -76,8 +77,13 @@ final class AnimationTargetOverlay extends AbstractControl {
     }
 
     void focus(String path, boolean joint) {
+        focusBranches(path == null ? java.util.List.of() : java.util.List.of(path), joint);
+    }
+
+    /** Focuses the union of selected branches; descendants and their links follow it. */
+    void focusBranches(java.util.List<String> paths, boolean joint) {
         focus.clear();
-        if (path == null) {
+        if (paths.isEmpty()) {
             return;
         }
         // FBX can contain separate armatures for the body and each accessory.
@@ -87,12 +93,12 @@ final class AnimationTargetOverlay extends AbstractControl {
                 SkinningControl skin = owner.getControl(SkinningControl.class);
                 if (skin != null) {
                     for (Joint bone : skin.getArmature().getJointList()) {
-                        if (path.equals(com.jme3.anim.graph.AnimationGraph.jointPath(bone))) {
+                        if (paths.contains(com.jme3.anim.graph.AnimationGraph.jointPath(bone))) {
                             focus.add(bone);
                         }
                     }
                 }
-            } else if (path.equals(com.jme3.anim.graph.AnimationGraph.nodePath(composerOwner, owner))) {
+            } else if (paths.contains(com.jme3.anim.graph.AnimationGraph.nodePath(composerOwner, owner))) {
                 focus.add(owner);
             }
         });

@@ -1,4 +1,4 @@
-param([switch]$Preview, [switch]$PreviewOnly, [switch]$SkipConversion, [string]$AssetRoot, [string]$Model)
+param([switch]$Preview, [switch]$PreviewOnly, [switch]$SkipConversion, [switch]$Layers, [string]$AssetRoot, [string]$Model)
 $ErrorActionPreference = 'Stop'
 $sdkRoot = Split-Path -Parent $PSScriptRoot
 $jdk = 'C:\Users\JohnKkk\.gradle\jdks\eclipse_adoptium-25-amd64-windows.2'
@@ -9,11 +9,14 @@ $entries = @('../JMESources/jme3-core/build/classes/java/main', '../JMESources/j
     'netbeans/platform/core/*', 'netbeans/platform/lib/*', 'netbeans/platform/modules/*',
     'netbeans/platform/modules/ext/*', 'netbeans/ide/modules/*', 'netbeans/java/modules/*')
 $classpath = $classes + ';' + (($entries | ForEach-Object { Join-Path $sdkRoot $_ }) -join ';')
-$sources = @('AnimationEditorSupport', 'AnimationEditorTopComponent', 'AnimationEditorMessages', 'AnimationTargetOverlay', 'AnimationGraphComments', 'AssetDataNode',
+$sources = @('AnimationEditorSupport', 'AnimationEditorTopComponent', 'AnimationLayersPanel', 'AnimationEditorMessages', 'AnimationTargetOverlay', 'AnimationGraphComments', 'AssetDataNode',
     'ModelConversionOptions', 'ModelConversionPreparation', 'ModelConversionAnalysis') | ForEach-Object {
     Join-Path $sdkRoot "jme3-core/src/com/jme3/gde/core/assets/$_.java"
 }
 $testSources = @("$PSScriptRoot/tests/AnimationEditorSmoke.java", "$PSScriptRoot/tests/AnimationPreviewSmoke.java")
+if ($Layers) {
+    $testSources += "$PSScriptRoot/tests/AnimationLayersSmoke.java"
+}
 if ($SkipConversion) {
     $sources = $sources | Where-Object { [IO.Path]::GetFileName($_) -notlike 'ModelConversion*' }
 } else {
@@ -48,6 +51,10 @@ try {
         Remove-Item -LiteralPath "$classes/META-INF/services/org.openide.DialogDisplayer"
     }
     }
+    }
+    if ($Layers) {
+        & "$jdk/bin/java.exe" '-Djava.awt.headless=false' --enable-native-access=ALL-UNNAMED -cp ($runtime -join ';') com.jme3.gde.core.assets.AnimationLayersSmoke "$classes/layers"
+        if ($LASTEXITCODE -ne 0) { throw 'Masked animation layer verification failed.' }
     }
     if ($Preview -or $PreviewOnly) {
         & "$jdk/bin/java.exe" "-Djme.sdk.nativeDirectory=$sdkRoot/jme3-core-baselibs/release/native-libs" --enable-native-access=ALL-UNNAMED -cp ($runtime -join ';') com.jme3.gde.core.assets.AnimationPreviewSmoke $AssetRoot $Model

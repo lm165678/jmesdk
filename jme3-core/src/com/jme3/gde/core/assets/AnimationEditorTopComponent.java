@@ -65,11 +65,21 @@ import org.openide.windows.TopComponent;
  * </pre>
  * Shift+wheel zooms around the cursor (25% to 300%); middle drag pans the view.
  * Navigation is EDT-only and does not alter saved positions or undo history.
- * V1 has non-interruptible transitions and a single masked override.
+ * Transitions remain non-interruptible. Legacy Masked Override remains readable.
+ * Animation layers have independent state machines and shared parameters.
+ * <pre>
+ * 第一步：Parameters 添加 IsAiming BOOLEAN、Shot TRIGGER。
+ * 第二步：Animation layers / Add layer，选择胸椎骨骼，使用 Aim / Fire template。
+ * 第三步：Apply layer，再 Apply preview；保持瞄准，点击 Shot，检查 Fire 完成返回 Aim。
+ * 第四步：关闭瞄准返回 Empty，腿部继续原状态机；Save J3O 保存所有层。
+ * 第五步：Java attach 后 setBoolean("IsAiming", true)、trigger("Shot")。
+ * ADDITIVE 层以启动时局部姿态为参考；完整动作使用 OVERRIDE。
+ * </pre>
  * <pre>
  * 第一步：声明 MoveX、MoveY 两个 Float，在 States 中选为 X/Y 混合参数。
  * 第二步：双击剪辑或阈值列，为每个 2D 样本填写 X,Y 坐标。
  * 第三步：声明 Armed Boolean，打开 Masked Override 选择 HoldGun 和胸椎分支。
+ * 选择时临时高亮该骨骼、所有子级及骨骼连线；Ctrl 可选多分支，关闭恢复显示。
  * 第四步：Apply preview，调节两个 Float 并切换 Armed；Save J3O 保存。
  * 第五步：在 Masked Override 中移除覆盖，或清空 Y 轴恢复 1D 混合。
  * 第六步：Root Motion 选择移动根轨道及运行模式；保存 J3O 后在游戏加载自动启动。
@@ -116,6 +126,8 @@ public final class AnimationEditorTopComponent extends TopComponent {
     private final DefaultTableModel states = model("StateName", text("Animation.Blend_parameter"), text("Animation.Clips_separated"), text("Animation.Thresholds"), text("Animation.Loop"), "X", "Y", text("Animation.Blend_parameter_y"));
     private Overlay overlay;
     private RootMotion rootMotion;
+    private List<Layer> animationLayers = new ArrayList<>();
+    private AnimationLayersPanel layersPanel;
     private static final String PORTS_DATA = "jme.animationGraph.ports.v1";
     private final DefaultTableModel edges = edgeModel();
     private final List<JTable> tables = new ArrayList<>();
@@ -180,6 +192,8 @@ public final class AnimationEditorTopComponent extends TopComponent {
         playback.add(button(text("Animation.Guide"), this::showGuide));
         toolbar.add(button(text("Animation.External_links"), this::showAnimationLinks));
         toolbar.add(button(text("Animation.Export_embedded"), this::exportEmbedded));
+        playback.add(button("Animation layers", () -> tabs.setSelectedIndex(4)));
+        playback.add(button("Convert legacy mask to layer", this::convertOverlayToLayer));
         playback.add(button(text("Animation.Masked_override"), this::editOverlay));
         toolbar.add(button(text("Animation.Root_motion"), this::editRootMotion));
         playback.add(button(text("Animation.Preview_source_clip"), this::previewSourceClip));
@@ -199,10 +213,22 @@ public final class AnimationEditorTopComponent extends TopComponent {
         top.add(playback);
         add(top, BorderLayout.NORTH);
         tabs.addTab(text("Animation.State_graph"), new JScrollPane(canvas));
+        layersPanel = new AnimationLayersPanel(() -> owner == null ? null : owner.getControl(AnimComposer.class),
+                this::sharedParameters, layers -> {
+                    edit(() -> animationLayers = new ArrayList<>(layers));
+                    layersPanel.setLayers(animationLayers);
+                    showPendingParameters();
+                }, paths -> {
+                    Preview app = preview;
+                    if (app != null) {
+                        app.enqueue(() -> app.focusMaskJoints(paths));
+                    }
+                });
         tabs.addTab(text("Animation.Parameters"), tablePanel(parameters, new Object[]{text("Animation.Parameter"), "FLOAT", "0"}));
         tabs.addTab(text("Animation.States_1D_2D_blend"), tablePanel(states,
                 new Object[]{text("Animation.State"), "", firstClip(), "0", "true", "40", "40", ""}));
         tabs.addTab(text("Animation.Transitions"), tablePanel(edges, new Object[]{"", "", "", "ALWAYS", "0", "0.2", "-1"}));
+        tabs.addTab("Animation layers", layersPanel);
         JPanel previewContainer = new JPanel(new BorderLayout());
         previewPanel.setPreferredSize(new Dimension(420, 380));
         previewContainer.add(previewPanel, BorderLayout.CENTER);
@@ -722,6 +748,7 @@ public final class AnimationEditorTopComponent extends TopComponent {
             tree.setSelectionPaths(selectedRoots.toArray(javax.swing.tree.TreePath[]::new));
         };
         selectedClip.addActionListener(event -> refresh.run());
+        tree.addTreeSelectionListener(event -> highlightMaskSelection(tree));
         refresh.run();
         var form = new JPanel(new GridLayout(3, 2, 6, 4));
         form.add(new JLabel(text("Animation.Overlay_boolean")));
@@ -737,34 +764,52 @@ public final class AnimationEditorTopComponent extends TopComponent {
         panel.add(scroll, BorderLayout.CENTER);
         panel.add(new JLabel(text("Animation.Mask_subtrees_hint")), BorderLayout.SOUTH);
         String[] options = {text("Animation.Apply_mask_override"), text("Animation.Remove"), text("Animation.Close_external_links")};
-        while (true) {
-            int choice = JOptionPane.showOptionDialog(this, panel, text("Animation.Masked_override"),
-                    JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
-            if (choice == 1) {
-                edit(() -> overlay = null);
-                showPendingParameters();
-                return;
-            }
-            if (choice != 0) {
-                return;
-            }
-            try {
-                var paths = tree.getSelectionPaths();
-                float seconds = Float.parseFloat(fade.getText().trim());
-                if (paths == null || selectedSwitch.getSelectedItem() == null
-                        || selectedClip.getSelectedItem() == null || !Float.isFinite(seconds) || seconds < 0) {
-                    throw new IllegalArgumentException(text("Animation.Overlay_requires_inputs"));
+        try {
+            while (true) {
+                int choice = JOptionPane.showOptionDialog(this, panel, text("Animation.Masked_override"),
+                        JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
+                if (choice == 1) {
+                    edit(() -> overlay = null);
+                    showPendingParameters();
+                    return;
                 }
-                List<String> masks = Arrays.stream(paths)
-                        .map(path -> (javax.swing.tree.DefaultMutableTreeNode) path.getLastPathComponent())
-                        .map(node -> ((MaskJoint) node.getUserObject()).path()).toList();
-                edit(() -> overlay = new Overlay((String) selectedSwitch.getSelectedItem(),
-                        (String) selectedClip.getSelectedItem(), seconds, masks));
-                showPendingParameters();
-                return;
-            } catch (IllegalArgumentException invalid) {
-                JOptionPane.showMessageDialog(this, invalid.getMessage());
+                if (choice != 0) {
+                    return;
+                }
+                try {
+                    var paths = tree.getSelectionPaths();
+                    float seconds = Float.parseFloat(fade.getText().trim());
+                    if (paths == null || selectedSwitch.getSelectedItem() == null
+                            || selectedClip.getSelectedItem() == null || !Float.isFinite(seconds) || seconds < 0) {
+                        throw new IllegalArgumentException(text("Animation.Overlay_requires_inputs"));
+                    }
+                    List<String> masks = Arrays.stream(paths)
+                            .map(path -> (javax.swing.tree.DefaultMutableTreeNode) path.getLastPathComponent())
+                            .map(node -> ((MaskJoint) node.getUserObject()).path()).toList();
+                    edit(() -> overlay = new Overlay((String) selectedSwitch.getSelectedItem(),
+                            (String) selectedClip.getSelectedItem(), seconds, masks));
+                    showPendingParameters();
+                    return;
+                } catch (IllegalArgumentException invalid) {
+                    JOptionPane.showMessageDialog(this, invalid.getMessage());
+                }
             }
+        } finally {
+            Preview app = preview;
+            if (app != null) {
+                app.enqueue(() -> app.focusMaskJoints(List.of()));
+            }
+        }
+    }
+
+    private void highlightMaskSelection(JTree tree) {
+        var selected = tree.getSelectionPaths();
+        List<String> paths = selected == null ? List.of() : Arrays.stream(selected)
+                .map(path -> ((javax.swing.tree.DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject())
+                .filter(MaskJoint.class::isInstance).map(MaskJoint.class::cast).map(MaskJoint::path).toList();
+        Preview app = preview;
+        if (app != null) {
+            app.enqueue(() -> app.focusMaskJoints(paths));
         }
     }
 
@@ -1154,6 +1199,8 @@ public final class AnimationEditorTopComponent extends TopComponent {
             edges.setRowCount(0);
             comments.clear();
             overlay = null;
+            animationLayers = new ArrayList<>();
+            layersPanel.setLayers(animationLayers);
             rootMotion = null;
             canvas.clearSelection();
             savedGraph = owner.getUserData(AnimationGraph.USER_DATA);
@@ -1185,6 +1232,8 @@ public final class AnimationEditorTopComponent extends TopComponent {
                 graph = AnimationGraph.decode(savedGraph);
             }
             overlay = graph.overlay;
+            animationLayers = new ArrayList<>(graph.layers);
+            layersPanel.setLayers(animationLayers);
             rootMotion = graph.rootMotion;
             entry.setText(graph.entry);
             for (Parameter p : graph.parameters) {
@@ -1239,6 +1288,55 @@ public final class AnimationEditorTopComponent extends TopComponent {
         owner = owners.get(ownerIndex);
         loadOwner();
         applyPreview();
+    }
+
+    private void convertOverlayToLayer() {
+        if (overlay == null) {
+            tabs.setSelectedIndex(4);
+            return;
+        }
+        try {
+            List<Parameter> ps = sharedParameters();
+            Overlay old = overlay;
+            String name = "UpperBody";
+            int suffix = 2;
+            while (containsLayer(name)) {
+                name = "UpperBody" + suffix++;
+            }
+            boolean enabled = ps.stream().anyMatch(parameter -> parameter.name.equals(old.parameter) && parameter.initial != 0);
+            Layer layer = new Layer(name, enabled ? "Active" : "Empty",
+                    List.of(State.empty("Empty", 20, 20), new State("Active", "", List.of(old.clip),
+                            new float[]{0}, true, 240, 20)),
+                    List.of(new Transition("Empty", "Active", old.parameter, Operator.TRUE, 0, old.fade, -1),
+                        new Transition("Active", "Empty", old.parameter, Operator.FALSE, 0, old.fade, -1)),
+                    old.joints, LayerMode.OVERRIDE, 1);
+            edit(() -> {
+                animationLayers.add(layer);
+                overlay = null;
+            });
+            layersPanel.setLayers(animationLayers);
+            tabs.setSelectedIndex(4);
+            showPendingParameters();
+        } catch (RuntimeException exception) {
+            AnimationEditorSupport.error(exception);
+        }
+    }
+
+    private boolean containsLayer(String name) {
+        return animationLayers.stream().anyMatch(layer -> layer.name.equals(name));
+    }
+
+    private List<Parameter> sharedParameters() {
+        if (!tables.isEmpty() && tables.get(0).isEditing()) {
+            tables.get(0).getCellEditor().stopCellEditing();
+        }
+        List<Parameter> result = new ArrayList<>();
+        for (int i = 0; i < parameters.getRowCount(); i++) {
+            Type type = Type.valueOf(cell(parameters, i, 1));
+            result.add(new Parameter(cell(parameters, i, 0), type, type == Type.BOOLEAN
+                    ? booleanDefault(cell(parameters, i, 2)) : number(parameters, i, 2)));
+        }
+        return result;
     }
 
     private AnimationGraph graph() {
@@ -1317,7 +1415,7 @@ public final class AnimationEditorTopComponent extends TopComponent {
             ts.add(new Transition(cell(edges, i, 0), cell(edges, i, 1), cell(edges, i, 2),
                     Operator.valueOf(cell(edges, i, 3)), number(edges, i, 4), number(edges, i, 5), number(edges, i, 6)));
         }
-        AnimationGraph result = new AnimationGraph(entry.getText().trim(), ps, ss, ts, overlay, rootMotion);
+        AnimationGraph result = new AnimationGraph(entry.getText().trim(), ps, ss, ts, overlay, rootMotion, animationLayers);
         result.validate(owner.getControl(AnimComposer.class));
         return result;
     }
@@ -1461,6 +1559,7 @@ public final class AnimationEditorTopComponent extends TopComponent {
         private final List<AnimationGraphComments.Box> boxes = List.copyOf(comments);
         private final Overlay maskedOverride = overlay;
         private final RootMotion motion = rootMotion;
+        private final List<Layer> layers = List.copyOf(animationLayers);
         private final Object[][][] rows = new Object[3][][];
         private final String entryText = entry.getText();
         private final Object preferred = preference.getSelectedItem();
@@ -1493,6 +1592,8 @@ public final class AnimationEditorTopComponent extends TopComponent {
             comments.addAll(boxes);
             overlay = maskedOverride;
             rootMotion = motion;
+            animationLayers = new ArrayList<>(layers);
+            layersPanel.setLayers(animationLayers);
             canvas.clearSelection();
             snapshot = this;
             dirty = true;
@@ -1503,7 +1604,7 @@ public final class AnimationEditorTopComponent extends TopComponent {
         boolean sameContent(Snapshot other) {
             return Arrays.deepEquals(rows, other.rows) && entryText.equals(other.entryText)
                     && java.util.Objects.equals(preferred, other.preferred) && boxes.equals(other.boxes)
-                    && maskedOverride == other.maskedOverride && motion == other.motion;
+                    && maskedOverride == other.maskedOverride && motion == other.motion && layers.equals(other.layers);
         }
     }
 
@@ -1694,7 +1795,11 @@ public final class AnimationEditorTopComponent extends TopComponent {
                 boolean used = definition.transitions.stream().anyMatch(t -> parameter.name.equals(t.parameter))
                         || definition.states.stream().anyMatch(s -> parameter.name.equals(s.parameter)
                                 || parameter.name.equals(s.parameterY))
-                        || (definition.overlay != null && parameter.name.equals(definition.overlay.parameter));
+                        || (definition.overlay != null && parameter.name.equals(definition.overlay.parameter))
+                        || definition.layers.stream().anyMatch(layer -> layer.transitions.stream()
+                                .anyMatch(edge -> parameter.name.equals(edge.parameter))
+                                || layer.states.stream().anyMatch(state -> parameter.name.equals(state.parameter)
+                                        || parameter.name.equals(state.parameterY)));
                 if (!used) {
                     row.add(new JLabel(text("Animation.Not_referenced_by_a_state_or_transition_no_effect_on_animation")));
                 }
@@ -1719,7 +1824,7 @@ public final class AnimationEditorTopComponent extends TopComponent {
                         ? new Parameter(value.name, value.type, 0f) : value)
                 .toList();
         return new AnimationGraph(definition.entry, parameters, definition.states, definition.transitions,
-                definition.overlay, definition.rootMotion);
+                definition.overlay, definition.rootMotion, definition.layers);
     }
 
     private void enqueuePlayer(java.util.function.Consumer<AnimationGraphPlayer> operation) {
@@ -3047,20 +3152,33 @@ public final class AnimationEditorTopComponent extends TopComponent {
         private boolean targetsVisible;
         private boolean rootMotionVisible;
         private RootTrack focusedRootTrack;
+        private List<String> focusedMaskJoints = List.of();
 
         void focusRootTrack(RootTrack track) {
             focusedRootTrack = track;
+            updateTargetFocus();
+        }
+
+        void focusMaskJoints(List<String> paths) {
+            focusedMaskJoints = List.copyOf(paths);
+            updateTargetFocus();
+        }
+
+        private void updateTargetFocus() {
             if (targetOverlay != null) {
-                targetOverlay.focus(track == null ? null : track.path(), track != null && track.joint());
-                targetOverlay.show(targetsVisible || track != null);
+                if (!focusedMaskJoints.isEmpty()) {
+                    targetOverlay.focusBranches(focusedMaskJoints, true);
+                } else {
+                    RootTrack track = focusedRootTrack;
+                    targetOverlay.focus(track == null ? null : track.path(), track != null && track.joint());
+                }
+                targetOverlay.show(targetsVisible || focusedRootTrack != null || !focusedMaskJoints.isEmpty());
             }
         }
 
         void showTargets(boolean visible) {
             targetsVisible = visible;
-            if (targetOverlay != null) {
-                targetOverlay.show(visible || focusedRootTrack != null);
-            }
+            updateTargetFocus();
         }
 
         private AnimationGraphPlayer player;
