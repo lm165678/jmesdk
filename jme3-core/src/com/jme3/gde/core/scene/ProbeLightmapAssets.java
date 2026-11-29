@@ -52,7 +52,7 @@ import org.openide.util.RequestProcessor;
  * }
  * // 取消任务或关闭场景时也在渲染线程调用 maps.close()。
  * }</pre>
- * Receivers outside supported coverage continue using live probes. The scene is saved through the editor.
+ * Unsupported receivers retain their previous bindings; only Dynamic receivers use live probes. The scene is saved through the editor.
  * Manual Geometry UV2 regeneration stores LightmapUvGenerator.RESOLUTION_KEY;
  * subsequent bakes use that 64..4096 target size. Absent metadata starts at 256.
  * Missing UV2 grows to fit chart margins and minimum island area, capped by
@@ -703,7 +703,7 @@ public final class ProbeLightmapAssets implements AutoCloseable {
     private int completed;
     private int directionalCompleted;
 
-    /** Returns the immutable set of published receivers for scene-thread undo bookkeeping. */
+    /** Returns the immutable list of published receivers for scene-thread undo bookkeeping. */
     public List<Geometry> getCompletedReceivers() {
         return List.copyOf(published);
     }
