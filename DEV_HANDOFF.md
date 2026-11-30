@@ -1,3 +1,9 @@
+## 2026-11-30 Bilingual animation editor user manual delivered
+
+- Completed the initial animation graph / masked-layer / Java-driving manual backlog as a self-contained bilingual HTML guide: docs/animation-editor-user-guide.zh-en.html. A byte-identical requested copy is on the user's Desktop as 动画编辑器使用手册_中英文.html. This supersedes earlier notes saying that the initial user manual was pending; future manual maintenance remains ongoing work.
+- Fifteen chapters cover controller ownership, parameters, base graph navigation, layers and masks, the legacy one-per-Composer override, Empty, every layer state/transition column, manual authoring, aim/fire with and without the template's direct-fire edge, 1D/2D blends, preview/save/links, Java lifecycle, root motion and troubleshooting. Includes an embedded user-provided layout screenshot, offline contents, Chinese/English/both display modes and browser printing. Content is scoped to engine cd88187fd and SDK 2c7edee82; no runtime changes or SDK build/export/install/launch were made.
+- Verified valid links for all 15 chapter anchors, no external image/script dependencies, desktop byte equality, and actual Chromium rendering in bilingual and English modes. Runtime limitations are stated explicitly, including single-condition edges, non-interruptible fades and Joint-only masked layers. HTML was chosen because no managed document runtime or Word render components were available in the session. Unrelated working-tree changes are preserved; no push performed.
+
 ## 2026-11-30 Verified full-workspace implementation checkpoint
 
 - Compatible implementation pair: engine 6a8be5e1aaa48cd43b8e824136b5a5737d83f288 (dev_sky_fog_sytem), SDK 1866278eb97f7e02f35f3a63ea5044e8df79c557 (master). Both implementation commits were pushed and read back from https://github.com/lm165678/jmonkeyengine and https://github.com/lm165678/jmesdk. Documentation-only commits may follow this pair.
