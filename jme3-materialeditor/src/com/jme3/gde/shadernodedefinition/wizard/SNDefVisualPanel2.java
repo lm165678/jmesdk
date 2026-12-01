@@ -46,6 +46,7 @@ public final class SNDefVisualPanel2 extends JPanel {
     private final Object[] emptyObj = {"float", "", ""};
     private final String type;
     private final String[] varTypes = {"bool", "int", "ivec2", "ivec3", "ivec4",
+        "uint", "uvec2", "uvec3", "uvec4",
         "float", "vec2", "vec3", "vec4", "sampler", "sampler2D", "sampler3D",
         "mat3", "mat4", "samplerCube", "sampler2DArray"};
 

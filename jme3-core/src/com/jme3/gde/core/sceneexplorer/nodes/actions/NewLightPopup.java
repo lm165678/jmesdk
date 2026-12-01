@@ -38,9 +38,9 @@ import com.jme3.gde.core.scene.SceneApplication;
 import com.jme3.gde.core.scene.controller.SceneToolController;
 import com.jme3.gde.core.sceneexplorer.nodes.JmeLightProbeProgressHandler;
 import com.jme3.gde.core.sceneexplorer.nodes.JmeSpatial;
+import com.jme3.gde.core.sceneexplorer.nodes.JmeNode;
 import com.jme3.gde.core.undoredo.AbstractUndoableSceneEdit;
 import com.jme3.gde.core.undoredo.SceneUndoRedoManager;
-import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
 import com.jme3.light.LightProbe;
@@ -53,6 +53,7 @@ import com.jme3.scene.Spatial;
 import java.awt.event.ActionEvent;
 import java.util.concurrent.Callable;
 import javax.swing.AbstractAction;
+import javax.swing.Action;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
 import javax.swing.undo.CannotRedoException;
@@ -85,7 +86,18 @@ public class NewLightPopup extends AbstractAction implements Presenter.Popup {
     @Override
     public JMenuItem getPopupPresenter() {
         JMenu result = new JMenu("Add Light..");
-        result.add(new JMenuItem(new AddAmbientAction()));
+        JmeNode skyParent = jmeNode instanceof JmeNode selected ? selected
+                : jmeNode.getParentNode() instanceof JmeNode parent ? parent : null;
+        if (skyParent != null && !skyParent.isReadOnly()) {
+            for (NewSpatialAction provider : Lookup.getDefault().lookupAll(NewSpatialAction.class)) {
+                if (provider.createsEnvironmentLight()) {
+                    Action action = provider.getAction(skyParent, dataObject);
+                    action.putValue(NAME, "EnvironmentLight");
+                    result.add(new JMenuItem(action));
+                    break;
+                }
+            }
+        }
         result.add(new JMenuItem(new AddDirectionalAction()));
         result.add(new JMenuItem(new AddPointAction()));
         result.add(new JMenuItem(new AddSpotAction()));
@@ -98,33 +110,6 @@ public class NewLightPopup extends AbstractAction implements Presenter.Popup {
         }
 
         return result;
-    }
-
-    private class AddAmbientAction extends AbstractAction {
-
-        public AddAmbientAction() {
-            putValue(NAME, "Ambient Light");
-        }
-
-        @Override
-        public void actionPerformed(ActionEvent e) {
-            SceneApplication.getApplication().enqueue(new Callable<Void>() {
-
-                @Override
-                public Void call() throws Exception {
-                    if (!SceneSpawnEvent.canCreate(e)) {
-                        return null;
-                    }
-                    AmbientLight light = new AmbientLight();
-                    light.setName("AmbientLight");
-                    light.setColor(ColorRGBA.White);
-                    node.addLight(light);
-                    addLightUndo(node, light);
-                    setModified(light);
-                    return null;
-                }
-            });
-        }
     }
 
     private class AddDirectionalAction extends AbstractAction {

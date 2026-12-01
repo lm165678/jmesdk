@@ -68,7 +68,9 @@ public class AddMaterialParameterDialog extends javax.swing.JDialog {
     public AddMaterialParameterDialog(java.awt.Frame parent, boolean modal, ShaderNodeDiagram diagram,
             Point clickPosition, String selectedType) {
         this(parent, modal, diagram, clickPosition);
-        typeField.setSelectedItem(selectedType);
+        if (selectedType != null) {
+            typeField.setSelectedItem(selectedType);
+        }
     }
 
     /**

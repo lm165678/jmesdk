@@ -106,6 +106,15 @@ public final class SNDefWizardIterator implements WizardDescriptor.Instantiating
         return panels;
     }
 
+    private static boolean hasUnsignedPort(String[][] ports) {
+        for (String[] port : ports) {
+            if (port[0].equals("uint") || port[0].startsWith("uvec")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Override
     public Set<?> instantiate() throws IOException {
 
@@ -123,8 +132,19 @@ public final class SNDefWizardIterator implements WizardDescriptor.Instantiating
         args.put("defName", panel1.getDefName());
         args.put("defType", panel1.getDefType());
         args.put("description", panel1.getDefDescription());
-        args.put("inputParams", panel2.getData());
-        args.put("outputParams", panel3.getData());
+        String[][] inputs = panel2.getData();
+        String[][] outputs = panel3.getData();
+        args.put("inputParams", inputs);
+        args.put("outputParams", outputs);
+        List<String> versions = panel1.getGlslVersions();
+        // Unsigned ports require GLSL 1.30. Keep selected compatible targets,
+        // or use the SDK's GLSL150 target when only legacy targets were selected.
+        if (hasUnsignedPort(inputs) || hasUnsignedPort(outputs)) {
+            versions = versions.stream().filter(version -> Integer.parseInt(version) >= 130).toList();
+            if (versions.isEmpty()) {
+                versions = List.of("150");
+            }
+        }
 
         //Get the template and convert it:
         FileObject tplSnd = Templates.getTemplate(wizard);
@@ -147,14 +167,14 @@ public final class SNDefWizardIterator implements WizardDescriptor.Instantiating
             ext = ".vert";
         }
         args.put("ext", ext);
-        args.put("glslVersions", panel1.getGlslVersions());
+        args.put("glslVersions", versions);
 
         args.put("shaderSnippet", assetManager.getRelativeAssetPath(dir.getPath() + "/" + shaderName));
 
         //Define the template from the above,
         //passing the package, the file name, and the map of strings to the template:
         // DataObject dobj = templateSnd.createFromTemplate(df, targetName, args);
-        for (String ver : panel1.getGlslVersions()) {
+        for (String ver : versions) {
             templateShd.createFromTemplate(df, shaderName + ver + ext, args);
         }
 

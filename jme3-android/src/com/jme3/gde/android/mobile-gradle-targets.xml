@@ -1,0 +1,39 @@
+    <target name="-jme-android-config">
+        <condition property="jme.android.enabled">
+            <equals arg1="${mobile.android.enabled}" arg2="true"/>
+        </condition>
+        <property file="${user.home}/.jme-sdk/android.properties"/>
+        <property file="android/local.properties"/>
+        <condition property="jme.android.sdk.dir" value="${sdk.dir}">
+            <isset property="sdk.dir"/>
+        </condition>
+        <condition property="jme.android.java.launcher" value="java.exe" else="java">
+            <os family="windows"/>
+        </condition>
+    </target>
+
+    <target name="-mobile-deployment" depends="-jme-android-config" if="jme.android.enabled" unless="no.android.build">
+        <fail unless="jme.java.home">Open Project Properties &gt; Application &gt; Android and save your Android configuration.</fail>
+        <fail unless="jme.android.sdk.dir">Configure Android SDK in Tools &gt; Options &gt; Mobile.</fail>
+        <fail unless="jme.android.build.tools">Open Tools &gt; Options &gt; Mobile and check your SDK Build-Tools.</fail>
+        <propertyfile file="android/local.properties">
+            <entry key="sdk.dir" value="${jme.android.sdk.dir}"/>
+            <entry key="jme.android.build.tools" value="${jme.android.build.tools}"/>
+        </propertyfile>
+        <exec dir="android" executable="${jme.java.home}/bin/${jme.android.java.launcher}" failonerror="true">
+            <env key="JAVA_HOME" value="${jme.java.home}"/>
+            <env key="ANDROID_HOME" value="${jme.android.sdk.dir}"/>
+            <env key="ANDROID_SDK_ROOT" value="${jme.android.sdk.dir}"/>
+            <arg value="-classpath"/>
+            <arg value="gradle/wrapper/gradle-wrapper.jar"/>
+            <arg value="org.gradle.wrapper.GradleWrapperMain"/>
+            <arg value="assembleDebug"/>
+        </exec>
+        <copy todir="${dist.dir}" flatten="true">
+            <fileset dir="android/build/outputs/apk/debug" includes="*-debug.apk"/>
+        </copy>
+    </target>
+
+    <target name="clean-android" depends="-jme-android-config" if="jme.android.enabled">
+        <delete dir="android/build"/>
+    </target>

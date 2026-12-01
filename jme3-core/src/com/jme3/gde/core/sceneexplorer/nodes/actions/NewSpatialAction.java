@@ -41,4 +41,14 @@ import org.openide.loaders.DataObject;
  */
 public interface NewSpatialAction {
     public Action getAction(JmeNode rootNode, DataObject dataObject);
+
+    /**
+     * Whether the action creates both an authored sky and its paired environment light.
+     * Such an action is also offered under Add Light as EnvironmentLight.
+     *
+     * @return true if this action can serve both creation menus
+     */
+    default boolean createsEnvironmentLight() {
+        return false;
+    }
 }

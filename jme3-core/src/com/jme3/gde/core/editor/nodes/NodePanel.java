@@ -326,7 +326,8 @@ public abstract class NodePanel extends DraggablePanel implements Selectable, Ke
                 layout.createParallelGroup(GroupLayout.Alignment.LEADING)
                 .addGroup(GroupLayout.Alignment.LEADING, layout.createSequentialGroup()
                         .addGap(6, 6, 6)
-                        .addComponent(header, 100, GroupLayout.PREFERRED_SIZE, Short.MAX_VALUE))
+                        .addComponent(header, 0, GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                        .addGap(10))
                 .addGroup(GroupLayout.Alignment.LEADING, layout.createSequentialGroup()
                         .addGap(6, 6, 6))
                 .addComponent(content, GroupLayout.Alignment.TRAILING, GroupLayout.DEFAULT_SIZE, GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE));
@@ -419,13 +420,13 @@ public abstract class NodePanel extends DraggablePanel implements Selectable, Ke
         @Override
         public void mousePressed(MouseEvent e) {
             MouseEvent me = SwingUtilities.convertMouseEvent(e.getComponent(), e, NodePanel.this);
-            NodePanel.this.dispatchEvent(me);
+            NodePanel.this.processMouseEvent(me);
         }
 
         @Override
         public void mouseDragged(MouseEvent e) {
             MouseEvent me = SwingUtilities.convertMouseEvent(e.getComponent(), e, NodePanel.this);
-            NodePanel.this.dispatchEvent(me);
+            NodePanel.this.processMouseMotionEvent(me);
         }
 
         @Override

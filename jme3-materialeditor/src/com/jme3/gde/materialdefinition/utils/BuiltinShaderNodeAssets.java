@@ -84,6 +84,13 @@ public final class BuiltinShaderNodeAssets {
     private static final Pattern CONSTRUCTOR_DEFAULT = Pattern.compile(
             "(?m)^(\\h*(?:[biu]?vec[234]|mat[234])\\h+\\w+\\h+)(\\w+\\([^()\\r\\n]*\\))(?=\\h*$)");
 
+    public static final String LEGACY_ALPHA_DISCARD = BUILTIN_ROOT + "Basic/AlphaDiscard.j3sn";
+
+    public static boolean isLegacyAlphaDiscard(ShaderNodeDefinition definition, String path) {
+        return "AlphaDiscard".equals(definition.getName()) && definition.isNoOutput()
+                && (LEGACY_ALPHA_DISCARD.equals(path) || path.startsWith("Shaders/ShaderNodeBuiltins/"));
+    }
+
     private BuiltinShaderNodeAssets() {
     }
 

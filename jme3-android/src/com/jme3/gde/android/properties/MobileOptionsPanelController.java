@@ -12,7 +12,7 @@ import org.openide.util.HelpCtx;
 import org.openide.util.Lookup;
 
 @OptionsPanelController.TopLevelRegistration(categoryName = "#OptionsCategory_Name_Mobile",
-iconBase = "com/jme3/gde/android/properties/Phone_16.gif",
+iconBase = "com/jme3/gde/android/properties/phone-options-32.png",
 keywords = "#OptionsCategory_Keywords_Mobile",
 keywordsCategory = "Mobile")
 public final class MobileOptionsPanelController extends OptionsPanelController {

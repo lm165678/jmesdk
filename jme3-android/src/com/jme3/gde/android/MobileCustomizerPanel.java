@@ -1,209 +1,199 @@
-/*
- * To change this template, choose Tools | Templates
- * and open the template in the editor.
- */
-
-/*
- * LwjglAppletCustomizerPanel.java
- *
- * Created on 11.11.2010, 16:56:53
- */
 package com.jme3.gde.android;
 
-import com.jme3.gde.android.AndroidSdkTool.AndroidTarget;
+import com.jme3.gde.core.assets.ProjectAssetManager;
+import com.jme3.gde.core.j2seproject.ProjectExtensionManager;
 import com.jme3.gde.core.j2seproject.ProjectExtensionProperties;
-import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
-import java.util.Iterator;
-import java.util.List;
-import org.openide.util.HelpCtx;
+import java.awt.BorderLayout;
+import java.awt.GridLayout;
+import java.io.IOException;
+import java.nio.file.Path;
+import javax.swing.BorderFactory;
+import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JTextField;
+import javax.swing.SwingWorker;
+import org.netbeans.api.project.Project;
+import org.netbeans.spi.project.ui.support.ProjectCustomizer;
+import org.openide.DialogDisplayer;
+import org.openide.NotifyDescriptor;
+import org.openide.filesystems.FileUtil;
 
 /**
- *
- * @author normenhansen
+ * 第一步：在 Tools → Options → Mobile 配置 Android SDK 路径，可选指定 Gradle JDK。
+ * 第二步：在项目 Properties → Application → Android 勾选 Enable Android Deployment，
+ * 选择已安装的 API，填写应用 ID 并保存。
+ * 第三步：对项目执行 Build。Gradle 生成调试 APK 并复制到桌面项目 dist。
+ * 取消勾选后只构建桌面项目，已生成的 Android Gradle 工程保留。
  */
-@SuppressWarnings({"unchecked", "rawtypes"})
-public class MobileCustomizerPanel extends javax.swing.JPanel implements ActionListener {
+final class MobileCustomizerPanel extends JPanel {
+    private final ProjectCustomizer.Category category;
+    private final Project project;
+    private final ProjectExtensionProperties properties;
+    private final Path root;
+    private final String source;
+    private final String assets;
+    private final JCheckBox enabled = new JCheckBox("Enable Android Deployment");
+    private final JComboBox<Integer> target = new JComboBox<>();
+    private final JTextField applicationId = new JTextField();
+    private Environment environment;
+    private String environmentError = "Checking the Android SDK and JDK…";
+    private volatile Selection selection;
 
-    private ProjectExtensionProperties properties;
-
-    /** Creates new form LwjglAppletCustomizerPanel */
-    public MobileCustomizerPanel(ProjectExtensionProperties properties) {
+    MobileCustomizerPanel(ProjectCustomizer.Category category, Project project, ProjectExtensionProperties properties) {
+        super(new BorderLayout());
+        this.category = category;
+        this.project = project;
         this.properties = properties;
-        initComponents();
-        HelpCtx.setHelpIDString(this, "jme3.android");
-        updateTargetList();
-        loadProperties();
-    }
+        setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        var directory = FileUtil.toFile(project.getProjectDirectory());
+        root = directory == null ? null : directory.toPath().toAbsolutePath().normalize();
+        String configuredSource = properties.getProperty("src.dir");
+        source = configuredSource == null || configuredSource.isBlank() ? "src" : configuredSource;
+        var manager = project.getLookup().lookup(ProjectAssetManager.class);
+        var assetFolder = manager == null ? null : manager.getAssetFolder();
+        var assetDirectory = assetFolder == null ? null : FileUtil.toFile(assetFolder);
+        assets = assetDirectory == null ? "assets" : assetDirectory.getAbsolutePath();
 
-    private void updateTargetList() {
-        jComboBox1.removeAllItems();
-        List<AndroidTarget> targets = AndroidSdkTool.getTargetList();
-        for (Iterator<AndroidTarget> it = targets.iterator(); it.hasNext();) {
-            AndroidTarget androidTarget = it.next();
-            jComboBox1.addItem(androidTarget);
-        }
-        if (properties.getProperty("mobile.android.target") != null) {
-            setSelected(properties.getProperty("mobile.android.target"));
-        }
-    }
+        String app = properties.getProperty("mobile.android.package");
+        applicationId.setText(app == null || app.isBlank() ? "com.example.mygame" : app);
+        enabled.setSelected("true".equals(properties.getProperty("mobile.android.enabled")));
+        var fields = new JPanel(new GridLayout(0, 1, 0, 8));
+        fields.add(enabled);
+        fields.add(row("Android Target (API)", target));
+        fields.add(row("Application Package", applicationId));
+        fields.add(new JLabel("Build creates a debug APK in dist. The Gradle project is saved in android/."));
+        add(fields, BorderLayout.NORTH);
 
-    private void loadProperties() {
-        String str = properties.getProperty("mobile.android.enabled");
-        if ("true".equals(str)) {
-            jCheckBox1.setSelected(true);
-        } else {
-            jCheckBox1.setSelected(false);
-        }
-        if (properties.getProperty("mobile.android.target") != null) {
-            setSelected(properties.getProperty("mobile.android.target"));
-        }
-        if (properties.getProperty("mobile.android.package") != null) {
-            jTextField1.setText(properties.getProperty("mobile.android.package"));
-        }else{
-            jTextField1.setText("com.mycompany.mygame");
-        }
-    }
-
-    private void saveProperties() {
-        if (jCheckBox1.isSelected()) {
-            properties.setProperty("mobile.android.enabled", "true");
-        } else {
-            properties.setProperty("mobile.android.enabled", "");
-        }
-        //TODO: check properties
-        AndroidTarget target = ((AndroidTarget) jComboBox1.getSelectedItem());
-        if (target != null) {
-            properties.setProperty("mobile.android.target", target.getName());
-        } else {
-            properties.setProperty("mobile.android.target", "");
-        }
-        properties.setProperty("mobile.android.package", jTextField1.getText());
-    }
-    
-    private void setSelected(String name){
-        for (int i = 0; i < jComboBox1.getItemCount(); i++) {
-            AndroidTarget target = (AndroidTarget)jComboBox1.getItemAt(i);
-            if(target.equals(name)){
-                jComboBox1.setSelectedIndex(i);
-                return;
+        enabled.addActionListener(event -> validateSelection());
+        target.addActionListener(event -> validateSelection());
+        applicationId.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override
+            public void insertUpdate(javax.swing.event.DocumentEvent event) {
+                validateSelection();
             }
-        }
-    }
 
-    public void actionPerformed(ActionEvent e) {
-        saveProperties();
-    }
+            @Override
+            public void removeUpdate(javax.swing.event.DocumentEvent event) {
+                validateSelection();
+            }
 
-    /** This method is called from within the constructor to
-     * initialize the form.
-     * WARNING: Do NOT modify this code. The content of this method is
-     * always regenerated by the Form Editor.
-     */
-    @SuppressWarnings("unchecked")
-    // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
-    private void initComponents() {
-
-        jCheckBox1 = new javax.swing.JCheckBox();
-        jLabel1 = new javax.swing.JLabel();
-        jLabel2 = new javax.swing.JLabel();
-        jComboBox1 = new javax.swing.JComboBox();
-        jLabel3 = new javax.swing.JLabel();
-        jTextField1 = new javax.swing.JTextField();
-        jButton2 = new javax.swing.JButton();
-        jScrollPane1 = new javax.swing.JScrollPane();
-        jTextArea1 = new javax.swing.JTextArea();
-
-        jCheckBox1.setText(org.openide.util.NbBundle.getMessage(MobileCustomizerPanel.class, "MobileCustomizerPanel.jCheckBox1.text")); // NOI18N
-        jCheckBox1.setToolTipText(org.openide.util.NbBundle.getMessage(MobileCustomizerPanel.class, "MobileCustomizerPanel.jCheckBox1.toolTipText")); // NOI18N
-
-        jLabel1.setText(org.openide.util.NbBundle.getMessage(MobileCustomizerPanel.class, "MobileCustomizerPanel.jLabel1.text")); // NOI18N
-
-        jLabel2.setText(org.openide.util.NbBundle.getMessage(MobileCustomizerPanel.class, "MobileCustomizerPanel.jLabel2.text")); // NOI18N
-
-        jComboBox1.setModel(new javax.swing.DefaultComboBoxModel(new String[] { "Item 1", "Item 2", "Item 3", "Item 4" }));
-        jComboBox1.setToolTipText(org.openide.util.NbBundle.getMessage(MobileCustomizerPanel.class, "MobileCustomizerPanel.jComboBox1.toolTipText")); // NOI18N
-
-        jLabel3.setText(org.openide.util.NbBundle.getMessage(MobileCustomizerPanel.class, "MobileCustomizerPanel.jLabel3.text")); // NOI18N
-
-        jTextField1.setText(org.openide.util.NbBundle.getMessage(MobileCustomizerPanel.class, "MobileCustomizerPanel.jTextField1.text")); // NOI18N
-        jTextField1.setToolTipText(org.openide.util.NbBundle.getMessage(MobileCustomizerPanel.class, "MobileCustomizerPanel.jTextField1.toolTipText")); // NOI18N
-
-        jButton2.setText(org.openide.util.NbBundle.getMessage(MobileCustomizerPanel.class, "MobileCustomizerPanel.jButton2.text")); // NOI18N
-        jButton2.setToolTipText(org.openide.util.NbBundle.getMessage(MobileCustomizerPanel.class, "MobileCustomizerPanel.jButton2.toolTipText")); // NOI18N
-        jButton2.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                jButton2ActionPerformed(evt);
+            @Override
+            public void changedUpdate(javax.swing.event.DocumentEvent event) {
+                validateSelection();
             }
         });
+        validateSelection();
+        loadEnvironment();
+    }
 
-        jScrollPane1.setEnabled(false);
+    private static JPanel row(String title, JComponent field) {
+        var row = new JPanel(new BorderLayout(8, 0));
+        var label = new JLabel(title);
+        label.setLabelFor(field);
+        row.add(label, BorderLayout.WEST);
+        row.add(field, BorderLayout.CENTER);
+        return row;
+    }
 
-        jTextArea1.setColumns(20);
-        jTextArea1.setEditable(false);
-        jTextArea1.setLineWrap(true);
-        jTextArea1.setRows(5);
-        jTextArea1.setText(org.openide.util.NbBundle.getMessage(MobileCustomizerPanel.class, "MobileCustomizerPanel.jTextArea1.text")); // NOI18N
-        jTextArea1.setWrapStyleWord(true);
-        jTextArea1.setDisabledTextColor(new java.awt.Color(0, 0, 0));
-        jScrollPane1.setViewportView(jTextArea1);
+    private void loadEnvironment() {
+        String sdkPath = AndroidSdk.configuredPath();
+        String jdkPath = AndroidGradleJava.configuredPath();
+        new SwingWorker<Environment, Void>() {
+            @Override
+            protected Environment doInBackground() throws IOException {
+                AndroidSdk sdk = AndroidSdk.inspect(sdkPath);
+                sdk.checkBuildTools();
+                sdk.compileSdk();
+                Path jdk = AndroidGradleJava.locate(sdk.root(), jdkPath);
+                return new Environment(sdk, jdk, AndroidGradleProject.installedLibraryFolder());
+            }
 
-        javax.swing.GroupLayout layout = new javax.swing.GroupLayout(this);
-        this.setLayout(layout);
-        layout.setHorizontalGroup(
-            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(jCheckBox1, javax.swing.GroupLayout.DEFAULT_SIZE, 394, Short.MAX_VALUE)
-            .addComponent(jLabel2, javax.swing.GroupLayout.DEFAULT_SIZE, 394, Short.MAX_VALUE)
-            .addGroup(layout.createSequentialGroup()
-                .addComponent(jLabel1)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(jComboBox1, 0, 278, Short.MAX_VALUE)
-                .addContainerGap())
-            .addGroup(layout.createSequentialGroup()
-                .addComponent(jLabel3)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(jTextField1, javax.swing.GroupLayout.DEFAULT_SIZE, 237, Short.MAX_VALUE)
-                .addContainerGap())
-            .addGroup(layout.createSequentialGroup()
-                .addComponent(jButton2)
-                .addContainerGap())
-            .addComponent(jScrollPane1, javax.swing.GroupLayout.DEFAULT_SIZE, 394, Short.MAX_VALUE)
-        );
-        layout.setVerticalGroup(
-            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(layout.createSequentialGroup()
-                .addComponent(jLabel2)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                .addComponent(jCheckBox1)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(jLabel1)
-                    .addComponent(jComboBox1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(jLabel3)
-                    .addComponent(jTextField1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(jScrollPane1, javax.swing.GroupLayout.DEFAULT_SIZE, 143, Short.MAX_VALUE)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(jButton2))
-        );
-    }// </editor-fold>//GEN-END:initComponents
+            @Override
+            protected void done() {
+                try {
+                    environment = get();
+                    String preferred = properties.getProperty("mobile.android.target");
+                    for (int api : environment.sdk().platforms()) {
+                        if (api >= 35 && api <= 36) {
+                            target.addItem(api);
+                        }
+                    }
+                    target.setSelectedItem(environment.sdk().compileSdk());
+                    for (int i = 0; i < target.getItemCount(); i++) {
+                        if (("android-" + target.getItemAt(i)).equals(preferred)) {
+                            target.setSelectedIndex(i);
+                        }
+                    }
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (java.util.concurrent.ExecutionException ex) {
+                    environmentError = ex.getCause().getMessage();
+                } catch (IOException ex) {
+                    environmentError = ex.getMessage();
+                }
+                validateSelection();
+            }
+        }.execute();
+    }
 
-private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton2ActionPerformed
-    AndroidSdkTool.startAndroidTool(true);
-    updateTargetList();
-}//GEN-LAST:event_jButton2ActionPerformed
+    private void validateSelection() {
+        boolean selected = enabled.isSelected();
+        target.setEnabled(selected && environment != null);
+        applicationId.setEnabled(selected);
+        String error = null;
+        if (selected) {
+            if (root == null) {
+                error = "Android deployment requires a local project folder.";
+            } else if (environment == null) {
+                error = environmentError;
+            } else if (!applicationId.getText().strip().matches("[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+")) {
+                error = "Enter an application ID such as com.example.mygame.";
+            }
+        }
+        category.setErrorMessage(error);
+        category.setValid(error == null);
+    }
 
-    // Variables declaration - do not modify//GEN-BEGIN:variables
-    private javax.swing.JButton jButton2;
-    private javax.swing.JCheckBox jCheckBox1;
-    private javax.swing.JComboBox jComboBox1;
-    private javax.swing.JLabel jLabel1;
-    private javax.swing.JLabel jLabel2;
-    private javax.swing.JLabel jLabel3;
-    private javax.swing.JScrollPane jScrollPane1;
-    private javax.swing.JTextArea jTextArea1;
-    private javax.swing.JTextField jTextField1;
-    // End of variables declaration//GEN-END:variables
+    void captureSelection() {
+        selection = new Selection(enabled.isSelected(), applicationId.getText().strip(),
+                (Integer) target.getSelectedItem(), environment);
+    }
+
+    void storeSelection() {
+        Selection configuration = selection;
+        if (configuration == null) {
+            return;
+        }
+        try {
+            if (configuration.enabled()) {
+                Environment env = configuration.environment();
+                properties.load();
+                AndroidGradleProject.configure(root, source, assets, configuration.id(),
+                        properties.getProperty("main.class"), env.sdk(), configuration.api(), env.jdk(), env.libraries());
+                var extension = new ProjectExtensionManager("mobile", "gradle-1",
+                        new String[]{"jar", "-mobile-deployment"});
+                extension.loadTargets("nbres:/com/jme3/gde/android/mobile-gradle-targets.xml");
+                extension.checkExtension(project);
+                properties.setProperty("mobile.android.enabled", "true");
+                properties.setProperty("mobile.android.target", "android-" + configuration.api());
+                properties.setProperty("mobile.android.package", configuration.id());
+                FileUtil.refreshFor(root.toFile());
+            } else {
+                properties.load();
+                properties.setProperty("mobile.android.enabled", null);
+            }
+            properties.store();
+        } catch (IOException | RuntimeException ex) {
+            DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(ex.getMessage(), NotifyDescriptor.ERROR_MESSAGE));
+        }
+    }
+
+    private record Environment(AndroidSdk sdk, Path jdk, Path libraries) {
+    }
+
+    private record Selection(boolean enabled, String id, Integer api, Environment environment) {
+    }
 }

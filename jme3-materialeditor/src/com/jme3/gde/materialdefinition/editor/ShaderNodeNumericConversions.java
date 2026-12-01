@@ -22,9 +22,10 @@ import org.openide.filesystems.FileUtil;
  * Emits ordinary, typed J3SN conversion nodes so runtime shader generation keeps
  * dependency ordering, uniform declarations and cross-stage mappings intact.
  *
- * <p>第一步：连接 float 或 vec2/vec3/vec4 的不同类型端口。
+ * <p>第一步：连接 float、int、uint 或对应向量的不同类型端口。
  * 第二步：编辑器自动添加可见转换节点，保存后普通 Java 加载使用相同的 J3MD/J3SN。
  * 标量广播到所有分量；向量降维取前面的分量，升维补零，新增的 w 为 1。
+ * 分量按 GLSL 构造函数转换。浮点转整数时向零截断，输入需在目标范围内。
  * 显式 swizzle 与数组、矩阵、纹理端口不由此转换。</p>
  */
 final class ShaderNodeNumericConversions {
@@ -36,10 +37,10 @@ final class ShaderNodeNumericConversions {
 
     static int cardinality(String type) {
         return switch (type == null ? "" : type) {
-            case "float" -> 1;
-            case "vec2" -> 2;
-            case "vec3" -> 3;
-            case "vec4" -> 4;
+            case "float", "int", "uint" -> 1;
+            case "vec2", "ivec2", "uvec2" -> 2;
+            case "vec3", "ivec3", "uvec3" -> 3;
+            case "vec4", "ivec4", "uvec4" -> 4;
             default -> 0;
         };
     }
@@ -52,21 +53,32 @@ final class ShaderNodeNumericConversions {
         int from = cardinality(source);
         int to = cardinality(target);
         if (from == 0 || to == 0) {
-            throw new IllegalArgumentException("Only float and floating-point vectors can be converted");
+            throw new IllegalArgumentException("Only numeric scalars and vectors can be converted");
         }
-        if (from == to) {
+        if (source.equals(target)) {
             return "value";
         }
-        if (from == 1) {
+        if (from == 1 || from == to) {
             return target + "(value)";
         }
         if (to < from) {
             return target + "(value." + "xyzw".substring(0, to) + ")";
         }
-        if (to == 3) {
-            return "vec3(value, 0.0)";
+        StringBuilder arguments = new StringBuilder("value");
+        for (int component = from; component < to; component++) {
+            arguments.append(", ").append(literal(target, component == 3 ? 1 : 0));
         }
-        return from == 2 ? "vec4(value, 0.0, 1.0)" : "vec4(value, 1.0)";
+        return target + "(" + arguments + ")";
+    }
+
+    private static String literal(String type, int value) {
+        if (type.startsWith("u")) {
+            return value + "u";
+        }
+        if (type.startsWith("i")) {
+            return Integer.toString(value);
+        }
+        return value + ".0";
     }
 
     static Prepared prepare(ProjectAssetManager assets, String source, String target,
@@ -85,11 +97,13 @@ final class ShaderNodeNumericConversions {
         String folder = "Shaders/ShaderNodeBuiltins/Conversions/" + digest(identity) + "/";
         String shader = folder + name + "." + stage.getExtension();
         String path = folder + name + ".j3sn";
-        String fallback = source.equals("float") ? "0.0" : source + "(0.0)";
+        String zero = literal(source, 0);
+        String fallback = cardinality(source) == 1 ? zero : source + "(" + zero + ")";
+        int version = source.startsWith("u") || target.startsWith("u") ? 150 : 100;
         String definition = "ShaderNodeDefinitions {\n"
                 + "    ShaderNodeDefinition " + name + " {\n"
                 + "        Type: " + stage + "\n"
-                + "        Shader GLSL100: " + shader + "\n"
+                + "        Shader GLSL" + version + ": " + shader + "\n"
                 + "        Documentation {\n"
                 + "            Automatic numeric conversion from " + source + " to " + target + ".\n"
                 + "        }\n"

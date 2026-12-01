@@ -34,6 +34,9 @@ import org.openide.filesystems.FileObject;
  */
 public final class ShaderNodeMathAssets {
     private static final String ROOT = "Common/MatDefs/ShaderNodes/MathLibrary/";
+    private static final List<String> BRANCH_TYPES = List.of("bool", "bvec2", "bvec3", "bvec4",
+            "float", "vec2", "vec3", "vec4", "int", "ivec2", "ivec3", "ivec4",
+            "uint", "uvec2", "uvec3", "uvec4", "mat2", "mat3", "mat4");
     private static final Map<String, Node> NODES = createNodes();
     private static final List<String> PATHS = createPaths();
     private static final java.util.Set<String> PATH_SET = java.util.Set.copyOf(PATHS);
@@ -49,7 +52,7 @@ public final class ShaderNodeMathAssets {
     }
 
     private static Port input(String type, String name, String value) {
-        return new Port(type, name, type.equals("float") || type.equals("sampler2D")
+        return new Port(type, name, type.equals("bool") || type.equals("float") || type.equals("int") || type.equals("uint") || type.equals("sampler2D")
                 ? value : type + "(" + value + ")", "");
     }
 
@@ -59,8 +62,13 @@ public final class ShaderNodeMathAssets {
 
     private static void add(Map<String, Node> nodes, String name, List<Port> inputs, String type,
             String expression, String description) {
+        int version = isIntegerVectorOrUnsigned(type) || inputs.stream().anyMatch(port -> isIntegerVectorOrUnsigned(port.type())) ? 150 : 100;
         nodes.put(name, new Node(name, inputs, List.of(output(type, "result", description)),
-                "result = " + expression + ";", description, 100));
+                "result = " + expression + ";", description, version));
+    }
+
+    private static boolean isIntegerVectorOrUnsigned(String type) {
+        return type.equals("uint") || type.startsWith("uvec") || type.startsWith("ivec");
     }
 
     private static Map<String, Node> createNodes() {
@@ -156,17 +164,192 @@ public final class ShaderNodeMathAssets {
                         output("vec2", "texelSize", "UV size of one texel: 1/size.")),
                 "size = vec2(textureSize(textureMap, 0));\n    width = size[0];\n    height = size[1];\n    texelSize = vec2(1.0) / size;",
                 "Queries actual dimensions of the bound 2D texture at mip zero. Outputs size, width, height and reciprocal texel size. Requires GLSL150/OpenGL3; does not report viewport dimensions.", 150));
+        addUnsignedNodes(nodes);
+        addSignedVectorNodes(nodes);
+        addBranchNodes(nodes);
         return java.util.Collections.unmodifiableMap(nodes);
+    }
+
+    /**
+     * 第一步：在节点搜索中选择 VS/FS 的 Vec2ToUVec2，转换非负像素坐标。
+     * 第二步：使用 ModuloUVec2、BitAndUVec2 等节点，按分量处理整数。
+     * 第三步：需要浮点输出时，用 UVec2ToVec2 转回。无符号节点使用 GLSL150。
+     */
+    private static void addUnsignedNodes(Map<String, Node> nodes) {
+        String[][] operations = {
+            {"Add", "a + b", "Unsigned addition. Wraps on overflow.", "0u"},
+            {"Subtract", "a - b", "Unsigned subtraction. Wraps on underflow.", "0u"},
+            {"Multiply", "a * b", "Unsigned multiplication. Wraps on overflow.", "1u"},
+            {"Divide", "a / b", "Unsigned integer division. Divisors must be nonzero.", "1u"},
+            {"Modulo", "a % b", "Unsigned remainder. Divisors must be nonzero.", "1u"},
+            {"Min", "min(a, b)", "Unsigned minimum.", "1u"},
+            {"Max", "max(a, b)", "Unsigned maximum.", "1u"},
+            {"BitAnd", "a & b", "Unsigned bitwise AND.", "1u"},
+            {"BitOr", "a | b", "Unsigned bitwise OR.", "0u"},
+            {"BitXor", "a ^ b", "Unsigned bitwise XOR.", "0u"},
+            {"ShiftLeft", "a << b", "Left shift. Counts must be in [0,31].", "1u"},
+            {"ShiftRight", "a >> b", "Logical right shift. Counts must be in [0,31].", "1u"}
+        };
+        for (int components = 1; components <= 4; components++) {
+            String type = components == 1 ? "uint" : "uvec" + components;
+            String suffix = components == 1 ? "UInt" : "UVec" + components;
+            String floatType = components == 1 ? "float" : "vec" + components;
+            String floatSuffix = components == 1 ? "Float" : "Vec" + components;
+            for (String[] operation : operations) {
+                add(nodes, operation[0] + suffix, List.of(input(type, "a", "0u"), input(type, "b", operation[3])),
+                        type, operation[1], operation[2] + " Component-wise.");
+            }
+            add(nodes, "Clamp" + suffix, List.of(input(type, "value", "0u"),
+                    input(type, "minimum", "0u"), input(type, "maximum", "1u")),
+                    type, "clamp(value, minimum, maximum)", "Unsigned clamp. Minimum must not exceed maximum.");
+            add(nodes, "BitNot" + suffix, List.of(input(type, "value", "0u")),
+                    type, "~value", "Unsigned bitwise complement.");
+            add(nodes, floatSuffix + "To" + suffix, List.of(input(floatType, "value", "0.0")),
+                    type, type + "(value)", "Truncates finite nonnegative values in the unsigned 32-bit range.");
+            add(nodes, suffix + "To" + floatSuffix, List.of(input(type, "value", "0u")),
+                    floatType, floatType + "(value)", "Converts unsigned values to floating point.");
+            if (components > 1) {
+                addIntegerVectorPorts(nodes, components, type, suffix, "uint", "0u", "Unsigned");
+            }
+        }
+    }
+
+    /**
+     * 第一步：选择 VS 或 FS 的 ConstructIVec2/3/4，连接 int 分量或有符号常量。
+     * 第二步：按需连接同尺寸的算术、位运算或拆分节点。
+     * 第三步：需要浮点结果时，用 IVec2ToVec2 等节点转换。运算节点使用 GLSL150。
+     */
+    private static void addSignedVectorNodes(Map<String, Node> nodes) {
+        String[][] operations = {
+            {"Add", "a + b", "Signed addition.", "0"},
+            {"Subtract", "a - b", "Signed subtraction.", "0"},
+            {"Multiply", "a * b", "Signed multiplication.", "1"},
+            {"Divide", "a / b", "Signed division. Divisors must be nonzero and quotients representable.", "1"},
+            {"Modulo", "a - (a / b) * b", "Remainder has the dividend's sign. Divisors must be nonzero and quotients representable.", "1"},
+            {"Min", "min(a, b)", "Signed minimum.", "1"},
+            {"Max", "max(a, b)", "Signed maximum.", "1"},
+            {"BitAnd", "a & b", "Signed bitwise AND.", "1"},
+            {"BitOr", "a | b", "Signed bitwise OR.", "0"},
+            {"BitXor", "a ^ b", "Signed bitwise XOR.", "0"},
+            {"ShiftLeft", "a << b", "Left shift. Counts must be in [0,31].", "1"},
+            {"ShiftRight", "a >> b", "Arithmetic right shift. Counts must be in [0,31].", "1"}
+        };
+        for (int components = 2; components <= 4; components++) {
+            String type = "ivec" + components;
+            String suffix = "IVec" + components;
+            String floatType = "vec" + components;
+            String floatSuffix = "Vec" + components;
+            for (String[] operation : operations) {
+                add(nodes, operation[0] + suffix, List.of(input(type, "a", "0"), input(type, "b", operation[3])),
+                        type, operation[1], operation[2] + " Component-wise.");
+            }
+            add(nodes, "Clamp" + suffix, List.of(input(type, "value", "0"),
+                    input(type, "minimum", "0"), input(type, "maximum", "1")),
+                    type, "clamp(value, minimum, maximum)", "Signed clamp. Minimum must not exceed maximum.");
+            add(nodes, "BitNot" + suffix, List.of(input(type, "value", "0")),
+                    type, "~value", "Signed bitwise complement.");
+            add(nodes, "Negate" + suffix, List.of(input(type, "value", "0")),
+                    type, "-value", "Signed negation. The minimum signed value has no representable positive value.");
+            add(nodes, "Abs" + suffix, List.of(input(type, "value", "0")),
+                    type, "abs(value)", "Signed absolute value. Excludes the minimum signed value.");
+            add(nodes, "Sign" + suffix, List.of(input(type, "value", "0")),
+                    type, "sign(value)", "Returns -1, 0 or 1 per component.");
+            add(nodes, floatSuffix + "To" + suffix, List.of(input(floatType, "value", "0.0")),
+                    type, type + "(value)", "Truncates finite values in the signed 32-bit range toward zero.");
+            add(nodes, suffix + "To" + floatSuffix, List.of(input(type, "value", "0")),
+                    floatType, floatType + "(value)", "Converts signed values to floating point.");
+            addIntegerVectorPorts(nodes, components, type, suffix, "int", "0", "Signed");
+        }
+    }
+
+    private static void addIntegerVectorPorts(Map<String, Node> nodes, int components, String type,
+            String suffix, String scalarType, String zero, String kind) {
+        List<String> fields = List.of("x", "y", "z", "w").subList(0, components);
+        add(nodes, "Construct" + suffix, fields.stream().map(field -> input(scalarType, field, zero)).toList(),
+                type, type + "(" + String.join(", ", fields) + ")",
+                "Constructs " + (kind.equals("Unsigned") ? "an unsigned" : "a signed") + " vector.");
+        // Port names differ from swizzles so the shader generator only renames the port.
+        List<Port> outputs = fields.stream()
+                .map(field -> output(scalarType, "component" + field.toUpperCase(java.util.Locale.ROOT), kind + " component."))
+                .toList();
+        String code = fields.stream()
+                .map(field -> "component" + field.toUpperCase(java.util.Locale.ROOT) + " = value." + field + ";")
+                .collect(java.util.stream.Collectors.joining("\n    "));
+        String name = "Split" + suffix;
+        nodes.put(name, new Node(name, List.of(input(type, "value", zero)), outputs,
+                code, "Extracts the " + kind.toLowerCase(java.util.Locale.ROOT) + " vector components.", 150));
+    }
+
+    /**
+     * 第一步：搜索 If、IfElse 或 SwitchCase，按阶段和结果类型选择节点。
+     * 第二步：连接条件与结果。SwitchCase 使用整数索引 0 到 3，其他值走默认端口。
+     * 第三步：StaticSwitch 的 Enable macro 复选框控制材质变体。AlphaDiscard 仅在 FS，
+     * 将 result 接到使用它的节点，alpha 小于 cutoff 时丢弃当前片元。
+     */
+    private static void addBranchNodes(Map<String, Node> nodes) {
+        for (String type : BRANCH_TYPES) {
+            String suffix = typeSuffix(type);
+            String zero = type.startsWith("b") ? "false" : type.startsWith("u") ? "0u"
+                    : type.startsWith("i") ? "0" : "0.0";
+            int version = isIntegerVectorOrUnsigned(type) ? 150 : 100;
+            Port value = input(type, "value", zero);
+            Port condition = input("bool", "condition", "false");
+            Port on = input(type, "whenTrue", zero);
+            Port off = input(type, "whenFalse", zero);
+            Port fallback = input(type, "fallback", zero);
+            branch(nodes, "If" + suffix, List.of(condition, value, fallback), type, version,
+                    "result = fallback;\n    if (condition) {\n        result = value;\n    }",
+                    "Uses the value when the condition is true and falls back otherwise.");
+            branch(nodes, "IfElse" + suffix, List.of(condition, on, off), type, version,
+                    "if (condition) {\n        result = whenTrue;\n    } else {\n        result = whenFalse;\n    }",
+                    "Selects one of two values with a runtime boolean.");
+            branch(nodes, "SwitchCase" + suffix, List.of(input("int", "index", "0"),
+                    input(type, "case0", zero), input(type, "case1", zero), input(type, "case2", zero),
+                    input(type, "case3", zero), fallback), type, 150,
+                    "switch (index) {\n        case 0: result = case0; break;\n        case 1: result = case1; break;\n"
+                    + "        case 2: result = case2; break;\n        case 3: result = case3; break;\n"
+                    + "        default: result = fallback; break;\n    }",
+                    "Selects cases 0 through 3 using an integer index.");
+            branch(nodes, "StaticSwitch" + suffix, List.of(on, off), type, version,
+                    "\n#if defined(SDK_STATIC_SWITCH)\n    result = whenTrue;\n#else\n    result = whenFalse;\n#endif",
+                    "Selects a value at shader compilation time through a Boolean material define.");
+            branch(nodes, "AlphaDiscard" + suffix, List.of(input("float", "alpha", "1.0"),
+                    input("float", "cutoff", "0.5"), value), type, version,
+                    "if (alpha < cutoff) {\n        discard;\n    }\n    result = value;",
+                    "Fragment only. Discards below the cutoff and passes through the value. Use result on the output path.");
+        }
+    }
+
+    private static void branch(Map<String, Node> nodes, String name, List<Port> inputs,
+            String type, int version, String code, String description) {
+        nodes.put(name, new Node(name, inputs, List.of(output(type, "result", description)), code, description, version));
     }
 
     private static List<String> createPaths() {
         List<String> paths = new ArrayList<>();
         for (String stage : List.of("Vertex", "Fragment")) {
             for (String name : NODES.keySet()) {
-                paths.add(ROOT + stage + name + ".j3sn");
+                if (!stage.equals("Vertex") || !name.startsWith("AlphaDiscard")) {
+                    paths.add(ROOT + stage + name + ".j3sn");
+                }
             }
         }
         return List.copyOf(paths);
+    }
+
+    private static String typeSuffix(String type) {
+        return Character.toUpperCase(type.charAt(0)) + type.substring(1);
+    }
+
+    public static List<String> alphaDiscardTypes() {
+        return BRANCH_TYPES;
+    }
+
+    public static String alphaDiscardPath(String type) {
+        if (!BRANCH_TYPES.contains(type)) {
+            throw new IllegalArgumentException("Unsupported AlphaDiscard value type: " + type);
+        }
+        return ROOT + "FragmentAlphaDiscard" + typeSuffix(type) + ".j3sn";
     }
 
     public static List<String> definitions() {
@@ -234,6 +417,25 @@ public final class ShaderNodeMathAssets {
         Node node = node(path);
         Shader.ShaderType stage = stage(path);
         String name = (stage == Shader.ShaderType.Vertex ? "Vertex" : "Fragment") + node.name();
+        return prepare(assets, node, stage, name);
+    }
+
+    public static boolean isStaticSwitchTemplate(ShaderNodeDefinition definition, String path) {
+        return definition.getName().matches("(Vertex|Fragment)StaticSwitch[A-Za-z0-9]+")
+                && (path.startsWith("Shaders/ShaderNodeBuiltins/") || isDefinition(path))
+                && NODES.containsKey(definition.getName().replaceFirst("^(Vertex|Fragment)", ""));
+    }
+
+    public static String prepareStaticSwitch(FileObject assets, ShaderNodeDefinition definition, String parameter) throws IOException {
+        String original = definition.getName();
+        Node node = NODES.get(original.replaceFirst("^(Vertex|Fragment)", ""));
+        String name = original + "__" + parameter;
+        String variant = node.code().replace("SDK_STATIC_SWITCH", parameter);
+        return prepare(assets, new Node(name.substring(definition.getType().name().length()), node.inputs(),
+                node.outputs(), variant, node.description(), node.version()), definition.getType(), name);
+    }
+
+    private static String prepare(FileObject assets, Node node, Shader.ShaderType stage, String name) throws IOException {
         String shader = BuiltinShaderNodeAssets.store(assets, name + "." + stage.getExtension(),
                 ("void main() {\n    " + node.code() + "\n}\n").getBytes(StandardCharsets.UTF_8));
         return BuiltinShaderNodeAssets.store(assets, name + ".j3sn",

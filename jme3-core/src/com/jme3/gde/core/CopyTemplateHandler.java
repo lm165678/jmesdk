@@ -36,10 +36,11 @@ import java.util.ArrayList;
 import java.util.List;
 import org.netbeans.api.templates.CreateDescriptor;
 import org.netbeans.api.templates.CreateFromTemplateHandler;
+import org.netbeans.api.templates.FileBuilder;
 import org.openide.filesystems.FileObject;
 
 /**
- * This class will handle all .j3o templates to be simply copied.
+ * Copies binary templates without a dedicated template handler.
  * Starting with NetBeans 8.1 they changed the default action for templates to be using their template engine to parse them.
  * This lead to Encoding Errors since our binary files are, well, binary.
  * Unfortunately the only way to change this default behavior were switches inside the template or the Path (i.e. being placed under java)
@@ -54,7 +55,10 @@ public class CopyTemplateHandler extends CreateFromTemplateHandler {
     @Override
     protected boolean accept(CreateDescriptor cd) {
         String ext = cd.getTemplate().getExt();
-        return ext.startsWith("j3") || ext.equals("blend"); /* Add your own binary extensions here !! */
+        // NetBeans checks global handlers before the handler registered on a template.
+        return (ext.startsWith("j3") || ext.equals("blend"))
+                && !(cd.getTemplate().getAttribute(FileBuilder.ATTR_TEMPLATE_HANDLER)
+                        instanceof CreateFromTemplateHandler);
     }
 
     @Override

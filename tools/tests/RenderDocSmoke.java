@@ -120,11 +120,13 @@ public final class RenderDocSmoke extends SimpleApplication {
         JToolBar toolbar = new JToolBar();
         SwingUtilities.invokeAndWait(() -> {
             RenderDocOptions options = new RenderDocOptions();
-            var registration = RenderDocOptions.class.getAnnotation(
-                    org.netbeans.spi.options.OptionsPanelController.TopLevelRegistration.class);
-            if (!registration.iconBase().equals("com/jme3/gde/core/renderdoc/renderdoc-48.png")
-                    || RenderDocOptions.class.getResource("/" + registration.iconBase()) == null) {
+            var resource = RenderDocOptions.class.getResource("renderdoc-32.png");
+            if (resource == null) {
                 throw new AssertionError("RenderDoc options must use the bundled RenderDoc icon");
+            }
+            var icon = new ImageIcon(resource);
+            if (icon.getIconWidth() != 32 || icon.getIconHeight() != 32) {
+                throw new AssertionError("RenderDoc options icon must be 32 x 32");
             }
             options.update();
             if (options.isChanged()) {
