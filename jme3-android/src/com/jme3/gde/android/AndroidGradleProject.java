@@ -59,6 +59,9 @@ final class AndroidGradleProject {
             if (!Files.isRegularFile(target.resolve(".jme-sdk-android"))) {
                 throw new IOException("The android folder is an existing Gradle project and will be preserved.");
             }
+            AndroidGradleDistribution.apply(target.resolve("gradle/wrapper/gradle-wrapper.properties"),
+                    AndroidGradleDistribution.configuredPath());
+            upgradeBuildTemplate(target);
             saveConfiguration(target, project, sources, assets, applicationId, mainClass, sdk, api, javaHome);
             return target;
         }
@@ -112,6 +115,8 @@ final class AndroidGradleProject {
                     Files.copy(input, destination);
                 }
             }
+            AndroidGradleDistribution.apply(staging.resolve("gradle/wrapper/gradle-wrapper.properties"),
+                    AndroidGradleDistribution.configuredPath());
             if (Files.getFileStore(staging).supportsFileAttributeView("posix")) {
                 var script = staging.resolve("gradlew");
                 var permissions = Files.getPosixFilePermissions(script);
@@ -130,6 +135,39 @@ final class AndroidGradleProject {
                 failure.addSuppressed(cleanup);
             }
             throw failure;
+        }
+    }
+
+    /**
+     * Updates only the exact previous SDK template; user-authored Gradle scripts are retained.
+     * 第一步：重建 SDK 并重新打开已有 Android 项目，未定制的旧脚本会自动升级。
+     * 第二步：Build 根据 AAR 元数据选择编译 API，缺失时按提示安装对应平台。
+     * The selected targetSdk and minSdk remain unchanged. Call on a project worker.
+     */
+    static void upgradeBuildTemplate(Path target) throws IOException {
+        if (!Files.isRegularFile(target.resolve(".jme-sdk-android"))) {
+            return;
+        }
+        Path script = target.resolve("build.gradle");
+        String updated = read("build.gradle").replace("\r\n", "\n");
+        int begin = updated.indexOf("// JME_AAR_COMPILE_SDK_BEGIN");
+        int end = updated.indexOf("android {", begin);
+        String previous = (updated.substring(0, begin) + updated.substring(end))
+                .replace("compileSdk = effectiveCompileSdk", "compileSdk = game.getProperty('compileSdk').toInteger()");
+        if (!Files.isRegularFile(script)
+                || !Files.readString(script).replace("\r\n", "\n").equals(previous)) {
+            return;
+        }
+        Path staging = Files.createTempFile(target, ".gradle-template-", ".tmp");
+        try {
+            Files.writeString(staging, updated, StandardCharsets.UTF_8);
+            try {
+                Files.move(staging, script, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException unavailable) {
+                Files.move(staging, script, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(staging);
         }
     }
 

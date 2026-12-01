@@ -38,6 +38,11 @@ public final class AndroidGradleJava {
         settings.setProperty("jme.android.sdk.dir", sdk.toString());
         settings.setProperty("jme.java.home", javaHome.toString());
         settings.setProperty("jme.android.build.tools", installed.buildTools());
+        String zip = AndroidGradleDistribution.configuredPath();
+        AndroidGradleDistribution.validate(zip);
+        settings.setProperty("jme.android.gradle.zip", zip);
+        settings.setProperty("jme.android.gradle.url", zip.isBlank() ? ""
+                : AndroidSdk.path(zip, "Local Gradle ZIP").toUri().toASCIIString());
         Files.createDirectories(file.getParent());
         AndroidGradleProject.saveProperties(file, settings);
     }

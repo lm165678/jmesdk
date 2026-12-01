@@ -90,6 +90,10 @@ public class TerrainCameraController extends AbstractCameraController {
         Vector3f pos = getTerrainCollisionPoint();
         if (pos != null) {
             toolController.doMoveEditTool(pos);
+            if (toolController.getCurrentTerrainTool() != null) {
+                toolController.getCurrentTerrainTool().updateOutline(
+                        (com.jme3.terrain.Terrain) editorController.getTerrain(null));
+            }
         }
     }
 
@@ -129,7 +133,9 @@ public class TerrainCameraController extends AbstractCameraController {
             } else if (!isTerrainEditButtonEnabled() && !forceCameraControls) {
                 if (!pressed) {
                     Vector3f pick = getTerrainCollisionPoint();
-                    toolController.setCursorLocation(pick);
+                    if (Vector3f.isValidVector(pick)) {
+                        toolController.setCursorLocation(pick);
+                    }
                 }
             }
         }

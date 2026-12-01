@@ -200,24 +200,34 @@ public class SceneToolController extends AbstractAppState {
         }
     }
 
+    /** Queues a position snapshot; null and non-finite picks leave the cursor unchanged. */
     public void setCursorLocation(final Vector3f location) {
+        if (!Vector3f.isValidVector(location)) {
+            return;
+        }
+        final Vector3f position = location.clone();
         SceneApplication.getApplication().enqueue(new Callable<Object>() {
             @Override
             public Object call() throws Exception {
-                doSetCursorLocation(location);
+                doSetCursorLocation(position);
                 return null;
             }
         });
     }
 
+    /** Applies a finite cursor position on the scene thread; missed picks are ignored. */
     public void doSetCursorLocation(Vector3f location) {
+        // A missed pick leaves the current cursor and camera focus intact.
+        if (!Vector3f.isValidVector(location)) {
+            return;
+        }
         cursor.setLocalTranslation(location);
         if (camController != null) {
             camController.doSetCamFocus(location);
         }
         if (toolListener != null) {
             toolListener.onSetCursorLocation(location);
-    }
+        }
     }
 
     public void snapCursorToSelection() {

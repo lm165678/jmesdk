@@ -7,11 +7,67 @@ package com.jme3.gde.terraineditor;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
 
+/**
+ * Single-tile creation settings. The standard material is the default; legacy
+ * Phong lighting is opt-in and does not change existing scene materials.
+ * 第一步：选择分辨率并设置顶点间距；实际边长为四边形数量乘以间距。
+ * 第二步：仅需旧版 Phong 工作流时勾选“使用遗留材质”，默认保持不勾选。
+ * 第三步：继续选择高度数据与权重图分辨率，再点击 Finish。
+ */
 public final class CreateTerrainVisualPanel1 extends JPanel {
+    private final JTextField vertexSpacing = new JTextField("1.0");
+    private final javax.swing.JCheckBox legacyMaterial = new javax.swing.JCheckBox(TerrainMessages.text("legacyMaterial"));
 
     /** Creates new form CreateTerrainVisualPanel1 */
     public CreateTerrainVisualPanel1() {
         initComponents();
+        removeAll();
+        setLayout(new java.awt.BorderLayout(0, 12));
+        setBorder(javax.swing.BorderFactory.createEmptyBorder(16, 16, 16, 16));
+        javax.swing.JLabel heading = new javax.swing.JLabel("Create terrain");
+        heading.setFont(heading.getFont().deriveFont(java.awt.Font.BOLD, 18f));
+        add(heading, java.awt.BorderLayout.NORTH);
+        JPanel fields = new JPanel(new java.awt.GridLayout(0, 2, 12, 10));
+        fields.add(new javax.swing.JLabel("Resolution preset (quads per side)"));
+        javax.swing.JComboBox<String> preset = new javax.swing.JComboBox<>(new String[]{"128", "256", "512", "1024", "Custom"});
+        preset.setSelectedItem("256");
+        preset.addActionListener(event -> {
+            if (!"Custom".equals(preset.getSelectedItem())) {
+                totalSizeField.setText((String) preset.getSelectedItem());
+            }
+        });
+        fields.add(preset);
+        fields.add(new javax.swing.JLabel("Terrain quads per side"));
+        fields.add(totalSizeField);
+        fields.add(new javax.swing.JLabel("Patch quads per side (LOD)"));
+        fields.add(patchSizeField);
+        fields.add(new javax.swing.JLabel("Vertex spacing (world units)"));
+        fields.add(vertexSpacing);
+        fields.add(new javax.swing.JLabel("Material"));
+        fields.add(legacyMaterial);
+        legacyMaterial.setToolTipText(TerrainMessages.text("legacyMaterialHint"));
+        JPanel body = new JPanel(new java.awt.BorderLayout(0, 14));
+        body.add(fields, java.awt.BorderLayout.NORTH);
+        javax.swing.JTextArea help = new javax.swing.JTextArea(
+                "Resolution and patch size are powers of two; the mesh stores one extra vertex per side.\n\n"
+                + "World span = terrain quads × vertex spacing. For 256 quads and spacing 1, the terrain spans 256 × 256 world units.\n\n"
+                + "Smaller patches allow finer LOD selection with more draw calls. This creates one terrain tile, not a streamed world.\n\n"
+                + "Default surface: base dirt layer, roughness 0.85 and metallic 0. Choose height data in the next step.");
+        help.setEditable(false);
+        help.setOpaque(false);
+        help.setLineWrap(true);
+        help.setWrapStyleWord(true);
+        body.add(help, java.awt.BorderLayout.CENTER);
+        add(body, java.awt.BorderLayout.CENTER);
+        setPreferredSize(new java.awt.Dimension(540, 370));
+    }
+
+    public JTextField getVertexSpacingField() {
+        return vertexSpacing;
+    }
+
+    public javax.swing.JCheckBox getLegacyMaterialCheckBox() {
+        return legacyMaterial;
     }
 
     @Override

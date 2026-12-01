@@ -95,7 +95,10 @@ public class TerrainEditorController implements NodeListener {
     protected final int MAX_DIFFUSE = 12;
     protected final int MAX_TEXTURES = 16 - NUM_ALPHA_TEXTURES; // 16 max (diffuse and normal), minus the ones we are reserving
 
-    private boolean alphaLayersChanged = false;
+    // Dirty image data belongs to the asset, so leaving/reopening the terrain
+    // editor must not lose its pending weight-map saves. Accessed on scene thread.
+    private static final java.util.Map<AssetDataObject, java.util.Set<Terrain>> DIRTY_ALPHA =
+            new java.util.WeakHashMap<>();
 
     class TerrainSaveCookie implements SaveCookie {
 
@@ -105,13 +108,16 @@ public class TerrainEditorController implements NodeListener {
         public void save() throws IOException {
 
             SceneApplication.getApplication().enqueue(() -> {
-                if (alphaLayersChanged) {
-                    doSaveAlphaImages();
+                java.util.Set<Terrain> dirty = DIRTY_ALPHA.get(currentFileObject);
+                if (dirty != null) {
+                    for (Terrain terrain : dirty) {
+                        doSaveAlphaImages(terrain);
+                    }
                 }
                 currentFileObject.saveAsset();
+                DIRTY_ALPHA.remove(currentFileObject);
                 return null;
             });
-            alphaLayersChanged = false;
 
         }
     }
@@ -125,7 +131,9 @@ public class TerrainEditorController implements NodeListener {
         this.currentFileObject = currentFileObject;
         //this.content = content;
         terrainSaveCookie.rootNode = jmeRootNode;
+        boolean modified = this.currentFileObject.isModified();
         this.currentFileObject.setSaveCookie(terrainSaveCookie);
+        this.currentFileObject.setModified(modified);
         this.topComponent = topComponent;
         this.jmeRootNode.addNodeListener(this);
     }
@@ -187,6 +195,11 @@ public class TerrainEditorController implements NodeListener {
         return terrainNode;
     }
 
+    /** Retargets the existing editor after a scene-thread rebuild/undo swap. */
+    void setTerrainTarget(Node terrain) {
+        terrainNode = terrain;
+    }
+
     public JmeNode findJmeTerrain(JmeNode root) {
         if (root == null) {
             root = (JmeNode) jmeRootNode;
@@ -219,7 +232,11 @@ public class TerrainEditorController implements NodeListener {
     public void alphaLayersChanged() {
         //if (!alphaLayersChanged)
         //    content.add(terrainSaveCookie);
-        alphaLayersChanged = true;
+        Terrain terrain = (Terrain) getTerrain(null);
+        if (terrain != null) {
+            DIRTY_ALPHA.computeIfAbsent(currentFileObject,
+                    key -> java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>())).add(terrain);
+        }
     }
 
     /**
@@ -345,7 +362,7 @@ public class TerrainEditorController implements NodeListener {
             if (terrain == null) {
                 return 1f;
             }
-            MatParam matParam = terrain.getMaterial().getParam("DiffuseMap_" + layer + "_scale");
+            MatParam matParam = terrain.getMaterial().getParam(TerrainMaterialSupport.scale(terrain.getMaterial(), layer));
             if (matParam == null) {
                 return -1f;
             }
@@ -372,7 +389,7 @@ public class TerrainEditorController implements NodeListener {
             if (terrain == null) {
                 return;
             }
-            terrain.getMaterial().setFloat("DiffuseMap_" + layer + "_scale", scale);
+            terrain.getMaterial().setFloat(TerrainMaterialSupport.scale(terrain.getMaterial(), layer), scale);
             setNeedsSave(true);
         } else {
             try {
@@ -396,11 +413,7 @@ public class TerrainEditorController implements NodeListener {
                 return null;
             }
             MatParam matParam;
-            if (layer == 0) {
-                matParam = terrain.getMaterial().getParam("DiffuseMap");
-            } else {
-                matParam = terrain.getMaterial().getParam("DiffuseMap_" + layer);
-            }
+            matParam = terrain.getMaterial().getParam(TerrainMaterialSupport.color(terrain.getMaterial(), layer));
 
             if (matParam == null || matParam.getValue() == null) {
                 return null;
@@ -454,6 +467,11 @@ public class TerrainEditorController implements NodeListener {
     public void setDiffuseTexture(final int layer, final String texturePath) {
         String path = texturePath;
         if (texturePath == null || texturePath.equals("")) {
+            Texture base = getDiffuseTexture(0);
+            if (base != null) {
+                setDiffuseTexture(layer, base.clone());
+                return;
+            }
             path = DEFAULT_TERRAIN_TEXTURE;
         }
 
@@ -473,10 +491,12 @@ public class TerrainEditorController implements NodeListener {
             if (terrain == null) {
                 return;
             }
-            if (layer == 0) {
-                terrain.getMaterial().setTexture("DiffuseMap", texture);
-            } else {
-                terrain.getMaterial().setTexture("DiffuseMap_" + layer, texture);
+            boolean newLayer = terrain.getMaterial().getParam(TerrainMaterialSupport.color(terrain.getMaterial(), layer)) == null;
+            terrain.getMaterial().setTexture(TerrainMaterialSupport.color(terrain.getMaterial(), layer), texture);
+            if (TerrainMaterialSupport.isPbr(terrain.getMaterial())
+                    && newLayer) {
+                terrain.getMaterial().setFloat("Roughness_" + layer, 0.85f);
+                terrain.getMaterial().setFloat("Metallic_" + layer, 0f);
             }
 
             setNeedsSave(true);
@@ -520,11 +540,7 @@ public class TerrainEditorController implements NodeListener {
         if (terrain == null) {
             return;
         }
-        if (layer == 0) {
-            terrain.getMaterial().clearParam("DiffuseMap");
-        } else {
-            terrain.getMaterial().clearParam("DiffuseMap_" + layer);
-        }
+        terrain.getMaterial().clearParam(TerrainMaterialSupport.color(terrain.getMaterial(), layer));
 
         setNeedsSave(true);
     }
@@ -534,11 +550,7 @@ public class TerrainEditorController implements NodeListener {
         if (terrain == null) {
             return;
         }
-        if (layer == 0) {
-            terrain.getMaterial().clearParam("NormalMap");
-        } else {
-            terrain.getMaterial().clearParam("NormalMap_" + layer);
-        }
+        terrain.getMaterial().clearParam(TerrainMaterialSupport.normal(terrain.getMaterial(), layer));
 
         setNeedsSave(true);
     }
@@ -557,7 +569,7 @@ public class TerrainEditorController implements NodeListener {
 
         PaintTerrainToolAction paint = new PaintTerrainToolAction();
 
-        ColorRGBA color = ColorRGBA.Black;
+        ColorRGBA color = new ColorRGBA();
         for (int y = 0; y < image.getHeight(); y++) {
             for (int x = 0; x < image.getWidth(); x++) {
 
@@ -599,11 +611,7 @@ public class TerrainEditorController implements NodeListener {
                 return null;
             }
             MatParam matParam;
-            if (layer == 0) {
-                matParam = terrain.getMaterial().getParam("NormalMap");
-            } else {
-                matParam = terrain.getMaterial().getParam("NormalMap_" + layer);
-            }
+            matParam = terrain.getMaterial().getParam(TerrainMaterialSupport.normal(terrain.getMaterial(), layer));
 
             if (matParam == null || matParam.getValue() == null) {
                 return null;
@@ -657,21 +665,14 @@ public class TerrainEditorController implements NodeListener {
             }
             if (texture == null) {
                 // remove the texture if it is null
-                if (layer == 0) {
-                    terrain.getMaterial().clearParam("NormalMap");
-                } else {
-                    terrain.getMaterial().clearParam("NormalMap_" + layer);
-                }
+                terrain.getMaterial().clearParam(TerrainMaterialSupport.normal(terrain.getMaterial(), layer));
+                setNeedsSave(true);
                 return;
             }
 
             texture.setWrap(WrapMode.Repeat);
 
-            if (layer == 0) {
-                terrain.getMaterial().setTexture("NormalMap", texture);
-            } else {
-                terrain.getMaterial().setTexture("NormalMap_" + layer, texture);
-            }
+            terrain.getMaterial().setTexture(TerrainMaterialSupport.normal(terrain.getMaterial(), layer), texture);
 
             setNeedsSave(true);
         } else {
@@ -694,12 +695,27 @@ public class TerrainEditorController implements NodeListener {
             final float[] heightmapData,
             final String sceneName,
             final JmeSpatial jmeNodeParent) throws IOException {
+        return createTerrain(parent, totalSize, patchSize, alphaTextureSize,
+                heightmapData, sceneName, jmeNodeParent, 1f);
+    }
+
+    protected Terrain createTerrain(final Node parent, final int totalSize, final int patchSize,
+            final int alphaTextureSize, final float[] heightmapData, final String sceneName,
+            final JmeSpatial jmeNodeParent, final float vertexSpacing) throws IOException {
+        return createTerrain(parent, totalSize, patchSize, alphaTextureSize, heightmapData,
+                sceneName, jmeNodeParent, vertexSpacing, false);
+    }
+
+    protected Terrain createTerrain(final Node parent, final int totalSize, final int patchSize,
+            final int alphaTextureSize, final float[] heightmapData, final String sceneName,
+            final JmeSpatial jmeNodeParent, final float vertexSpacing, final boolean legacyMaterial) throws IOException {
         try {
             Terrain terrain
                     = SceneApplication.getApplication().enqueue(() -> {
                         //return doCreateTerrain(parent, totalSize, patchSize, alphaTextureSize, heightmapData, sceneName, jmeNodeParent);
                         AddTerrainAction a = new AddTerrainAction();
-                        return (Terrain) a.doCreateTerrain(parent, totalSize, patchSize, alphaTextureSize, heightmapData, sceneName, jmeRootNode);
+                        return (Terrain) a.doCreateTerrain(parent, totalSize, patchSize, alphaTextureSize,
+                                heightmapData, sceneName, jmeRootNode, vertexSpacing, legacyMaterial);
                     }).get();
             return terrain;
         } catch (InterruptedException | ExecutionException ex) {
@@ -715,13 +731,9 @@ public class TerrainEditorController implements NodeListener {
      *
      * @throws IOException
      */
-    private synchronized void doSaveAlphaImages() {
+    private synchronized void doSaveAlphaImages(Terrain terrain) throws IOException {
 
-        terrainNode = null;
-        // re-look it up
-        Terrain terrain = (Terrain) getTerrain(rootNode);
-
-        AssetManager manager = SceneApplication.getApplication().getAssetManager();
+        AssetManager manager = currentFileObject.getLookup().lookup(ProjectAssetManager.class);
         String assetFolder = null;
         if (manager != null && manager instanceof ProjectAssetManager) {
             assetFolder = ((ProjectAssetManager) manager).getAssetFolderName();
@@ -751,11 +763,7 @@ public class TerrainEditorController implements NodeListener {
             ImageIO.write(bi2, "png", imageFile2);
             ImageIO.write(bi3, "png", imageFile3);
         } catch (IOException ex) {
-            System.out.println("Failed saving alphamaps");
-            System.out.println("    " + imageFile1);
-            System.out.println("    " + imageFile2);
-            System.out.println("    " + imageFile3);
-            Exceptions.printStackTrace(ex);
+            throw ex;
         } finally {
             try {
                 if (ios1 != null) {
@@ -870,7 +878,11 @@ public class TerrainEditorController implements NodeListener {
     protected void enableTextureButtons() {
         //SceneApplication.getApplication().enqueue(new Callable<Object>() {
         //    public Object call() throws Exception {
-        final int numAvailable = MAX_TEXTURES - getNumUsedTextures();
+        Terrain terrain = (Terrain) getTerrain(null);
+        // Ordinary PBR also reserves the BRDF LUT and up to three reflection probes.
+        int budget = terrain != null && TerrainMaterialSupport.isPbr(terrain.getMaterial())
+                ? MAX_TEXTURES - 4 : MAX_TEXTURES;
+        final int numAvailable = Math.max(0, budget - getNumUsedTextures());
         final boolean add = getNumDiffuseTextures() < MAX_DIFFUSE && numAvailable > 0;
         final boolean remove = getNumDiffuseTextures() > 1;
 
@@ -898,7 +910,7 @@ public class TerrainEditorController implements NodeListener {
 
             int count = 0;
 
-            for (int i = 0; i < MAX_TEXTURES; i++) {
+            for (int i = 0; i < MAX_DIFFUSE; i++) {
                 Texture tex = getDiffuseTexture(i);
                 if (tex != null) {
                     count++;
@@ -929,7 +941,7 @@ public class TerrainEditorController implements NodeListener {
 
             int count = 0;
 
-            for (int i = 0; i < MAX_TEXTURES; i++) {
+            for (int i = 0; i < MAX_DIFFUSE; i++) {
                 Texture tex = getDiffuseTexture(i);
                 if (tex != null) {
                     count++;
@@ -1027,7 +1039,9 @@ public class TerrainEditorController implements NodeListener {
                 return;
             }
 
-            terrain.getMaterial().setFloat("Shininess", shininess);
+            if (!TerrainMaterialSupport.isPbr(terrain.getMaterial())) {
+                terrain.getMaterial().setFloat("Shininess", shininess);
+            }
 
             setNeedsSave(true);
         } else {

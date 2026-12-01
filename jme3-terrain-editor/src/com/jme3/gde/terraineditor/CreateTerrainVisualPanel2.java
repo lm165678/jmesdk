@@ -21,6 +21,20 @@ public final class CreateTerrainVisualPanel2 extends JPanel {
     /** Creates new form CreateTerrainVisualPanel2 */
     public CreateTerrainVisualPanel2() {
         initComponents();
+        removeAll();
+        setLayout(new java.awt.BorderLayout(0, 12));
+        setBorder(javax.swing.BorderFactory.createEmptyBorder(16, 16, 16, 16));
+        javax.swing.JPanel source = new javax.swing.JPanel(new java.awt.BorderLayout(12, 0));
+        source.add(new javax.swing.JLabel("Height source"), java.awt.BorderLayout.WEST);
+        source.add(heightmapTypeComboBox, java.awt.BorderLayout.CENTER);
+        add(source, java.awt.BorderLayout.NORTH);
+        javax.swing.JPanel settings = new javax.swing.JPanel();
+        settings.setLayout(new javax.swing.BoxLayout(settings, javax.swing.BoxLayout.Y_AXIS));
+        for (javax.swing.JPanel panel : new javax.swing.JPanel[]{_flatPanel, _imagePanel, _hillPanel, _faultPanel}) {
+            settings.add(panel);
+        }
+        add(new javax.swing.JScrollPane(settings), java.awt.BorderLayout.CENTER);
+        setPreferredSize(new java.awt.Dimension(540, 370));
         
         _flatPanel.setVisible(true);
         _imagePanel.setVisible(false);

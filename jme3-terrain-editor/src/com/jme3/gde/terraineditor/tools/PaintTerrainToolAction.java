@@ -160,7 +160,7 @@ public class PaintTerrainToolAction extends AbstractTerrainToolAction {
      */
     protected void doPaintAction(int texIndex, Image image, Vector2f uv, boolean dragged, float radius, boolean erase, float fadeFalloff){
         Vector2f texuv = new Vector2f();
-        ColorRGBA color = ColorRGBA.Black;
+        ColorRGBA color = new ColorRGBA();
         
         float width = image.getWidth();
         float height = image.getHeight();

@@ -143,7 +143,6 @@ public class CreateTerrainWizardPanel2 implements WizardDescriptor.Panel {
         CreateTerrainVisualPanel2 comp = (CreateTerrainVisualPanel2) getComponent();
         
         WizardDescriptor wiz = (WizardDescriptor) settings;
-        wiz.putProperty("abstractHeightMap", heightmap);
         wiz.putProperty("heightMapSmooth", 0f);
         
         if ("Flat".equals(comp.getHeightmapTypeComboBox().getSelectedItem()) ) {
@@ -169,7 +168,7 @@ public class CreateTerrainWizardPanel2 implements WizardDescriptor.Panel {
                 Exceptions.printStackTrace(ex);
             }
         }
-
+        wiz.putProperty("abstractHeightMap", heightmap);
         
     }
 }

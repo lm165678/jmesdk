@@ -43,6 +43,8 @@ import org.openide.filesystems.FileUtil;
  * Generates PC DDS dependencies on source-model conversion, before J3O output
  * is opened. ufbx imports use direct DDS keys; glTF retains logical image keys.
  * PNG/JPEG Texture2D sources under the primary asset root are deduplicated.
+ * Terrain AlphaMap/AlphaMap_1/AlphaMap_2 parameters remain uncompressed editable
+ * channel data; they are excluded from generated DDS dependencies.
  * For GLB and glTF root-level keys named imageN.png/jpg/jpeg, loaded pixels are
  * decoded into a model-specific ".textures" directory. This covers bufferView
  * and data-URI images and also disambiguates the rare external root URI with the
@@ -245,6 +247,15 @@ public final class ModelTexturePreparation {
         model.depthFirstTraversal(spatial -> {
             if (spatial instanceof Geometry geometry && geometry.getMaterial() != null) {
                 for (var parameter : geometry.getMaterial().getParams()) {
+                    // Terrain weight maps are editable channel data. BC3 changes
+                    // their weights and cannot be edited by the terrain pixel brush.
+                    String definition = geometry.getMaterial().getMaterialDef().getAssetName();
+                    if (definition != null && definition.startsWith("Common/MatDefs/Terrain/")
+                            && (parameter.getName().equals("AlphaMap")
+                            || parameter.getName().equals("AlphaMap_1")
+                            || parameter.getName().equals("AlphaMap_2"))) {
+                        continue;
+                    }
                     if (parameter instanceof MatParamTexture texture && texture.getTextureValue() != null) {
                         result.add(texture.getTextureValue());
                     }

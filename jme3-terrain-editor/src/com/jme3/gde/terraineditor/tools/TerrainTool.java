@@ -203,12 +203,7 @@ public abstract class TerrainTool {
         this.radius = maxToolSize*radius;
         
         if (markerPrimary != null) {
-            for (Entry e: markerPrimary.getMesh().getBuffers())
-                ((VertexBuffer)e.getValue()).resetObject();
-            if (markerPrimary.getMesh() instanceof Sphere)
-                ((Sphere)markerPrimary.getMesh()).updateGeometry(8, 8, this.radius);
-            else if (markerPrimary.getMesh() instanceof Box)
-                ((Box)markerPrimary.getMesh()).updateGeometry(Vector3f.ZERO, this.radius, this.radius, this.radius);
+            updateOutline(null);
         }
     }
     
@@ -217,15 +212,18 @@ public abstract class TerrainTool {
      * @param mesh possible values are: {@code sphere, box}.
      */
     public void setMesh(Meshes mesh) {
-        switch (mesh) {
-            case Box:
-                markerPrimary.setMesh(new Box(radius, radius, radius));
-                break;
-            case Sphere:
-                markerPrimary.setMesh(new Sphere(8, 8, radius));
-                break;
-        }
         this.mesh = mesh;
+        if (markerPrimary != null) {
+            markerPrimary.setMesh(new TerrainBrushOutline());
+            updateOutline(null);
+        }
+    }
+
+    /** Called on the scene thread after moving the brush; does not change stroke falloff. */
+    public void updateOutline(com.jme3.terrain.Terrain terrain) {
+        if (markerPrimary != null && markerPrimary.getMesh() instanceof TerrainBrushOutline outline) {
+            outline.update(radius, mesh == Meshes.Box, markerPrimary.getLocalTranslation(), terrain);
+        }
     }
 
     public Meshes getMesh() {
@@ -250,7 +248,8 @@ public abstract class TerrainTool {
             markerPrimary = new Geometry("edit marker primary");
             setMesh(Meshes.Sphere);
             Material mat = new Material(manager, "Common/MatDefs/Misc/Unshaded.j3md");
-            mat.getAdditionalRenderState().setWireframe(true);
+            mat.getAdditionalRenderState().setWireframe(false);
+            mat.getAdditionalRenderState().setLineWidth(2f);
             markerPrimary.setMaterial(mat);
             markerPrimary.setLocalTranslation(0,0,0);
             mat.setColor("Color", ColorRGBA.LightGray);

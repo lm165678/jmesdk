@@ -22,6 +22,22 @@ public class CreateTerrainVisualPanel3 extends javax.swing.JPanel {
     /** Creates new form CreateTerrainVisualPanel3 */
     public CreateTerrainVisualPanel3() {
         initComponents();
+        removeAll();
+        setLayout(new java.awt.BorderLayout(0, 14));
+        setBorder(javax.swing.BorderFactory.createEmptyBorder(16, 16, 16, 16));
+        javax.swing.JPanel row = new javax.swing.JPanel(new java.awt.GridLayout(1, 2, 12, 0));
+        row.add(new javax.swing.JLabel("Layer weight-map resolution"));
+        row.add(alphaBlendSize);
+        add(row, java.awt.BorderLayout.NORTH);
+        jTextArea1.setText("Three RGBA weight maps provide 12 paintable surface layers. "
+                + "These maps store layer coverage, not base-color textures.\n\n"
+                + "Use a power of two from 32 to 4096. Higher resolution improves painting detail and uses more memory. "
+                + "At 1024 pixels, the three uncompressed RGBA maps use about 12 MiB before mipmaps.\n\n"
+                + "The first layer fills the terrain at creation. Add other layers and use Paint to blend their "
+                + "base color, normals and surface properties together.");
+        jTextArea1.setOpaque(false);
+        add(jTextArea1, java.awt.BorderLayout.CENTER);
+        setPreferredSize(new java.awt.Dimension(540, 370));
     }
 
     protected void setDefaultImageSize(int size) {

@@ -173,7 +173,7 @@ final class MobileCustomizerPanel extends JPanel {
                 properties.load();
                 AndroidGradleProject.configure(root, source, assets, configuration.id(),
                         properties.getProperty("main.class"), env.sdk(), configuration.api(), env.jdk(), env.libraries());
-                var extension = new ProjectExtensionManager("mobile", "gradle-1",
+                var extension = new ProjectExtensionManager("mobile", "gradle-2",
                         new String[]{"jar", "-mobile-deployment"});
                 extension.loadTargets("nbres:/com/jme3/gde/android/mobile-gradle-targets.xml");
                 extension.checkExtension(project);

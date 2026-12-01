@@ -100,7 +100,10 @@ public class AddTerrainAction extends AbstractNewSpatialWizardAction {
             heightmapData = heightmap.getHeightMap();
         }
 
-        return doCreateTerrain(parent, totalSize, patchSize, alphaTextureSize, heightmapData, sceneName, selectedNode);
+        Number spacing = (Number) wizardDescriptor.getProperty("vertexSpacing");
+        return doCreateTerrain(parent, totalSize, patchSize, alphaTextureSize, heightmapData,
+                sceneName, selectedNode, spacing == null ? 1f : spacing.floatValue(),
+                Boolean.TRUE.equals(wizardDescriptor.getProperty("legacyMaterial")));
     }
 
 
@@ -112,10 +115,28 @@ public class AddTerrainAction extends AbstractNewSpatialWizardAction {
                                     String sceneName,
                                     org.openide.nodes.Node selectedNode) throws IOException
     {
+        return doCreateTerrain(parent, totalSize, patchSize, alphaTextureSize, heightmapData,
+                sceneName, selectedNode, 1f);
+    }
+
+    /** Creates a single PBR tile on the render thread; spacing scales X/Z before collision creation. */
+    protected Spatial doCreateTerrain(Node parent, int totalSize, int patchSize,
+            int alphaTextureSize, float[] heightmapData, String sceneName,
+            org.openide.nodes.Node selectedNode, float vertexSpacing) throws IOException {
+        return doCreateTerrain(parent, totalSize, patchSize, alphaTextureSize, heightmapData,
+                sceneName, selectedNode, vertexSpacing, false);
+    }
+
+    /** The unchecked legacy option keeps the standard metallic/roughness default. */
+    protected Spatial doCreateTerrain(Node parent, int totalSize, int patchSize,
+            int alphaTextureSize, float[] heightmapData, String sceneName,
+            org.openide.nodes.Node selectedNode, float vertexSpacing, boolean legacyMaterial) throws IOException {
         final ProjectAssetManager manager = selectedNode.getLookup().lookup(ProjectAssetManager.class);
 
         Terrain terrain = new TerrainQuad("terrain-"+sceneName, patchSize, totalSize, heightmapData); //TODO make this pluggable for different Terrain implementations
-        com.jme3.material.Material mat = new com.jme3.material.Material(manager, "Common/MatDefs/Terrain/TerrainLighting.j3md");
+        // New terrain uses metallic/roughness PBR; existing legacy scenes keep their material.
+        com.jme3.material.Material mat = new com.jme3.material.Material(manager, legacyMaterial
+                ? "Common/MatDefs/Terrain/TerrainLighting.j3md" : "Common/MatDefs/Terrain/PBRTerrain.j3md");
 
         String assetFolder = "";
         if (manager != null) {
@@ -143,8 +164,8 @@ public class AddTerrainAction extends AbstractNewSpatialWizardAction {
                     throw new IOException("Could not create the Terrain Alpha Folder (assets/Textures/terrain-alpha)!");
                 }
             }
-            String alphaBlendFileName = "/Textures/terrain-alpha/"+sceneName+"-"+((Node)terrain).getName()+"-alphablend"+i+".png";
-            File alphaImageFile = new File(assetFolder+alphaBlendFileName);
+            String alphaBlendFileName = "Textures/terrain-alpha/"+sceneName+"-"+((Node)terrain).getName()+"-alphablend"+i+".png";
+            File alphaImageFile = new File(assetFolder, alphaBlendFileName);
             ImageIO.write(alphaBlend, "png", alphaImageFile);
             Texture tex = manager.loadAsset(new TextureKey(alphaBlendFileName, false));
             switch (i) {
@@ -165,8 +186,8 @@ public class AddTerrainAction extends AbstractNewSpatialWizardAction {
         Texture defaultTexture = manager.loadTexture(TerrainEditorController.DEFAULT_TERRAIN_TEXTURE);
 
         // copy the default texture to the assets folder if it doesn't exist there yet
-        String dirtTextureName = "/Textures/dirt.jpg";
-        File dirtTextureFile = new File(assetFolder+dirtTextureName);
+        String dirtTextureName = "Textures/dirt.jpg";
+        File dirtTextureFile = new File(assetFolder, dirtTextureName);
         if (!dirtTextureFile.exists()) {
             BufferedImage bi = ImageToAwt.convert(defaultTexture.getImage(), false, true, 0);
             ImageIO.write(bi, "jpg", dirtTextureFile);
@@ -174,16 +195,23 @@ public class AddTerrainAction extends AbstractNewSpatialWizardAction {
         // give the first layer default texture
         Texture dirtTexture = manager.loadTexture(dirtTextureName);
         dirtTexture.setWrap(WrapMode.Repeat);
-        mat.setTexture("DiffuseMap", dirtTexture);
-        mat.setFloat("DiffuseMap_0_scale", TerrainEditorController.DEFAULT_TEXTURE_SCALE);
-        mat.setBoolean("WardIso", true);
-        mat.setFloat("Shininess", 0.01f);
+        if (legacyMaterial) {
+            mat.setTexture("DiffuseMap", dirtTexture);
+            mat.setFloat("DiffuseMap_0_scale", TerrainEditorController.DEFAULT_TEXTURE_SCALE);
+            mat.setBoolean("WardIso", false);
+            mat.setFloat("Shininess", 32f);
+        } else {
+            mat.setTexture("AlbedoMap_0", dirtTexture);
+            mat.setFloat("AlbedoMap_0_scale", TerrainEditorController.DEFAULT_TEXTURE_SCALE);
+            mat.setFloat("Roughness_0", 0.85f);
+            mat.setFloat("Metallic_0", 0f);
+        }
 
         ((Node)terrain).setMaterial(mat);
         ((Node)terrain).setModelBound(new BoundingBox());
         ((Node)terrain).updateModelBound();
         ((Node)terrain).setLocalTranslation(0, 0, 0);
-        ((Node)terrain).setLocalScale(1f, 1f, 1f);
+        ((Node)terrain).setLocalScale(vertexSpacing, 1f, vertexSpacing);
 
         // add the lod control
         TerrainLodControl control = new TerrainLodControl(terrain, SceneApplication.getApplication().getCamera());

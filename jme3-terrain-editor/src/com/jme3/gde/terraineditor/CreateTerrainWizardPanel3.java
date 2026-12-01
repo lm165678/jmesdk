@@ -49,6 +49,8 @@ public class CreateTerrainWizardPanel3 implements WizardDescriptor.Panel {
      * component from this class, just use getComponent().
      */
     private Component component;
+    private final org.openide.util.ChangeSupport changes = new org.openide.util.ChangeSupport(this);
+    private WizardDescriptor wizard;
 
     // Get the visual component for the panel. In this template, the component
     // is kept separate. This can be more efficient: if the wizard is created
@@ -58,6 +60,18 @@ public class CreateTerrainWizardPanel3 implements WizardDescriptor.Panel {
     public Component getComponent() {
         if (component == null) {
             component = new CreateTerrainVisualPanel3();
+            ((CreateTerrainVisualPanel3) component).getAlphaBlendSize().getDocument().addDocumentListener(
+                    new javax.swing.event.DocumentListener() {
+                public void insertUpdate(javax.swing.event.DocumentEvent event) {
+                    changes.fireChange();
+                }
+                public void removeUpdate(javax.swing.event.DocumentEvent event) {
+                    changes.fireChange();
+                }
+                public void changedUpdate(javax.swing.event.DocumentEvent event) {
+                    changes.fireChange();
+                }
+            });
         }
         return component;
     }
@@ -72,8 +86,18 @@ public class CreateTerrainWizardPanel3 implements WizardDescriptor.Panel {
 
     @Override
     public boolean isValid() {
-        // If it is always OK to press Next or Finish, then:
-        return true;
+        boolean valid;
+        try {
+            int size = Integer.parseInt(((CreateTerrainVisualPanel3) getComponent()).getAlphaBlendSize().getText().trim());
+            valid = size >= 32 && size <= 4096 && (size & (size - 1)) == 0;
+        } catch (NumberFormatException exception) {
+            valid = false;
+        }
+        if (wizard != null) {
+            wizard.putProperty(WizardDescriptor.PROP_ERROR_MESSAGE, valid ? null
+                    : "Weight-map resolution must be a power of two from 32 to 4096.");
+        }
+        return valid;
         // If it depends on some condition (form filled out...), then:
         // return someCondition();
         // and when this condition changes (last form field filled in...) then:
@@ -83,10 +107,12 @@ public class CreateTerrainWizardPanel3 implements WizardDescriptor.Panel {
 
     @Override
     public final void addChangeListener(ChangeListener l) {
+        changes.addChangeListener(l);
     }
 
     @Override
     public final void removeChangeListener(ChangeListener l) {
+        changes.removeChangeListener(l);
     }
     /*
     private final Set<ChangeListener> listeners = new HashSet<ChangeListener>(1); // or can use ChangeSupport in NB 6.0
@@ -119,6 +145,7 @@ public class CreateTerrainWizardPanel3 implements WizardDescriptor.Panel {
     @Override
     public void readSettings(Object settings) {
         WizardDescriptor wiz = (WizardDescriptor) settings;
+        wizard = wiz;
         int totalSize = (Integer) wiz.getProperty("totalSize");
         CreateTerrainVisualPanel3 comp = (CreateTerrainVisualPanel3) getComponent();
         comp.setDefaultImageSize(totalSize-1); // eg. was 257, now 256
@@ -128,7 +155,7 @@ public class CreateTerrainWizardPanel3 implements WizardDescriptor.Panel {
     public void storeSettings(Object settings) {
         WizardDescriptor wiz = (WizardDescriptor) settings;
         CreateTerrainVisualPanel3 comp = (CreateTerrainVisualPanel3) getComponent();
-        int textureSize = Integer.parseInt(comp.getAlphaBlendSize().getText());
+        int textureSize = Integer.parseInt(comp.getAlphaBlendSize().getText().trim());
         wiz.putProperty("alphaTextureSize", textureSize );
     }
 

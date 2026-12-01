@@ -121,11 +121,15 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
     private TexturePreview texPreview;
     private Map<String, JButton> buttons = new HashMap<>();
     private JPanel insideToolSettings;
+    private boolean pbrTerrain;
+    private final Map<Integer, Texture> colorTextures = new HashMap<>();
+    private final Map<Integer, Texture> normalTextures = new HashMap<>();
     
     //private InstanceContent content;
 
     public TerrainEditorTopComponent() {
         initComponents();
+        configureTerrainWorkspace();
         setName(NbBundle.getMessage(TerrainEditorTopComponent.class, "CTL_TerrainEditorTopComponent"));
         setToolTipText(NbBundle.getMessage(TerrainEditorTopComponent.class, "HINT_TerrainEditorTopComponent"));
         //content = new InstanceContent();
@@ -140,6 +144,234 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
         associateLookup(lookup);
         setIcon(ImageUtilities.loadImage(ICON_PATH, true));
         result = Utilities.actionsGlobalContext().lookupResult(JmeSpatial.class);
+    }
+
+    /**
+     * 第一步：选择 Sculpt 工具调整地形，或 Paint 绘制选中的材质层。
+     * 第二步：在 Surface layers 中选择 Albedo/Normal，设置 Tiling 和 PBR 数值。
+     * 第三步：Ctrl+S 保存；Exit terrain 返回场景编辑器，保留当前场景对象。
+     * The responsive workspace reuses the original tools and their stroke undo history.
+     * Ordinary PBRTerrain exposes scalar roughness/metallic, not packed texture arrays.
+     */
+    private void configureTerrainWorkspace() {
+        removeAll();
+        setLayout(new java.awt.BorderLayout(0, 8));
+        setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+        JPanel actions = new JPanel(new java.awt.GridLayout(0, 5, 4, 4));
+        AbstractButton[] controls = {createTerrainButton, raiseTerrainButton, smoothTerrainButton,
+            roughTerrainButton, levelTerrainButton, slopeTerrainButton, paintButton};
+        String[] names = {"Create", "Raise / lower", "Smooth", "Noise", "Flatten", "Slope", "Paint"};
+        String[] icons = {"create", "raise", "smooth", "rough", "level", "slope", "paint"};
+        for (int i = 0; i < controls.length; i++) {
+            controls[i].setText(names[i]);
+            controls[i].setIcon(new TerrainIcons(icons[i]));
+            controls[i].setHorizontalTextPosition(SwingConstants.RIGHT);
+            controls[i].setVerticalTextPosition(SwingConstants.CENTER);
+            controls[i].setMargin(new java.awt.Insets(5, 8, 5, 8));
+            controls[i].setMinimumSize(new java.awt.Dimension(0, 30));
+            controls[i].setPreferredSize(new java.awt.Dimension(120, 32));
+            actions.add(controls[i]);
+        }
+        JButton exit = new JButton("Exit terrain", new TerrainIcons("exit"));
+        exit.setPreferredSize(new java.awt.Dimension(120, 32));
+        exit.addActionListener(event -> exitTerrainEditor());
+        actions.add(exit);
+        JButton rebuild = new JButton(TerrainMessages.text("rebuild"), new TerrainIcons("create"));
+        rebuild.setPreferredSize(new java.awt.Dimension(120, 32));
+        rebuild.addActionListener(event -> resizeTerrain(rebuild));
+        actions.add(rebuild);
+        actions.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent event) {
+                java.awt.GridLayout grid = (java.awt.GridLayout) actions.getLayout();
+                int columns = Math.max(1, Math.min(8, actions.getWidth() / 125));
+                if (grid.getColumns() != columns) {
+                    grid.setColumns(columns);
+                    actions.revalidate();
+                }
+            }
+        });
+        add(actions, java.awt.BorderLayout.NORTH);
+
+        JTabbedPane tabs = new JTabbedPane();
+        JPanel brush = new JPanel(new java.awt.BorderLayout(0, 8));
+        JPanel sliders = new JPanel(new java.awt.GridLayout(0, 1, 0, 4));
+        radiusLabel.setText("Brush radius");
+        heightLabel.setText("Strength / weight");
+        sliders.add(radiusLabel);
+        sliders.add(radiusSlider);
+        sliders.add(heightLabel);
+        sliders.add(heightSlider);
+        brush.add(sliders, java.awt.BorderLayout.NORTH);
+        toolSettingsPanel.setPreferredSize(null);
+        toolSettingsPanel.setMinimumSize(new java.awt.Dimension(0, 0));
+        brush.add(toolSettingsPanel, java.awt.BorderLayout.CENTER);
+        tabs.addTab("Brush", new JScrollPane(brush));
+
+        paintingPanel.removeAll();
+        paintingPanel.setBorder(null);
+        paintingPanel.setLayout(new java.awt.BorderLayout(0, 6));
+        JPanel layerActions = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEADING, 4, 0));
+        addTextureButton.setText("Add layer");
+        addTextureButton.setIcon(new TerrainIcons("add"));
+        removeTextureButton.setText("Remove last");
+        removeTextureButton.setIcon(new TerrainIcons("remove"));
+        layerActions.add(addTextureButton);
+        layerActions.add(removeTextureButton);
+        layerActions.add(remainingTexturesLabel);
+        paintingPanel.add(layerActions, java.awt.BorderLayout.NORTH);
+        textureTable.setRowHeight(40);
+        textureTable.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
+        textureTable.setFillsViewportHeight(true);
+        textureTable.setToolTipText("Select a surface layer, then use Paint in the viewport. Click a map to choose a texture.");
+        textureTable.getTableHeader().setReorderingAllowed(false);
+        jScrollPane2.setMinimumSize(new java.awt.Dimension(0, 80));
+        paintingPanel.add(jScrollPane2, java.awt.BorderLayout.CENTER);
+        tabs.addTab("Surface layers", paintingPanel);
+
+        JPanel material = new JPanel(new java.awt.BorderLayout(0, 8));
+        jPanel2.removeAll();
+        jPanel2.setBorder(null);
+        jPanel2.setLayout(new java.awt.FlowLayout(java.awt.FlowLayout.LEADING));
+        jPanel2.add(triPlanarCheckBox);
+        jPanel2.add(new JLabel("Legacy shininess"));
+        jPanel2.add(shininessField);
+        material.add(jPanel2, java.awt.BorderLayout.NORTH);
+        hintTextArea.setLineWrap(true);
+        hintTextArea.setWrapStyleWord(true);
+        material.add(new JScrollPane(hintTextArea), java.awt.BorderLayout.CENTER);
+        tabs.addTab("Material / help", material);
+        add(tabs, java.awt.BorderLayout.CENTER);
+        setMinimumSize(new java.awt.Dimension(220, 160));
+        setPreferredSize(new java.awt.Dimension(720, 320));
+    }
+
+    private void exitTerrainEditor() {
+        if (currentRequest == null) {
+            close();
+            return;
+        }
+        com.jme3.gde.core.scene.SceneComposerOpener opener =
+                Lookup.getDefault().lookup(com.jme3.gde.core.scene.SceneComposerOpener.class);
+        if (opener != null) {
+            opener.open(currentRequest);
+        } else {
+            close();
+        }
+    }
+
+    /** Resamples height data while retaining the tile's layer coverage; installation/undo run on scene thread. */
+    private void resizeTerrain(JButton button) {
+        TerrainEditorController controller = editorController;
+        SceneRequest request = currentRequest;
+        if (controller == null || request == null) {
+            return;
+        }
+        SceneApplication.getApplication().enqueue(() -> {
+            if (!(controller.getTerrain(null) instanceof com.jme3.terrain.geomipmap.TerrainQuad terrain)) {
+                DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(
+                        TerrainMessages.text("rebuildUnavailable"), NotifyDescriptor.INFORMATION_MESSAGE));
+                return null;
+            }
+            int quads = terrain.getTerrainSize() - 1;
+            if (request.getRootNode() == terrain) {
+                DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(
+                        TerrainMessages.text("rebuildAssetRoot"), NotifyDescriptor.INFORMATION_MESSAGE));
+                return null;
+            }
+            int patch = terrain.getPatchSize() - 1;
+            float width = quads * terrain.getLocalScale().x;
+            float depth = quads * terrain.getLocalScale().z;
+            SwingUtilities.invokeLater(() -> {
+                if (editorController != controller || currentRequest != request) {
+                    return;
+                }
+                JComboBox<Integer> resolution = new JComboBox<>(new Integer[]{32, 64, 128, 256, 512, 1024, 2048, 4096});
+                JComboBox<Integer> patchSize = new JComboBox<>(new Integer[]{8, 16, 32, 64, 128, 256, 512});
+                resolution.setSelectedItem(quads);
+                patchSize.setSelectedItem(patch);
+                JTextField widthField = new JTextField(Float.toString(width));
+                JTextField depthField = new JTextField(Float.toString(depth));
+                JPanel form = new JPanel(new java.awt.BorderLayout(0, 12));
+                JPanel fields = new JPanel(new java.awt.GridLayout(0, 2, 12, 8));
+                fields.add(new JLabel(TerrainMessages.text("quads")));
+                fields.add(resolution);
+                fields.add(new JLabel(TerrainMessages.text("patch")));
+                fields.add(patchSize);
+                fields.add(new JLabel(TerrainMessages.text("width")));
+                fields.add(widthField);
+                fields.add(new JLabel(TerrainMessages.text("depth")));
+                fields.add(depthField);
+                form.add(fields, java.awt.BorderLayout.NORTH);
+                JTextArea hint = new JTextArea(TerrainMessages.text("rebuildHint"));
+                hint.setLineWrap(true);
+                hint.setWrapStyleWord(true);
+                hint.setOpaque(false);
+                hint.setEditable(false);
+                hint.setColumns(45);
+                hint.setRows(4);
+                form.add(hint, java.awt.BorderLayout.CENTER);
+                if (DialogDisplayer.getDefault().notify(new NotifyDescriptor.Confirmation(form,
+                        TerrainMessages.text("rebuildTitle"), NotifyDescriptor.OK_CANCEL_OPTION))
+                        != NotifyDescriptor.OK_OPTION) {
+                    return;
+                }
+                final float newWidth;
+                final float newDepth;
+                try {
+                    newWidth = Float.parseFloat(widthField.getText().trim());
+                    newDepth = Float.parseFloat(depthField.getText().trim());
+                } catch (NumberFormatException exception) {
+                    DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(
+                            TerrainMessages.text("rebuildFailed") + exception.getMessage(), NotifyDescriptor.ERROR_MESSAGE));
+                    return;
+                }
+                button.setEnabled(false);
+                int newQuads = (Integer) resolution.getSelectedItem();
+                int newPatch = (Integer) patchSize.getSelectedItem();
+                SceneApplication app = SceneApplication.getApplication();
+                app.enqueue(() -> {
+                    try {
+                        if (editorController != controller || currentRequest != request || terrain.getParent() == null) {
+                            return null;
+                        }
+                        if (toolController != null) {
+                            toolController.doTerrainEditToolActionEnded();
+                        }
+                        var replacement = TerrainRebuildEdit.build(terrain, newQuads, newPatch,
+                                newWidth, newDepth, app.getCamera());
+                        if (editorController != controller || currentRequest != request) {
+                            return null;
+                        }
+                        TerrainRebuildEdit edit = new TerrainRebuildEdit(terrain, replacement, incoming -> {
+                            controller.setTerrainTarget(incoming);
+                            controller.setNeedsSave(true);
+                            app.resetPhysicsPreview();
+                            SwingUtilities.invokeLater(() -> {
+                                request.getJmeNode().refresh(true);
+                                if (editorController == controller && currentRequest == request) {
+                                    terrainModButtonGroup.clearSelection();
+                                    sceneOpened(request);
+                                }
+                            });
+                        });
+                        edit.sceneRedo();
+                        com.jme3.gde.core.undoredo.SceneUndoRedoManager undo =
+                                Lookup.getDefault().lookup(com.jme3.gde.core.undoredo.SceneUndoRedoManager.class);
+                        if (undo != null) {
+                            undo.addEdit(this, edit);
+                        }
+                    } catch (Exception exception) {
+                        DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(
+                                TerrainMessages.text("rebuildFailed") + exception.getMessage(), NotifyDescriptor.ERROR_MESSAGE));
+                    } finally {
+                        SwingUtilities.invokeLater(() -> button.setEnabled(true));
+                    }
+                    return null;
+                });
+            });
+            return null;
+        });
     }
 
     class EntropyCalcProgressMonitor implements ProgressMonitor {
@@ -698,7 +930,7 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
     }//GEN-LAST:event_raiseTerrainButtonActionPerformed
 
     private void addTextureButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_addTextureButtonActionPerformed
-        if (editorController == null || editorController.getTerrain(null) == null) {
+        if (editorController == null) {
             return;
         }
         int index = getTableModel().getRowCount(); // get the last row
@@ -715,7 +947,7 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
     }
 
     protected void updateTextureCountLabel(int count) {
-        remainingTexturesLabel.setText("" + count);
+        remainingTexturesLabel.setText("Free texture slots: " + count);
     }
 
     protected void setAddNormalTextureEnabled(boolean enabled) {
@@ -723,7 +955,7 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
     }
 
     private void removeTextureButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_removeTextureButtonActionPerformed
-        if (editorController == null || editorController.getTerrain(null) == null) {
+        if (editorController == null) {
             return;
         }
         if (getTableModel().getRowCount() == 0) {
@@ -733,7 +965,6 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
         removeTextureLayer(index);
         buttons.remove(index + "-" + 1);
         buttons.remove(index + "-" + 2);
-        editorController.enableTextureButtons();
     }//GEN-LAST:event_removeTextureButtonActionPerformed
 
     private void paintButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_paintButtonActionPerformed
@@ -748,8 +979,8 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
     }//GEN-LAST:event_paintButtonActionPerformed
 
     private void triPlanarCheckBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_triPlanarCheckBoxActionPerformed
-        editorController.setTriPlanarEnabled(triPlanarCheckBox.isSelected());
-        ((TextureTableModel) textureTable.getModel()).updateScales();
+        boolean selected = triPlanarCheckBox.isSelected();
+        mutateTerrain(controller -> controller.setTriPlanarEnabled(selected));
         if (triPlanarCheckBox.isSelected()) {
             setHintText("Make sure your scale is a power of 2, (1/2^n), when in tri-planar mode");
         }
@@ -1078,7 +1309,8 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
                     alphaTextureSize,
                     heightmapData,
                     split2[0],
-                    selectedSpat);
+                    selectedSpat, ((Number) wizardDescriptor.getProperty("vertexSpacing")).floatValue(),
+                    Boolean.TRUE.equals(wizardDescriptor.getProperty("legacyMaterial")));
         } catch (IOException ex) {
             Exceptions.printStackTrace(ex);
         }
@@ -1304,6 +1536,11 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
     }
 
     public void openScene(Spatial spat, AssetDataObject file, ProjectAssetManager manager) {
+        openScene(spat, file, manager, null);
+    }
+
+    /** Opens on EDT, retaining the full scene for saving and targeting the selected terrain. */
+    void openScene(Spatial spat, AssetDataObject file, ProjectAssetManager manager, Spatial terrain) {
         cleanupControllers();
         SceneApplication.getApplication().addSceneListener(this);
         result.addLookupListener(this);
@@ -1333,6 +1570,9 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
         //this.associateLookup( new AbstractLookup(content) ); // for saving alpha images
         
         editorController = new TerrainEditorController(jmeNode, file, this);
+        if (terrain != null) {
+            editorController.getTerrain(terrain);
+        }
         
         
         this.sentRequest = request;
@@ -1376,7 +1616,10 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
                 toolController.cleanup();
             }
 
-            toolController = new TerrainToolController(currentRequest.getToolNode(), currentRequest.getManager(), request.getJmeNode());
+            Node targetTerrain = editorController.getTerrain(null);
+            JmeNode toolRoot = targetTerrain == null ? request.getJmeNode()
+                    : NodeUtility.createNode(targetTerrain, request.getDataObject(), false);
+            toolController = new TerrainToolController(currentRequest.getToolNode(), currentRequest.getManager(), toolRoot);
             camController = new TerrainCameraController(SceneApplication.getApplication().getCamera());
             camController.setMaster(this);
             camController.enable();
@@ -1430,6 +1673,11 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
     @Override
     public void sceneClosed(SceneRequest request) {
         if (request.equals(currentRequest)) {
+            if (sentRequest != null && sentRequest != request && sentRequest.getRequester() == this) {
+                // openScene already prepared the replacement controllers for this editor.
+                currentRequest = null;
+                return;
+            }
             setActivatedNodes(new org.openide.nodes.Node[]{});
             SceneApplication.getApplication().removeSceneListener(this);
             currentRequest = null;
@@ -1462,26 +1710,74 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
      */
     protected void reinitTextureTable() {
 
-        if (toolController == null)
-            return; // we are not initialized yet
-        
-        clearTextureTable();
-
-        getTableModel().initModel();
-
-        if (textureTable.getRowCount() > 0) {
-            toolController.setSelectedTextureIndex(0); // select the first row by default
-        } else {
-            toolController.setSelectedTextureIndex(-1);
+        TerrainEditorController controller = editorController;
+        if (controller == null || toolController == null) {
+            return;
         }
+        SceneApplication.getApplication().enqueue(() -> {
+            Terrain terrain = (Terrain) controller.getTerrain(null);
+            if (terrain == null) {
+                return null;
+            }
+            com.jme3.material.Material material = terrain.getMaterial();
+            boolean pbr = TerrainMaterialSupport.isPbr(material);
+            java.util.List<Object[]> rows = new java.util.ArrayList<>();
+            Map<Integer, Texture> colors = new HashMap<>();
+            Map<Integer, Texture> normals = new HashMap<>();
+            for (int layer = 0; layer < controller.MAX_DIFFUSE; layer++) {
+                Texture color = controller.getDiffuseTexture(layer);
+                if (color != null) {
+                    colors.put(layer, color);
+                    normals.put(layer, controller.getNormalMap(layer));
+                    rows.add(new Object[]{"Layer " + (layer + 1), layer, layer,
+                        controller.getTextureScale(layer),
+                        pbr ? material.getParam("Roughness_" + layer).getValue() : "—",
+                        pbr ? material.getParam("Metallic_" + layer).getValue() : "—"});
+                }
+            }
+            boolean triplanar = controller.isTriPlanarEnabled();
+            float shininess = controller.getShininess();
+            SwingUtilities.invokeLater(() -> {
+                if (editorController != controller) {
+                    return;
+                }
+                int selected = textureTable.getSelectedRow();
+                pbrTerrain = pbr;
+                colorTextures.clear();
+                colorTextures.putAll(colors);
+                normalTextures.clear();
+                normalTextures.putAll(normals);
+                buttons.clear();
+                getTableModel().setRowCount(0);
+                for (Object[] row : rows) {
+                    getTableModel().addRow(row);
+                }
+                clearTextureRenderers();
+                if (!rows.isEmpty()) {
+                    textureTable.setRowSelectionInterval(Math.max(0, Math.min(selected, rows.size() - 1)),
+                            Math.max(0, Math.min(selected, rows.size() - 1)));
+                }
+                triPlanarCheckBox.setSelected(triplanar);
+                shininessField.setEnabled(!pbr);
+                shininessField.setText(Float.toString(shininess));
+                shininessField.setToolTipText(pbr ? "Use per-layer roughness and metallic in Surface layers." : "Legacy specular exponent");
+            });
+            controller.enableTextureButtons();
+            return null;
+        });
+    }
 
-        editorController.enableTextureButtons();
-        triPlanarCheckBox.setSelected(editorController.isTriPlanarEnabled());
-        //wardIsoCheckBox.setSelected(editorController.isWardIsoEnabled());
-        shininessField.setText(""+editorController.getShininess());
+    private void clearTextureRenderers() {
+        TextureCellRendererEditor color = new TextureCellRendererEditor();
+        NormalCellRendererEditor normal = new NormalCellRendererEditor();
+        textureTable.getColumnModel().getColumn(1).setCellRenderer(color);
+        textureTable.getColumnModel().getColumn(1).setCellEditor(color);
+        textureTable.getColumnModel().getColumn(2).setCellRenderer(normal);
+        textureTable.getColumnModel().getColumn(2).setCellEditor(normal);
     }
 
     protected void clearTextureTable() {
+        buttons.clear();
         TextureCellRendererEditor rendererTexturer = new TextureCellRendererEditor();
         textureTable.getColumnModel().getColumn(1).setCellRenderer(rendererTexturer); // diffuse
         textureTable.getColumnModel().getColumn(1).setCellEditor(rendererTexturer);
@@ -1518,7 +1814,6 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
             return; // abort
         }
         getTableModel().removeTexture(selectedIndex);
-        editorController.removeTextureLayer(selectedIndex);
     }
 
     private TextureTableModel getTableModel() {
@@ -1536,7 +1831,7 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
         //private Material terrainMaterial;
 
         public TextureTableModel() {
-            super(new String[]{"", "Texture", "Normal", "Scale"}, 0);
+            super(new String[]{"Layer", "Base color", "Normal", "Tiling", "Roughness", "Metallic"}, 0);
         }
 
         public void initModel() {
@@ -1556,7 +1851,7 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
                 if (scale == null) {
                     scale = TerrainEditorController.DEFAULT_TEXTURE_SCALE;
                 }
-                addRow(new Object[]{"", i, i, scale});
+                addRow(new Object[]{"Layer " + (i + 1), i, i, scale, 0.85f, 0f});
             }
         }
 
@@ -1570,59 +1865,98 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
         // it seems to keep the selection when we delete the row
         @Override
         public void setValueAt(Object aValue, int row, int column) {
-            if (row < 0 || row > getRowCount() - 1) {
+            if (row < 0 || row >= getRowCount() || column < 3 || !isCellEditable(row, column)) {
                 return;
             }
-            super.setValueAt(aValue, row, column);
-
-            if (column == 3) {
-                setTextureScale(row, Float.parseFloat((String) aValue));
+            final float number;
+            try {
+                number = Float.parseFloat(aValue.toString());
+                if (!Float.isFinite(number) || (column == 3 ? number <= 0 : number < 0 || number > 1)) {
+                    throw new NumberFormatException();
+                }
+            } catch (NumberFormatException exception) {
+                DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(
+                        column == 3 ? "Tiling must be a positive finite number." : "Surface values must be between 0 and 1.",
+                        NotifyDescriptor.INFORMATION_MESSAGE));
+                return;
             }
+            int layer = ((Number) getValueAt(row, 1)).intValue();
+            TerrainEditorController controller = editorController;
+            SceneApplication.getApplication().enqueue(() -> {
+                if (editorController != controller) {
+                    return null;
+                }
+                Terrain terrain = (Terrain) controller.getTerrain(null);
+                if (terrain == null) {
+                    return null;
+                }
+                String parameter = column == 3 ? TerrainMaterialSupport.scale(terrain.getMaterial(), layer)
+                        : (column == 4 ? "Roughness_" : "Metallic_") + layer;
+                TerrainLayerScalarEdit edit = new TerrainLayerScalarEdit(terrain.getMaterial(), parameter, number, () -> {
+                    controller.setNeedsSave(true);
+                    SwingUtilities.invokeLater(() -> reinitTextureTable());
+                });
+                edit.sceneRedo();
+                com.jme3.gde.core.undoredo.SceneUndoRedoManager undo =
+                        Lookup.getDefault().lookup(com.jme3.gde.core.undoredo.SceneUndoRedoManager.class);
+                if (undo != null) {
+                    undo.addEdit(TerrainEditorTopComponent.this, edit);
+                }
+                return null;
+            });
+        }
+
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            return column > 0 && (column < 4 || pbrTerrain);
         }
 
         protected void addNewTexture(int newIndex) {
-            float scale = TerrainEditorController.DEFAULT_TEXTURE_SCALE;
-
-            // add it to the table model
-            addRow(new Object[]{"", newIndex, null, scale}); // add to the table model
-
-            // and add it to the actual material
-            setTextureScale(newIndex, scale);
-            setTexture(newIndex, (String) null);
-            editorController.enableTextureButtons();
+            mutateTerrain(controller -> {
+                controller.setTextureScale(newIndex, TerrainEditorController.DEFAULT_TEXTURE_SCALE);
+                controller.setDiffuseTexture(newIndex, (String) null);
+            });
         }
 
         protected void setTexture(final int index, final Texture texture) {
-            setValueAt(index, index, 1);
-            editorController.setDiffuseTexture(index, texture);
+            mutateTerrain(controller -> controller.setDiffuseTexture(index, texture));
         }
 
         protected void setTexture(final int index, final String texturePath) {
-            setValueAt(index, index, 1);
-            editorController.setDiffuseTexture(index, texturePath);
+            mutateTerrain(controller -> controller.setDiffuseTexture(index, texturePath));
         }
 
         protected void setNormal(final int index, final String texturePath) {
-            setValueAt(index, index, 2);
-            editorController.setNormalMap(index, texturePath);
-            editorController.enableTextureButtons();
+            mutateTerrain(controller -> controller.setNormalMap(index, texturePath));
         }
 
         protected void setNormal(final int index, final Texture texture) {
-            setValueAt(index, index, 2);
-            editorController.setNormalMap(index, texture);
-            editorController.enableTextureButtons();
+            mutateTerrain(controller -> controller.setNormalMap(index, texture));
         }
 
         protected void setTextureScale(int index, float scale) {
-            editorController.setTextureScale(index, scale);
+            mutateTerrain(controller -> controller.setTextureScale(index, scale));
         }
 
         protected void removeTexture(final int index) {
-            removeRow(index);
-            editorController.removeTextureLayer(index);
-            editorController.enableTextureButtons();
+            int layer = ((Number) getValueAt(index, 1)).intValue();
+            mutateTerrain(controller -> controller.removeTextureLayer(layer));
         }
+    }
+
+    private void mutateTerrain(java.util.function.Consumer<TerrainEditorController> change) {
+        TerrainEditorController controller = editorController;
+        SceneRequest request = currentRequest;
+        if (controller == null) {
+            return;
+        }
+        SceneApplication.getApplication().enqueue(() -> {
+            if (editorController == controller && currentRequest == request && controller.getTerrain(null) != null) {
+                change.accept(controller);
+                SwingUtilities.invokeLater(() -> reinitTextureTable());
+            }
+            return null;
+        });
     }
 
     /**
@@ -1638,7 +1972,9 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
                 @Override
                 public void valueChanged(ListSelectionEvent e) {
                     if (toolController != null) {
-                        toolController.setSelectedTextureIndex(textureTable.getSelectedRow());
+                        int row = textureTable.getSelectedRow();
+                        toolController.setSelectedTextureIndex(row < 0 ? -1
+                                : ((Number) textureTable.getValueAt(row, 1)).intValue());
                     }
                 }
             });
@@ -1682,7 +2018,8 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
 
             JButton button = buttons.get(row + "-" + column);
             if (button == null) {
-                final JButton lbl = new JButton();
+                final JButton lbl = new JButton("Choose…");
+                lbl.setMargin(new java.awt.Insets(2, 3, 2, 3));
                 buttons.put(row + "-" + column, lbl);
 
                 //TODO check if there is a normal or a texture here at this index
@@ -1703,8 +2040,12 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
 
                     Texture tex = getTextureFromModel(index); // delegate to sub-class
                     if (tex != null) {
-                        String selected = tex.getKey().getName();
-                        getTexturePreview().requestPreview(selected, "", 80, 80, lbl, null);
+                        String selected = tex.getKey() == null ? null : tex.getKey().getName();
+                        lbl.setText(selected == null ? "Embedded" : "");
+                        lbl.setToolTipText(selected);
+                        if (selected != null) {
+                        getTexturePreview().requestPreview(selected, "", 32, 32, lbl, null);
+                        }
                     }
 
                 }
@@ -1721,7 +2062,7 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
                         alreadyChoosing = true;
 
                         try {
-                            Texture selectedTex = getTextureFromModel(row); // delegates to sub class
+                            Texture selectedTex = getTextureFromModel(((Number) getTableModel().getValueAt(row, 1)).intValue()); // selected layer
                             if (selectedTex == null && !availableNormalTextures) // bail if we are at our texture limit
                             {
                                 return;
@@ -1733,11 +2074,13 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
                             if (editor.getAsText() != null) {
                                 
                                 String selected = editor.getAsText();
-                                getTexturePreview().requestPreview(selected, "", 80, 80, lbl, null);
+                                lbl.setText("");
+                                getTexturePreview().requestPreview(selected, "", 32, 32, lbl, null);
                                 Texture tex = SceneApplication.getApplication().getAssetManager().loadTexture(selected);
-                                setTextureInModel(row, tex);
+                                setTextureInModel(((Number) getTableModel().getValueAt(row, 1)).intValue(), tex);
                             } else if (supportsNullTexture()) {
                                 lbl.setIcon(null);
+                                setTextureInModel(((Number) getTableModel().getValueAt(row, 1)).intValue(), (Texture) null);
                             }
                             
                         } finally {
@@ -1779,7 +2122,7 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
 
         @Override
         protected Texture getTextureFromModel(int index) {
-            return editorController.getDiffuseTexture(index);
+            return colorTextures.get(index);
         }
 
         @Override
@@ -1811,7 +2154,7 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
 
         @Override
         protected Texture getTextureFromModel(int index) {
-            return editorController.getNormalMap(index);
+            return normalTextures.get(index);
         }
 
         @Override

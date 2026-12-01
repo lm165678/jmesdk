@@ -12,7 +12,46 @@
         </condition>
     </target>
 
-    <target name="-mobile-deployment" depends="-jme-android-config" if="jme.android.enabled" unless="no.android.build">
+    <target name="-jme-gradle-selection" depends="-jme-android-config" if="jme.android.enabled" unless="no.android.build">
+        <property file="android/gradle/wrapper/gradle-wrapper.properties" prefix="jme.wrapper"/>
+        <condition property="jme.gradle.use.local">
+            <and>
+                <isset property="jme.android.gradle.url"/>
+                <not><equals arg1="${jme.android.gradle.url}" arg2=""/></not>
+            </and>
+        </condition>
+        <condition property="jme.gradle.restore.url">
+            <and>
+                <isset property="jme.android.gradle.url"/>
+                <equals arg1="${jme.android.gradle.url}" arg2=""/>
+                <isset property="jme.wrapper.jme.sdk.originalDistributionUrl"/>
+            </and>
+        </condition>
+    </target>
+
+    <target name="-jme-gradle-local" depends="-jme-gradle-selection" if="jme.gradle.use.local">
+        <available file="${jme.android.gradle.zip}" type="file" property="jme.gradle.zip.exists"/>
+        <fail unless="jme.gradle.zip.exists">Local Gradle ZIP is missing. Update Options &gt; Mobile or clear Local Gradle ZIP.</fail>
+        <fail message="Local Gradle ZIP requires the SDK's pinned Gradle 8.13 all Wrapper.">
+            <condition>
+                <not><equals arg1="${jme.wrapper.distributionSha256Sum}" arg2="fba8464465835e74f7270bbf43d6d8a8d7709ab0a43ce1aa3323f73e9aa0c612"/></not>
+            </condition>
+        </fail>
+        <property name="jme.wrapper.jme.sdk.originalDistributionUrl" value="${jme.wrapper.distributionUrl}"/>
+        <propertyfile file="android/gradle/wrapper/gradle-wrapper.properties">
+            <entry key="jme.sdk.originalDistributionUrl" value="${jme.wrapper.jme.sdk.originalDistributionUrl}"/>
+            <entry key="distributionUrl" value="${jme.android.gradle.url}"/>
+        </propertyfile>
+    </target>
+
+    <target name="-jme-gradle-restore" depends="-jme-gradle-selection" if="jme.gradle.restore.url">
+        <propertyfile file="android/gradle/wrapper/gradle-wrapper.properties">
+            <entry key="distributionUrl" value="${jme.wrapper.jme.sdk.originalDistributionUrl}"/>
+            <entry key="jme.sdk.originalDistributionUrl" operation="del"/>
+        </propertyfile>
+    </target>
+
+    <target name="-mobile-deployment" depends="-jme-gradle-local,-jme-gradle-restore" if="jme.android.enabled" unless="no.android.build">
         <fail unless="jme.java.home">Open Project Properties &gt; Application &gt; Android and save your Android configuration.</fail>
         <fail unless="jme.android.sdk.dir">Configure Android SDK in Tools &gt; Options &gt; Mobile.</fail>
         <fail unless="jme.android.build.tools">Open Tools &gt; Options &gt; Mobile and check your SDK Build-Tools.</fail>

@@ -141,6 +141,7 @@ public class JmeSpatial extends AbstractSceneExplorerNode {
         } else {
             return new Action[]{
                         com.jme3.gde.core.assets.AnimationEditorSupport.nodeAction(spatial),
+                        com.jme3.gde.core.scene.TerrainEditorOpener.nodeAction(spatial),
                         new NewControlPopup(this),
                         new NewLightPopup(this),
                         new ControlsPopup(this),

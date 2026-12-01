@@ -48,9 +48,13 @@ final class SceneSpawnPanel extends JPanel {
             addCommands(spatials, (JMenu) new NewSpatialPopup(request.getJmeNode()).getPopupPresenter(), request);
             addCommands(lights, (JMenu) new NewLightPopup(request.getJmeNode()).getPopupPresenter(), request);
         }
+        // BoxLayout caches group heights; discard the empty/previous scene's
+        // measurements before reserving space in the inspector's GridBagLayout.
+        invalidate();
         Container section = getParent();
         if (section != null) {
             section.setMinimumSize(new Dimension(0, section.getPreferredSize().height));
+            section.revalidate();
         }
         revalidate();
         repaint();

@@ -16,9 +16,30 @@ if (file('local.properties').isFile()) {
     file('local.properties').withInputStream { machine.load(it) }
 }
 
+// JME_AAR_COMPILE_SDK_BEGIN
+// 第一步：项目选择的 API 保留为 targetSdk，编译 API 同时满足本地 AAR 的最低要求。
+// 第二步：若缺少所需平台，在 Android SDK Manager 安装后直接重新 Build。
+// Raising compileSdk does not opt the game into newer Android runtime behavior.
+def effectiveCompileSdk = game.getProperty('compileSdk').toInteger()
+fileTree(dir: 'libs', include: ['*.aar']).each { aar ->
+    new java.util.zip.ZipFile(aar).withCloseable { archive ->
+        def entry = archive.getEntry('META-INF/com/android/build/gradle/aar-metadata.properties')
+        if (entry != null) {
+            def metadata = new Properties()
+            archive.getInputStream(entry).withCloseable { metadata.load(it) }
+            effectiveCompileSdk = Math.max(effectiveCompileSdk,
+                    metadata.getProperty('minCompileSdk', '1').toInteger())
+        }
+    }
+}
+def androidSdkFolder = machine.getProperty('sdk.dir') ?: System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT')
+if (androidSdkFolder && !new File(androidSdkFolder, "platforms/android-${effectiveCompileSdk}/android.jar").isFile()) {
+    throw new GradleException("Install Android SDK Platform ${effectiveCompileSdk} in SDK Manager, then build again. A local AAR may require a higher compileSdk than the selected target API.")
+}
+
 android {
     namespace = 'com.jme3.gde.generated'
-    compileSdk = game.getProperty('compileSdk').toInteger()
+    compileSdk = effectiveCompileSdk
     if (machine.getProperty('jme.android.build.tools')) {
         buildToolsVersion = machine.getProperty('jme.android.build.tools')
     }
