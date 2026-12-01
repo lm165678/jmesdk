@@ -233,7 +233,10 @@ public class ProjectAssetManager extends DesktopAssetManager {
         } else {
             this.project = new DummyProject(this, path);
         }
-        String projectRootPath = project.getProjectDirectory().getPath();
+        FileObject directory = project.getProjectDirectory();
+        File diskRoot = FileUtil.toFile(directory);
+        // FileObject paths can be relative to their NetBeans filesystem.
+        String projectRootPath = diskRoot == null ? directory.getPath() : diskRoot.getAbsolutePath();
         logger.log(Level.FINE, "Add locator: {0}", projectRootPath);
         unregisterLocator("/", com.jme3.asset.plugins.ClasspathLocator.class);
         registerLocator(projectRootPath, com.jme3.gde.core.assets.RootLockingFileLocator.class);

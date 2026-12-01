@@ -13,7 +13,7 @@ import org.openide.util.*;
  * next launch. Cancel in Options discards fields that have not been saved.
  */
 @OptionsPanelController.TopLevelRegistration(categoryName = "RenderDoc",
-        iconBase = "com/jme3/gde/core/renderdoc/renderdoc-48.png",
+        iconBase = "com/jme3/gde/core/renderdoc/renderdoc-32.png",
         keywords = "RenderDoc capture frame GPU", keywordsCategory = "RenderDoc")
 public final class RenderDocOptions extends OptionsPanelController {
     private final PropertyChangeSupport changes = new PropertyChangeSupport(this);

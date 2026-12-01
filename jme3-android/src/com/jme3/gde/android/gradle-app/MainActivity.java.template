@@ -1,0 +1,31 @@
+package com.jme3.gde.generated;
+
+import android.os.Bundle;
+import androidx.fragment.app.FragmentActivity;
+import com.jme3.app.AndroidHarnessFragment;
+import com.jme3.app.LegacyApplication;
+import com.jme3.system.AppSettings;
+
+public final class MainActivity extends FragmentActivity {
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        if (state == null) {
+            getSupportFragmentManager().beginTransaction()
+                    .replace(android.R.id.content, new GameFragment()).commit();
+        }
+    }
+
+    public static final class GameFragment extends AndroidHarnessFragment {
+        @Override
+        protected LegacyApplication createApplication() throws ReflectiveOperationException {
+            LegacyApplication game = Class.forName(BuildConfig.GAME_CLASS)
+                    .asSubclass(LegacyApplication.class).getDeclaredConstructor().newInstance();
+            AppSettings settings = new AppSettings(true);
+            settings.setEmulateMouse(true);
+            settings.setEmulateKeyboard(true);
+            game.setSettings(settings);
+            return game;
+        }
+    }
+}

@@ -269,7 +269,8 @@ public class ShaderOutputPanel extends DraggablePanel implements Selectable, InO
         dot.setParamType(direction);
         dot.setText(name);
         dot.setType(type);
-        add(dot);
+        // Leave the adjacent label behind the port's expanded hit area.
+        add(dot, 0);
         return dot;
     }
 
@@ -280,8 +281,12 @@ public class ShaderOutputPanel extends DraggablePanel implements Selectable, InO
         label.setFont(PORT_FONT);
         MouseInputAdapter listener = new MouseInputAdapter() {
             private void forward(MouseEvent event) {
-                ShaderOutputPanel.this.dispatchEvent(
-                        SwingUtilities.convertMouseEvent(label, event, ShaderOutputPanel.this));
+                MouseEvent forwarded = SwingUtilities.convertMouseEvent(label, event, ShaderOutputPanel.this);
+                if (event.getID() == MouseEvent.MOUSE_DRAGGED) {
+                    ShaderOutputPanel.this.processMouseMotionEvent(forwarded);
+                } else {
+                    ShaderOutputPanel.this.processMouseEvent(forwarded);
+                }
             }
             @Override
             public void mousePressed(MouseEvent event) {

@@ -185,15 +185,11 @@ public class ShaderNodeDot extends ConnectionEndpoint {
             return false;
         }
         return Objects.equals(source.multiplicity, target.multiplicity)
-                && (matches(source.getType(), target.getType()) || canSwizzle(source.getType(), target.getType()));
+                && (matches(source.getType(), target.getType()) || source.needsNumericConversion(target));
     }
 
     static boolean isSmoothVaryingType(String type) {
         return isFloatType(type) || type.equals("mat2") || type.equals("mat3") || type.equals("mat4");
-    }
-
-    static boolean canSwizzle(String source, String target) {
-        return isFloatType(source) && isFloatType(target);
     }
 
     private static boolean isFloatType(String type) {
@@ -209,6 +205,20 @@ public class ShaderNodeDot extends ConnectionEndpoint {
             }
         }
         return false;
+    }
+
+    /**
+     * 第一步：按住端口圆点或紧邻节点内侧的位置。第二步：拖到目标端口连线。
+     * The hit area extends into the row without moving the dot or wire anchor.
+     */
+    @Override
+    public boolean contains(int x, int y) {
+        if (y < -2 || y >= getHeight() + 2) {
+            return false;
+        }
+        int left = getParamType() == ParamType.Output ? -8 : 0;
+        int right = getWidth() + (getParamType() == ParamType.Input ? 8 : 0);
+        return x >= left && x < right;
     }
 
     @Override

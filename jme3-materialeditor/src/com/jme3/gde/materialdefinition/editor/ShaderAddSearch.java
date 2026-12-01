@@ -6,7 +6,6 @@ package com.jme3.gde.materialdefinition.editor;
 
 import com.jme3.gde.core.assets.ProjectAssetManager;
 import com.jme3.gde.core.editor.icons.Icons;
-import com.jme3.gde.materialdefinition.dialog.AddMaterialParameterDialog;
 import com.jme3.gde.materialdefinition.fileStructure.MatDefBlock;
 import com.jme3.gde.materialdefinition.fileStructure.leaves.MatParamBlock;
 import com.jme3.gde.materialdefinition.utils.BuiltinShaderNodeAssets;
@@ -325,11 +324,7 @@ final class ShaderAddSearch {
 
     private Entry materialType(String type, String fields) {
         return new Entry("MaterialParam", "New " + type, "material parameter " + type + " " + fields,
-                Icons.mat, () -> true, point -> {
-                    AddMaterialParameterDialog dialog = new AddMaterialParameterDialog(null, true, diagram, point, type);
-                    dialog.setLocationRelativeTo(diagram);
-                    dialog.setVisible(true);
-                });
+                Icons.mat, () -> true, point -> diagram.showMaterialParameterDialog(point, type));
     }
 
     private void startIndex() {
@@ -355,6 +350,7 @@ final class ShaderAddSearch {
                 }
                 paths.addAll(manager.getDependenciesShaderNodeDefs());
                 paths.addAll(BuiltinShaderNodeAssets.additionalDefinitions());
+                paths.remove(BuiltinShaderNodeAssets.LEGACY_ALPHA_DISCARD);
                 List<Entry> entries = new ArrayList<>();
                 for (String path : paths) {
                     if (isCancelled()) {

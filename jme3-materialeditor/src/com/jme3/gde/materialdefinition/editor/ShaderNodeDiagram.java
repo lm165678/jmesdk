@@ -246,6 +246,12 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
             for (ShaderOutputPanel card : stageCards) {
                 selectMarqueePanel(card);
             }
+            // A marquee inside a comment selects its nodes; enclosing the frame also selects the comment.
+            for (ShaderCommentPanel comment : comments) {
+                if (comment.isVisible() && marqueeBounds.contains(comment.getBounds())) {
+                    select(comment, true);
+                }
+            }
             marqueeOrigin = null;
             marqueeBounds = null;
             repaint();
@@ -660,8 +666,14 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
     @Override
     public void addNode(NodePanel node) {
         super.addNode(node);
-        if (node instanceof ShaderNodePanel) {
-            ((ShaderNodePanel)node).setTechName(currentTechniqueName);
+        if (node instanceof ShaderNodePanel panel) {
+            panel.setTechName(currentTechniqueName);
+            if (getEditorParent() instanceof MatDefEditorlElement editor) {
+                if (panel.isConstant()) {
+                    panel.setConstantDisplayName(editor.getConstantDisplayName(currentTechniqueName, node.getName()));
+                }
+                panel.refreshStaticSwitch(editor);
+            }
         }
     }
 
@@ -763,7 +775,7 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
         fields.add(name);
         fields.add(new javax.swing.JLabel("Type"));
         fields.add(type);
-        if (javax.swing.JOptionPane.showConfirmDialog(this, fields, "Interpolator",
+        if (javax.swing.JOptionPane.showConfirmDialog(dialogAnchor(), fields, "Interpolator",
                 javax.swing.JOptionPane.OK_CANCEL_OPTION, javax.swing.JOptionPane.PLAIN_MESSAGE)
                 == javax.swing.JOptionPane.OK_OPTION) {
             String variable = name.getText().strip();
@@ -1268,12 +1280,18 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
     }
 
     private String fixNodeName(String name, int count) {
+        String candidate = name + (count == 0 ? "" : count);
         for (NodePanel nodePanel : nodes) {
-            if ((name + (count == 0 ? "" : count)).equals(nodePanel.getName())) {
+            if (candidate.equals(nodePanel.getName())) {
                 return fixNodeName(name, count + 1);
             }
         }
-        return name + (count == 0 ? "" : count);
+        // Keep names held by deleted constants available to Undo only.
+        if (getEditorParent() instanceof MatDefEditorlElement editor
+                && !editor.getConstantDisplayName(currentTechniqueName, candidate).isEmpty()) {
+            return fixNodeName(name, count + 1);
+        }
+        return candidate;
     }
 
     public void addNodesFromDefs(List<ShaderNodeDefinition> defList, String path, Point clickPosition) throws java.io.IOException {
@@ -1282,15 +1300,24 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
         for (ShaderNodeDefinition def : defList) {
             ShaderNodeBlock sn = new ShaderNodeBlock(def, path);
             sn.setName(fixNodeName(sn.getName()));
-            editor.prepareBuiltinInputs(sn, def);
-            NodePanel np = new ShaderNodePanel(sn, def);
-            addNode(np);
-            np.setLocation(clickPosition.x + i * 150, clickPosition.y);
+            Point position = new Point(clickPosition.x + i * 150, clickPosition.y);
             i++;
-            np.revalidate();
-            editor.notifyAddNode(sn, def);
+            if (com.jme3.gde.materialdefinition.utils.ShaderNodeMathAssets.isStaticSwitchTemplate(def, path)) {
+                editor.addStaticSwitch(sn, def, position);
+            } else {
+                editor.prepareBuiltinInputs(sn, def);
+                addPreparedShaderNode(sn, def, position);
+            }
         }
         repaint();
+    }
+
+    void addPreparedShaderNode(ShaderNodeBlock node, ShaderNodeDefinition definition, Point position) {
+        ShaderNodePanel panel = new ShaderNodePanel(node, definition);
+        addNode(panel);
+        panel.setLocation(position);
+        panel.revalidate();
+        ((MatDefEditorlElement) getEditorParent()).notifyAddNode(node, definition);
     }
 
     /**
@@ -1349,6 +1376,13 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
         for (ShaderNodePanel panel : parameterPanels(name)) {
             panel.synchronizeParameterValue(value);
         }
+        if (getEditorParent() instanceof MatDefEditorlElement editor) {
+            for (NodePanel node : nodes) {
+                if (node instanceof ShaderNodePanel panel) {
+                    panel.refreshStaticSwitch(editor);
+                }
+            }
+        }
     }
 
     private List<ShaderNodePanel> parameterPanels(String name) {
@@ -1377,7 +1411,7 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
     }
 
     void removeMaterialParameter(String name) {
-        if (parent instanceof MatDefEditorlElement editor && javax.swing.JOptionPane.showConfirmDialog(this,
+        if (parent instanceof MatDefEditorlElement editor && javax.swing.JOptionPane.showConfirmDialog(dialogAnchor(),
                 "Remove " + name + " and all of its shader connections?", "Remove Material Parameter",
                 javax.swing.JOptionPane.OK_CANCEL_OPTION) == javax.swing.JOptionPane.OK_OPTION) {
             editParameterViews(() -> {
@@ -1399,7 +1433,7 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
             javax.swing.JOptionPane.showMessageDialog(this, "Create a material parameter first.");
             return;
         }
-        Object selected = javax.swing.JOptionPane.showInputDialog(this, "Material parameter",
+        Object selected = javax.swing.JOptionPane.showInputDialog(dialogAnchor(), "Material parameter",
                 "Add Parameter Reference", javax.swing.JOptionPane.PLAIN_MESSAGE, null,
                 parameters.toArray(String[]::new), parameters.getFirst());
         if (selected instanceof String name) {
@@ -1549,6 +1583,23 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
         return true;
     }
 
+    java.awt.Component dialogAnchor() {
+        javax.swing.JViewport viewport = getViewport();
+        return viewport != null && viewport.isShowing() ? viewport : this;
+    }
+
+    /**
+     * 第一步：通过画布菜单或搜索添加材质参数。
+     * 第二步：在编辑器可见区域中央填写参数。确认后节点仍放在原点击位置。
+     */
+    void showMaterialParameterDialog(Point position, String selectedType) {
+        java.awt.Component anchor = dialogAnchor();
+        AddMaterialParameterDialog dialog = new AddMaterialParameterDialog(
+                javax.swing.JOptionPane.getFrameForComponent(anchor), true, this, new Point(position), selectedType);
+        dialog.setLocationRelativeTo(anchor);
+        dialog.setVisible(true);
+    }
+
     @Override
     protected void createPopupMenu() {
         super.createPopupMenu();
@@ -1560,7 +1611,7 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
                         ((MatDefEditorlElement)parent).obj.getLookup()
                             .lookup(ProjectAssetManager.class),
                     ShaderNodeDiagram.this, clickLoc);
-                d.setLocationRelativeTo(null);
+                d.setLocationRelativeTo(dialogAnchor());
                 d.setVisible(true);
             }
         });
@@ -1569,14 +1620,7 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
         ShaderConstantMenu.install(this, contextMenu, () -> new Point(clickLoc));
         contextMenu.add(createSeparator());
         JMenuItem matParamItem = createMenuItem("Material Parameter", Icons.mat);
-        matParamItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                AddMaterialParameterDialog d = new AddMaterialParameterDialog(null, true, ShaderNodeDiagram.this, clickLoc);
-                d.setLocationRelativeTo(null);
-                d.setVisible(true);
-            }
-        });
+        matParamItem.addActionListener(event -> showMaterialParameterDialog(clickLoc, null));
         contextMenu.add(matParamItem);
         JMenuItem parameterReference = createMenuItem("Add Parameter Reference", Icons.mat);
         parameterReference.addActionListener(event -> chooseParameterReference());
@@ -1586,7 +1630,7 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
             @Override
             public void actionPerformed(ActionEvent e) {
                 AddWorldParameterDialog d = new AddWorldParameterDialog(null, true, ShaderNodeDiagram.this, clickLoc);
-                d.setLocationRelativeTo(null);
+                d.setLocationRelativeTo(dialogAnchor());
                 d.setVisible(true);
             }
         });
@@ -1596,7 +1640,7 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
             @Override
             public void actionPerformed(ActionEvent e) {
                 AddAttributeDialog d = new AddAttributeDialog(null, true, ShaderNodeDiagram.this, clickLoc);
-                d.setLocationRelativeTo(null);
+                d.setLocationRelativeTo(dialogAnchor());
                 d.setVisible(true);
             }
         });

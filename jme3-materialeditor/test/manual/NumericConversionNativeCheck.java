@@ -67,7 +67,7 @@ import org.openide.filesystems.FileUtil;
 import org.openide.filesystems.LocalFileSystem;
 
 /**
- * Links, renders and reads RGBA32F pixels for all float/vec2/vec3/vec4 pairs
+ * Links, renders and reads RGBA32F pixels for all float/int/uint and their vector types pairs
  * in vertex and fragment stages. This covers 24 adapters and eight identities.
  * Each J3MD is saved, then loaded with a fresh DesktopAssetManager, so the
  * portable conversion assets must work independently of the SDK manager.
@@ -75,12 +75,11 @@ import org.openide.filesystems.LocalFileSystem;
  * <p>Requires OpenGL 4.3, LWJGL natives and the SDK/NetBeans filesystem jars.
  * Run this main class with one empty writable diagnostic-directory argument.
  * 第一步：指定独立诊断目录，不使用原项目资产目录。
- * 第二步：运行本类。全部 32 组的 8×8 像素匹配后输出
+ * 第二步：运行本类。全部 288 组的 8×8 像素匹配后输出
  * NUMERIC_CONVERSION_NATIVE_PASS；没有窗口输入或 SDK 构建。</p>
  */
 public final class NumericConversionNativeCheck extends SimpleApplication {
-    private static final String[] TYPES = {"float", "vec2", "vec3", "vec4"};
-    private static final float[] VALUES = {0.2f, 0.4f, 0.6f, 0.8f};
+    private static final String[] TYPES = {"float", "vec2", "vec3", "vec4", "int", "ivec2", "ivec3", "ivec4", "uint", "uvec2", "uvec3", "uvec4"};
     private final Path root;
     private final CompletableFuture<Void> done = new CompletableFuture<>();
     private NumericConversionNativeCheck(Path root) {
@@ -148,7 +147,7 @@ public final class NumericConversionNativeCheck extends SimpleApplication {
                     renderManager.renderGeometry(geometry);
                     pixels.clear();
                     renderer.readFrameBufferWithFormat(output, pixels, Image.Format.RGBA32F);
-                    float[] expected = expected(from + 1, to + 1);
+                    float[] expected = expected(TYPES[from], TYPES[to]);
                     float error = 0;
                     for (int pixel = 0; pixel < 64; pixel++) {
                         for (int channel = 0; channel < 4; channel++) {
@@ -176,32 +175,51 @@ public final class NumericConversionNativeCheck extends SimpleApplication {
     private String material(ProjectAssetManager project, FileObject folder, String name, String from, String to,
             Shader.ShaderType stage) throws Exception {
         String fixture = name + ".j3sn";
-        String constant = from.equals("float") ? "0.2" : from + "(" + String.join(",", List.of("0.2", "0.4", "0.6", "0.8").subList(0, ShaderNodeNumericConversions.cardinality(from))) + ")";
+        int fromSize = ShaderNodeNumericConversions.cardinality(from);
+        boolean unsigned = from.startsWith("u");
+        boolean floating = from.startsWith("f") || from.startsWith("v");
+        List<String> components = new ArrayList<>();
+        for (int component = 0; component < fromSize; component++) {
+            float value = fixtureValue(from, to, component);
+            components.add(floating ? Float.toString(value) : Integer.toString((int) value) + (unsigned ? "u" : ""));
+        }
+        String constant = fromSize == 1 ? components.getFirst() : from + "(" + String.join(",", components) + ")";
         String seedShader = name + "-seed." + stage.getExtension();
         Files.writeString(root.resolve(seedShader), "void main() { value = " + constant + "; }\n");
         Files.writeString(root.resolve(name + "-clip.vert"), "void main() { position = vec4(point.xy * 2.0 - 1.0, 0.0, 1.0); }\n");
-        String observed = switch (to) {
-            case "float" -> "vec4(value, value, value, 1.0)";
-            case "vec2" -> "vec4(value, 0.0, 1.0)";
-            case "vec3" -> "vec4(value, 1.0)";
-            default -> "value";
+        String observed = switch (ShaderNodeNumericConversions.cardinality(to)) {
+            case 1 -> "vec4(vec3(float(value)), 1.0)";
+            case 2 -> "vec4(vec2(value), 0.0, 1.0)";
+            case 3 -> "vec4(vec3(value), 1.0)";
+            default -> "vec4(value)";
         };
-        Files.writeString(root.resolve(name + "-observe.frag"), "void main() { result = " + observed + "; }\n");
+        String observeShader = name + "-observe." + stage.getExtension();
+        String presentShader = name + "-present.frag";
+        Files.writeString(root.resolve(observeShader), "void main() { result = " + observed + "; }\n");
+        Files.writeString(root.resolve(presentShader), "void main() { color = value; }\n");
         String definitions = "ShaderNodeDefinitions {\n"
                 + definition("Seed", stage, seedShader, "", from + " value")
                 + definition("Clip", Shader.ShaderType.Vertex, name + "-clip.vert", "vec3 point", "vec4 position")
-                + definition("Observe", Shader.ShaderType.Fragment, name + "-observe.frag", to + " value", "vec4 result") + "}\n";
+                + definition("Observe", stage, observeShader, to + " value", "vec4 result")
+                + definition("Present", Shader.ShaderType.Fragment, presentShader, "vec4 value", "vec4 color") + "}\n";
         Files.writeString(root.resolve(fixture), definitions);
         var parsed = new MatDefBlock(BlockLanguageParser.parse(new ByteArrayInputStream(
                 "MaterialDef Numeric {\nMaterialParameters {\n}\nTechnique {\n}\n}\n".getBytes(StandardCharsets.UTF_8))).getFirst());
         TechniqueBlock technique = parsed.getTechniques().getFirst();
         ShaderNodeBlock seed = node("Seed", stage, fixture);
-        ShaderNodeBlock observe = node("Observe", Shader.ShaderType.Fragment, fixture);
+        ShaderNodeBlock observe = node("Observe", stage, fixture);
         ShaderNodeBlock clip = node("Clip", Shader.ShaderType.Vertex, fixture);
         clip.addInputMapping(new InputMappingBlock("point", "inPosition", null, null, "Clip", "Attr", null));
         clip.addOutputMapping(new OutputMappingBlock("position", "position", null, null, "Global", "Clip", null));
-        observe.addOutputMapping(new OutputMappingBlock("color", "result", null, null, "Global", "Observe", null));
-        technique.addFragmentShaderNode(observe);
+        ShaderNodeBlock present = node("Present", Shader.ShaderType.Fragment, fixture);
+        present.addInputMapping(new InputMappingBlock("value", "result", null, null, "Present", "Observe", null));
+        present.addOutputMapping(new OutputMappingBlock("color", "color", null, null, "Global", "Present", null));
+        technique.addFragmentShaderNode(present);
+        if (stage == Shader.ShaderType.Vertex) {
+            technique.addVertexShaderNode(observe);
+        } else {
+            technique.addFragmentShaderNode(observe);
+        }
         String observedNode = "Seed";
         String observedPort = "value";
         if (ShaderNodeNumericConversions.required(from, to)) {
@@ -241,11 +259,23 @@ public final class NumericConversionNativeCheck extends SimpleApplication {
         return new ShaderNodeBlock(definition, path);
     }
 
-    private static float[] expected(int from, int to) {
+    private static float fixtureValue(String from, String to, int component) {
+        float value = 2 + component * 2.0f;
+        if (from.startsWith("f") || from.startsWith("v")) {
+            value += .75f;
+        }
+        return !from.startsWith("u") && !to.startsWith("u") && component == 0 ? -value : value;
+    }
+
+    private static float[] expected(String source, String target) {
+        int from = ShaderNodeNumericConversions.cardinality(source);
+        int to = ShaderNodeNumericConversions.cardinality(target);
+        boolean integerTarget = target.startsWith("i") || target.startsWith("u");
         float[] vector = new float[4];
         for (int component = 0; component < to; component++) {
-            vector[component] = from == 1 ? VALUES[0]
-                    : component < from ? VALUES[component] : component == 3 ? 1 : 0;
+            float value = from == 1 ? fixtureValue(source, target, 0)
+                    : component < from ? fixtureValue(source, target, component) : component == 3 ? 1 : 0;
+            vector[component] = integerTarget ? (int) value : value;
         }
         if (to == 1) {
             vector[1] = vector[0];

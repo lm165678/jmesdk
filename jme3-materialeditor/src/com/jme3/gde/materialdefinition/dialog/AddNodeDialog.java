@@ -356,6 +356,7 @@ public class AddNodeDialog extends javax.swing.JDialog {
         }
         paths.addAll(manager.getDependenciesShaderNodeDefs());
         paths.addAll(BuiltinShaderNodeAssets.additionalDefinitions());
+        paths.remove(BuiltinShaderNodeAssets.LEGACY_ALPHA_DISCARD);
         definitionPaths = List.copyOf(paths);
         jTree1.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
         jTree1.addTreeSelectionListener(event -> {

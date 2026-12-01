@@ -3,6 +3,106 @@
 - Completed the initial animation graph / masked-layer / Java-driving manual backlog as a self-contained bilingual HTML guide: docs/animation-editor-user-guide.zh-en.html. A byte-identical requested copy is on the user's Desktop as 动画编辑器使用手册_中英文.html. This supersedes earlier notes saying that the initial user manual was pending; future manual maintenance remains ongoing work.
 - Fifteen chapters cover controller ownership, parameters, base graph navigation, layers and masks, the legacy one-per-Composer override, Empty, every layer state/transition column, manual authoring, aim/fire with and without the template's direct-fire edge, 1D/2D blends, preview/save/links, Java lifecycle, root motion and troubleshooting. Includes an embedded user-provided layout screenshot, offline contents, Chinese/English/both display modes and browser printing. Content is scoped to engine cd88187fd and SDK 2c7edee82; no runtime changes or SDK build/export/install/launch were made.
 - Verified valid links for all 15 chapter anchors, no external image/script dependencies, desktop byte equality, and actual Chromium rendering in bilingual and English modes. Runtime limitations are stated explicitly, including single-condition edges, non-interruptible fades and Joint-only masked layers. HTML was chosen because no managed document runtime or Word render components were available in the session. Unrelated working-tree changes are preserved; no push performed.
+## 2026-12-01 Modern Android Gradle builds in SDK
+
+- Tools > Options > Mobile saves the local Android SDK path, detects installed SDK tools and accepts an optional Gradle JDK. Project Properties > Application > Android retains the enable checkbox, installed API 35/36 and application ID. A normal Build runs Gradle assembleDebug and copies the APK to dist. Disabling Android skips Gradle and retains generated and legacy project files. Legacy projects can reopen Android properties and save to refresh the existing mobile build extension.
+- The generated android directory shares the project's source and asset roots, uses AndroidHarnessFragment and copies the matching bundled jme3-core, jme3-android and Android native AAR from the SDK. No local engine checkout is required. Extra Android-compatible dependencies belong to the generated Gradle project. The official Gradle 8.13 wrapper JAR and distribution are pinned, with the Apache license bundled. AGP is 8.13.0 and requires a compatible JDK. The removed module install hook no longer registers the legacy NBAndroid update site.
+- Machine-specific SDK, JDK and build-tools settings are published under the user's .jme-sdk folder. Ant prefers that configuration over the project's previous local paths. Move the game plus its generated Gradle project, configure Mobile on the destination machine and make its chosen Android platform available.
+- Targeted JDK 25 compilation with NetBeans annotation processing passed. Using a copy of TestAndroidProject, Android SDK D:/MyInstalls/AndroidSDK, API 36, Build-Tools 35.0.1 and JDK 17, the project Ant jar target and AGP assembled a signed 13,822,137-byte debug APK with arm64-v8a and x86_64 libraries. A simulated second machine replaced stale local SDK/JDK/build-tools paths and built successfully. The disabled path built the desktop JAR without running Gradle. Verified with the current bundled engine, based on export 143b5037a. No installed SDK rebuild or on-device app launch was performed. Logs and APK are under the engine's ignored build/sdk-android-modern directory.
+
+## 2026-12-01 EnvironmentLight creation and Spawn
+
+- Spawn starts expanded. Its Light group and the Scene Explorer Add Light menu offer EnvironmentLight in place of Ambient Light. Existing AmbientLight assets still load. Sky... and EnvironmentLight share the existing Sky wizard, creating one authored sky and its paired light under the target node. A right click on a geometry uses its editable parent node. The drop point does not translate the sky.
+- Targeted JDK 25 compilation and isolated Windows AWT/OpenGL verification passed for the two Explorer entries, the two Spawn payloads executed as drop events, paired creation/removal and the default expanded/collapsible Spawn state. The isolated test sends drop events directly and does not launch or build the SDK. Uses the existing exported engine.
+
+## 2026-12-01 New-scene sky preset
+
+- Tools > Options > jME Presets includes a default-on setting for the Empty jME3 Scene template. After Apply or OK, newly created J3O files store an authored Preetham procedural Sky with its paired FollowSky EnvironmentLight. Disabling the option copies the original empty template. Existing assets and the viewer's preview toggles are independent.
+- The new options tab uses an original 32px JME cube icon. RenderDoc now uses its existing artwork at 32px in Options.
+- Isolated JDK 25 verified NetBeans layer registration, both 32px assets, default-on / Cancel / Apply / re-enable, and FileBuilder-to-J3O round trips. The baked-in root name and Static mobility were preserved, and the reload registered exactly one paired light. Off produced the original template bytes and neither setting modified prior assets. Tested with engine 143b5037a and SDK 7c2d6538 plus local changes; no SDK build or launch.
+- Build follow-up: Scene Composer now reads `ScenePresetPreferences` from the exported core package. Its module classpath does not include Options API. The previous direct use of `ScenePresetOptions` reproduced the reported `cannot access OptionsPanelController` error with that API omitted. Separate JDK 25 core and Scene Composer compilation passed after the split, and the isolated options/J3O smoke passed again. The preference key and SDK module are unchanged.
+- New File follow-up: the global binary copy handler now yields to the registered per-template handler. The previous behavior was confirmed on TestScene10.j3o, which matched the empty template byte for byte. The isolated BinaryModelFileLoader and DataObject.createFromTemplate path with the global handler registered reproduced the failure before the fix. Afterward, default-on, off, re-enable and ordinary J3O copying all passed. Existing scenes are not modified.
+- Mobile and Asset Packs now register dedicated 32x32 Options icons derived from their existing artwork. Targeted compilation and generated-layer/Swing label baseline checks passed. No full SDK build or launch.
+
+## 2026-12-01 AlphaDiscard output and legacy upgrade
+
+- The node picker lists fragment-only AlphaDiscard variants with a same-type value and result. Connect a value to AlphaDiscard and route result into the output graph. The node discards if alpha is below cutoff and forwards the value otherwise. Set alpha separately from the forwarded data.
+- Existing graphs can still load the original standalone AlphaDiscard. Right-click its card and choose Upgrade AlphaDiscard to select a value type. The upgrade preserves alpha and renames the threshold input mapping to cutoff. Reconnect the value and route result into a downstream node to activate the new path. The original discards at equality; the typed variants use a strict less-than comparison.
+- Isolated JDK 25 compilation and Windows OpenGL checks with engine 143b5037a passed all 19 fragment port signatures and a Swing legacy-to-uvec2 upgrade, J3MD save/reload and shader link. The SDK build remains user-owned.
+
+## 2026-12-01 Shader Node branches and title bounds
+
+- Typed VS/FS If, IfElse, SwitchCase and StaticSwitch nodes accept value ports for booleans, numeric scalars, vectors and matrices. SwitchCase uses integer cases 0 through 3 and a fallback. Fragment-only AlphaDiscard passes through the chosen value and discards below cutoff when its output participates in the shader. Samplers and arrays remain outside these value-selection nodes.
+- The StaticSwitch checkbox edits an ordinary J3MD Boolean default bound in the technique Defines block. The associated GLSL selects its assignment at preprocessing time. Independent upstream graph nodes retain their existing evaluation semantics. NodePanel reserves a right margin and bounds header text to the node.
+- Targeted compilation and isolated Windows OpenGL passed for 171 node snippets, both static macro branches, and linking an authored J3MD with the switch off and on. Swing validated the checkbox, serialized define, and header bounds. Evidence is in engine build/shader-node-fixes/branch-*.log. This SDK change uses the current engine export.
+
+## 2026-12-01 Automatic numeric Shader Node conversions
+
+- Wire compatibility and search now accept conversions between float, int, uint and their 2/3/4-component vectors. Connecting different numeric ports inserts one ordinary J3SN conversion into the existing graph transaction. Scalars broadcast, smaller targets take leading components, and larger vectors receive zero fill and a new w of one. GLSL constructors define component conversion. Existing float-only conversion assets remain reusable.
+- Unsigned adapters use GLSL150. Integer types remain excluded from the graph's smooth VS-to-FS varying interface. The new conversions use the existing engine API.
+- Native Windows OpenGL RGBA32F readback matched all 288 type and stage combinations with zero measured error. The actual graph path connected SplitVec2.x to ConstructIVec2.x via ConvertFloatToInt, and Undo/Redo restored the full graph document. Eight publication failure and retry cases also passed. Evidence is in engine build/shader-node-fixes/auto-cast-*.log.
+
+## 2026-12-01 Signed integer vector Shader Node built-ins
+
+- The built-in library offers ivec2/ivec3/ivec4 constants, constructors, component extraction, arithmetic, signed remainder, sign, absolute value, clamp, bitwise operations, shifts and float-vector conversions for both stages. Signed vector constants use plain decimal integer literals. Operation nodes declare GLSL150.
+- Isolated Windows OpenGL compiled the 132 signed snippets and linked a J3MD that connects signed constants, construction and extraction in both shader stages. Diagnostics and the targeted compile log are in engine build/shader-node-fixes. This is an SDK change using the current engine export.
+
+## 2026-12-01 Unsigned Shader Node ports and built-ins
+
+- The custom Shader Node wizard offers uint and uvec2/uvec3/uvec4 in Inputs and Outputs. When an unsigned port is used, it keeps selected GLSL130+ variants and uses GLSL150 if only legacy variants were selected.
+- The built-in library offers Vertex and Fragment unsigned constants, arithmetic, remainder, clamping, bitwise operations, shifts, float conversions and vector construction/decomposition. Constants accept decimal values across the full uint32 range and serialize GLSL literals with the u suffix. Generated unsigned built-ins declare GLSL150. Signed ivec port types remain available.
+- Isolated Windows OpenGL verified all 148 new stage-specific snippets and compiled/linked a J3MD that uses the unsigned constant, construct, split and cast chain in both stages. The wizard lists and unsigned literal bounds were also checked. Evidence is engine build/shader-node-fixes/unsigned-native.log. This SDK change uses the existing engine API.
+
+## 2026-12-01 Shader graph port dragging and window docking
+
+- Shader ports extend their clickable area inward by eight model pixels and by two vertically. Ports take precedence over overlapping row labels. The displayed dot and the wire anchor keep their layout.
+- The zoom glass delivers transformed left presses and drags directly to graph listeners. Forwarded node-label events also stay local. NetBeans' global window-drag listener sees the physical press and drag positions only, so model-space coordinates cannot be interpreted as a tab gesture.
+- Targeted compilation and isolated Windows AWT tests passed for ordinary and interpolator port hit testing and wire drag starts at 60%, 100% and 175%. A global AWT listener received only original press and drag events. The test verifies graph and viewport positions during wire drags. A full installed NetBeans docking interaction was outside the isolated test.
+- Logs are in the engine checkout's ignored build/shader-node-fixes directory. The current engine export remains compatible with this SDK change.
+
+## 2026-12-01 Shader graph popup placement and DitherMatDef thumbnail
+
+- The zoom layer opens node context menus at the original pointer position on the glass pane. Add Material Parameter uses the visible graph viewport from both the context menu and search. Comment editing and other shader graph dialogs also center on that viewport. The original graph coordinates still determine placement of new nodes.
+- The isolated ProjectAssetManager uses the absolute asset root for disk-backed FileObjects. RootLockingFileLocator rejects parent-directory segments and accepts consecutive dots inside a filename. This restores DitherMatDef.j3md thumbnail rendering, which loads the existing generated subtractFloat..frag dependency.
+- Targeted compilation passed. Isolated Windows AWT validated menu coordinates and dialog centering at 60% and 175% zoom with viewport panning. The complete Asset Browser request rendered the user's unmodified DitherMatDef.j3md on RTX 5060 Ti with OpenGL 4.3. Diagnostic logs are in engine build/shader-node-fixes. The engine export at 143b5037 was reused.
+
+## 2026-12-01 SDK revision metadata follow-up
+
+- User requested another full local/fork check. Engine dev_feature_rgi remains clean at 143b5037aba227c2053d09c145de4bab47feece0 and matches the remote fork. The only new SDK change is nbproject/project.properties: nbm.revision 2883 -> 2885 and its generated timestamp. This commit preserves that metadata; implementation remains SDK 3aae17556ffc23fb09a2e6bd6e4400e2d120908c paired with engine e96e74e0cdb357eb7a5742c0460ad30472be8b36.
+- No application source changes, builds or runtime tests were needed for this metadata-only submission. No SDK build/export/install/launch was performed. Prior feature status and validation limits remain below.
+
+## 2026-12-01 Verified fork handoff checkpoint
+
+- Compatible implementation pair: engine `e96e74e0cdb357eb7a5742c0460ad30472be8b36` on `dev_feature_rgi`, SDK `3aae17556ffc23fb09a2e6bd6e4400e2d120908c` on `master`. Both were pushed to the lm165678 GitHub forks and their exact remote branch SHAs read back successfully. Documentation-only commits follow this implementation pair.
+- All current tracked modifications and nonignored authored files are included: engine RGI/OpenGL/Vulkan subset, KTX, HorizonAO, examples/tests/tools, roadmap/todo/flowcharts and SDK ShaderNode/texture/thumbnail changes. The seven pinned shaderc binding/native JARs, notices and hashes are tracked under engine native-bundles/shaderc/3.4.3; completeness/checksum verification passed during handoff.
+- On the other machine fetch origin, switch engine to dev_feature_rgi and SDK to master, then pull each branch with --ff-only. Read AGENTS.md -> DEV_HANDOFF.md -> engine RENDERING_QUALITY_ROADMAP.md. Export the paired engine before the user rebuilds SDK/project dependencies. No SDK build/export/install/launch was performed here; no full runtime test suite was rerun for this push.
+- Ignored Gradle/build/dist caches, generated/exported JARs, extracted test templates and temporary diagnostic output are not source handoff payloads. External TestGame scenes/models remain outside these repositories and need their own transfer. Prior validation scope and known baseline failures remain documented below.
+
+
+## 2026-12-01 Cross-machine source submission
+
+- User authorized committing and pushing all current SDK and engine work. This SDK checkpoint includes ShaderNode texture defaults/typed previews, graph/LIVE fixes, integer ports/constant naming, thumbnail idle rendering and the current project revision metadata. Existing unrelated local work is preserved in the checkpoint.
+- Pair with engine branch dev_feature_rgi containing RGI/OpenGL migration, the minimal Vulkan subset, KTX and HorizonAO fixes. Export the matching engine before the user rebuilds SDK/project libraries. No SDK build/export/install/launch or repeat runtime tests were performed for this submission.
+- Existing validation and limits remain in the entries below; final compatible implementation hashes are recorded in the following handoff checkpoint after commits. External TestGame assets and reproducible ignored caches/build outputs require their normal separate transfer/rebuild.
+
+## 2026-12-01 Asset Browser thumbnail idle rendering
+
+- The private offscreen renderer waits for queue notifications after finishing each batch. Enqueue wakes the render thread, and browser close requests context shutdown and wakes an idle thread. The context stays available between batches.
+- Targeted compilation and an isolated Windows SDL/OpenGL 4.3 check on RTX 5060 Ti passed. The idle thread accumulated zero CPU time over 600 ms, then processed a 100-job burst and read back an OpenGL framebuffer. Both idle and active shutdown tests completed. Logs are in the engine checkout's ignored build/shader-node-fixes/thumbnail-idle.log. No installed SDK FPS measurement was taken.
+- SDK source base c8eab7d8 plus local edits. This fix uses the existing engine API and builds with the current exported engine JARs.
+
+## 2026-12-01 Shader Node integer ports and constant names
+
+- The New Shader Node wizard offers ivec2, ivec3 and ivec4 in the shared Inputs and Outputs type list.
+- Right-click a built-in constant and choose Rename Constant to save a display name in the material graph's technique metadata. An empty name restores the original title. The graph uses the original shader identifier and supports Undo/Redo.
+- SDK base c8eab7d8 plus local editor changes. Targeted compilation and isolated Windows Swing verification passed for both type lists, rename, Undo/Redo, reload and clearing the name. Evidence is in the engine checkout's ignored build/shader-node-fixes/constant-names.log. These changes use the existing engine API.
+
+## 2026-11-30 ShaderNode texture defaults and LIVE viewport fixes
+
+- Selecting or dropping a Texture2D on a node commits the default to MaterialParameters. Flip and Repeat use the same edit path, shared and legacy repeated parameter declarations update together, and Clear removes the default. Existing scalar/color preview promotion still works. Newly created J3M files snapshot saved defaults, including texture options. The instance editor recognizes the exporter's WrapRepeat_S and WrapRepeat_T without altering filenames or stripping mixed-axis wrap options.
+- Texture3D selects a project KTX 1 or a DDS volume that the engine supports. TextureArray selects an uncompressed KTX 1 array, or Create Array publishes one independent RGBA8 KTX from same-size PNG/JPEG files, ordered from layer 0. Choose Linear data for normals or masks. Clear removes the binding. Array sampling takes vec3(UV, layer); volume sampling takes normalized XYZ. One-layer arrays are supported. Source image edits require regenerating the array. KTX2 and compressed KTX assets are outside this implementation.
+- Marquee selection includes fully enclosed comment frames so dragging a selected node moves those frames. An inner marquee only selects enclosed nodes. LIVE FS Output tests visibility in scaled viewport coordinates and retains pending-request and offscreen culling.
+- Compatible working-tree bases are SDK c8eab7d8 and engine fd0e1c268. Targeted whole materialeditor compilation and Windows RTX 5060 Ti/OpenGL 4.3 isolated diagnostics verified comment movement, zoomed/panned Time animation, Texture2D default and modifiers written to J3MD and restored on the widget, typed material instance reload, and GPU sampling of a KTX array and volume. Evidence lives in the engine's ignored build/shader-node-fixes directory. NetBeans standalone keymap warnings do not prevent the test. The user owns engine export and the full SDK build. The KTX path requires the matching new engine export and the concurrent RGI work was excluded from the tests.
 
 ## 2026-11-30 Verified full-workspace implementation checkpoint
 

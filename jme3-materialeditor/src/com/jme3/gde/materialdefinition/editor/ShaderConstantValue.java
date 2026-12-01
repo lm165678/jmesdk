@@ -35,7 +35,7 @@ final class ShaderConstantValue extends BasePreview {
         fields = new JTextField[values.length];
         for (int i = 0; i < fields.length; i++) {
             JTextField field = new JTextField(values[i].trim(), 5);
-            field.setToolTipText(type == Type.Int ? "Integer literal; Enter or focus loss commits"
+            field.setToolTipText(type.integer() ? "Integer literal; Enter or focus loss commits"
                     : "Finite " + type.glsl + " literal; Enter or focus loss commits");
             field.getAccessibleContext().setAccessibleName("Constant " + type.glsl + " component " + (i + 1));
             field.addActionListener(event -> commitValue());

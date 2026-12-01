@@ -41,7 +41,9 @@ import com.jme3.gde.core.editor.icons.Icons;
 import com.jme3.gde.core.assets.ProjectAssetManager;
 import com.jme3.gde.materialdefinition.editor.previews.BasePreview;
 import com.jme3.gde.materialdefinition.editor.previews.PreviewFactory;
+import com.jme3.gde.materialdefinition.utils.BuiltinShaderNodeAssets;
 import com.jme3.gde.materialdefinition.utils.ShaderNodeConstants;
+import com.jme3.gde.materialdefinition.utils.ShaderNodeMathAssets;
 import com.jme3.shader.Shader;
 import com.jme3.shader.ShaderNodeDefinition;
 import com.jme3.shader.ShaderNodeVariable;
@@ -50,14 +52,18 @@ import java.awt.Point;
 import java.awt.event.MouseEvent;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import javax.swing.GroupLayout;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
 import javax.swing.JPopupMenu;
 import javax.swing.SwingUtilities;
+import org.openide.DialogDisplayer;
+import org.openide.NotifyDescriptor;
 import org.openide.util.WeakListeners;
 
 /**
@@ -75,6 +81,10 @@ public class ShaderNodePanel extends NodePanel implements InOut,
     private String parameterReferenceId;
     private ShaderNodeDefinition tooltipDefinition;
     private String nodeTooltip;
+    private boolean constant;
+    private String staticSwitchParameter;
+    private javax.swing.JCheckBox staticSwitchToggle;
+    private String constantDisplayName = "";
     protected Shader.ShaderType shaderType;
     // The Name of the currently active Technique
     private String techName;
@@ -118,7 +128,8 @@ public class ShaderNodePanel extends NodePanel implements InOut,
         String defPath = node.getDefinition().getPath();
         ShaderNodeConstants.Type literalType = ShaderNodeConstants.type(def, defPath);
         BasePreview literal = null;
-        if (literalType != null) {
+        constant = literalType != null;
+        if (constant) {
             try {
                 String value = ShaderNodeConstants.value(node, literalType);
                 literal = new ShaderConstantValue(literalType, value, updated -> {
@@ -130,10 +141,32 @@ public class ShaderNodePanel extends NodePanel implements InOut,
                 // Hand-edited nonliteral mappings retain the ordinary visible input.
             }
         }
-        init(literal == null ? def.getInputs() : List.of(), def.getOutputs(), null, false, literal);
+        boolean literalOnly = literal != null;
+        int switchMarker = def.getName().indexOf("__SdkStaticSwitch");
+        if (switchMarker >= 0 && defPath.startsWith("Shaders/ShaderNodeBuiltins/")
+                && def.getName().matches("(Vertex|Fragment)StaticSwitch[A-Za-z0-9]+__SdkStaticSwitch[0-9]+")) {
+            staticSwitchParameter = def.getName().substring(switchMarker + 2);
+            literal = new BasePreview(new ShaderNodeVariable("bool", staticSwitchParameter)) { };
+            staticSwitchToggle = new javax.swing.JCheckBox("Enable macro");
+            staticSwitchToggle.setToolTipText(staticSwitchParameter);
+            staticSwitchToggle.addActionListener(event -> {
+                if (getDiagram() != null && getDiagram().getEditorParent() instanceof MatDefEditorlElement editor) {
+                    editor.notifyDefaultValueUpdated(staticSwitchParameter, Boolean.toString(staticSwitchToggle.isSelected()));
+                    refreshStaticSwitch(editor);
+                }
+            });
+            literal.add(staticSwitchToggle);
+            literal.setSize(literal.getPreferredSize());
+        }
+        init(literalOnly ? List.of() : def.getInputs(), def.getOutputs(), null, false, literal);
         setToolbar(new ShaderNodeToolBar(this));
         refresh(node);
-        
+        if (constant) {
+            installConstantNameMenu();
+        } else if (BuiltinShaderNodeAssets.isLegacyAlphaDiscard(def, defPath)) {
+            installAlphaDiscardUpgradeMenu(node);
+        }
+
         filePaths.addAll(def.getShadersPath());
         filePaths.add(defPath);    
     }
@@ -172,11 +205,84 @@ public class ShaderNodePanel extends NodePanel implements InOut,
 
     @Override
     public void setTitle(String title) {
-        super.setTitle(title);
-        if (nodeTooltip != null) {
+        boolean named = constant && !constantDisplayName.isEmpty();
+        super.setTitle(named ? constantDisplayName : title);
+        if (named) {
+            header.setToolTipText(constantDisplayName);
+            setToolTipText(nodeTooltip);
+        } else if (nodeTooltip != null) {
             setToolTipText(nodeTooltip);
             header.setToolTipText(nodeTooltip);
         }
+    }
+
+    void refreshStaticSwitch(MatDefEditorlElement editor) {
+        if (staticSwitchToggle != null) {
+            staticSwitchToggle.setSelected(editor.staticSwitchEnabled(staticSwitchParameter));
+        }
+    }
+
+    boolean isConstant() {
+        return constant;
+    }
+
+    void setConstantDisplayName(String displayName) {
+        constantDisplayName = displayName;
+        setTitle(getName());
+    }
+
+    /**
+     * 第一步：右键常量节点，选择 Rename Constant…，输入用途名称。
+     * 第二步：确认后图中显示该名称。留空恢复默认标题，Ctrl+Z 可撤销。
+     * 名称随材质图布局保存，着色器标识符与连线使用原有节点名称。
+     */
+    private void installConstantNameMenu() {
+        JMenuItem rename = new JMenuItem("Rename Constant…");
+        rename.addActionListener(event -> {
+            if (getDiagram() instanceof ShaderNodeDiagram graph
+                    && graph.getEditorParent() instanceof MatDefEditorlElement editor) {
+                NotifyDescriptor.InputLine dialog = new NotifyDescriptor.InputLine(
+                        "Display name (empty restores the default)", "Rename Constant");
+                dialog.setInputText(constantDisplayName);
+                if (DialogDisplayer.getDefault().notify(dialog) == NotifyDescriptor.OK_OPTION) {
+                    editor.renameConstant(this, dialog.getInputText().strip());
+                }
+            }
+        });
+        JPopupMenu menu = new JPopupMenu();
+        menu.add(rename);
+        setComponentPopupMenu(menu);
+        header.setInheritsPopupMenu(true);
+    }
+
+    /**
+     * 第一步：右键旧版 AlphaDiscard，选择 Upgrade AlphaDiscard 并指定值类型。
+     * 第二步：将上游数据接入 value，再把 result 接入消费它的片元节点。
+     * 旧 alpha 和 threshold 输入会保留在 alpha 和 cutoff 上。
+     */
+    private void installAlphaDiscardUpgradeMenu(ShaderNodeBlock node) {
+        JMenuItem upgrade = new JMenuItem("Upgrade AlphaDiscard…");
+        upgrade.addActionListener(event -> {
+            if (getDiagram() instanceof ShaderNodeDiagram graph
+                    && graph.getEditorParent() instanceof MatDefEditorlElement editor) {
+                Object type = JOptionPane.showInputDialog(graph.dialogAnchor(),
+                        "Choose the type of value and result. Connect result to the output path after upgrading.",
+                        "Upgrade AlphaDiscard", JOptionPane.QUESTION_MESSAGE, null,
+                        ShaderNodeMathAssets.alphaDiscardTypes().toArray(), "vec4");
+                if (type instanceof String valueType) {
+                    try {
+                        editor.upgradeAlphaDiscard(node, valueType);
+                    } catch (IOException failure) {
+                        DialogDisplayer.getDefault().notify(new NotifyDescriptor.Message(
+                                failure.getMessage(), NotifyDescriptor.ERROR_MESSAGE));
+                    }
+                }
+            }
+        });
+        JPopupMenu menu = new JPopupMenu();
+        menu.add(upgrade);
+        setComponentPopupMenu(menu);
+        header.setInheritsPopupMenu(true);
     }
 
     String parameterReferenceId() {
@@ -278,6 +384,13 @@ public class ShaderNodePanel extends NodePanel implements InOut,
             setSize(Math.max(getWidth(), literal.getWidth() + 24), Math.max(getHeight(), literal.getHeight() + 38));
         }
         initComponents();
+        // GroupLayout can add the labels first. Give ports priority for overlapping hits.
+        for (ConnectionEndpoint dot : inputDots) {
+            content.setComponentZOrder(dot, 0);
+        }
+        for (ConnectionEndpoint dot : outputDots) {
+            content.setComponentZOrder(dot, 0);
+        }
         updateType();
         setOpaque(true);
     }

@@ -10,6 +10,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -17,11 +18,12 @@ import java.util.concurrent.TimeUnit;
  * preparation stay on the thumbnail worker. This thread owns only GPU work.
  * 第一步：后台创建并 start，awaitReady 后再 enqueue 绘制任务。
  * 第二步：任务只使用私有资产，不共享编辑器中已上传的 GPU 对象。
- * 第三步：关闭浏览器时 close 异步停止，不等待 EDT 或编辑器渲染线程。
+ * 第三步：队列清空后等待下一批任务，保留 GL 上下文。close 唤醒线程并异步退出。
  */
 final class ThumbnailRenderer extends LegacyApplication implements AutoCloseable {
     private final CompletableFuture<Void> ready = new CompletableFuture<>();
     private final Set<CompletableFuture<?>> pending = ConcurrentHashMap.newKeySet();
+    private final Semaphore workAvailable = new Semaphore(0);
     private volatile boolean closed;
 
     ThumbnailRenderer() {
@@ -76,7 +78,21 @@ final class ThumbnailRenderer extends LegacyApplication implements AutoCloseable
     }
 
     @Override
+    public <T> Future<T> enqueue(Callable<T> task) {
+        Future<T> result = super.enqueue(task);
+        workAvailable.release();
+        return result;
+    }
+
+    @Override
     public void update() {
+        // Block before the backend can advance another frame. Enqueue publishes
+        // the task before signaling, so coalescing signals cannot lose work.
+        workAvailable.acquireUninterruptibly();
+        workAvailable.drainPermits();
+        if (closed) {
+            return;
+        }
         super.update();
         // Seed time uniforms and finish any pipelines used by manual capture
         // jobs. No application/default framebuffer viewport is rendered.
@@ -99,8 +115,12 @@ final class ThumbnailRenderer extends LegacyApplication implements AutoCloseable
         for (CompletableFuture<?> task : pending) {
             task.completeExceptionally(new IOException("Thumbnail renderer closed"));
         }
-        if (getContext() != null) {
-            stop(false);
+        try {
+            if (getContext() != null) {
+                stop(false);
+            }
+        } finally {
+            workAvailable.release();
         }
     }
 

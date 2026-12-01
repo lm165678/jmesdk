@@ -9,6 +9,7 @@ import java.awt.Dimension;
 import java.awt.Point;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.event.ContainerAdapter;
 import java.awt.event.ContainerEvent;
 import java.awt.event.FocusEvent;
@@ -46,6 +47,21 @@ import javax.swing.text.JTextComponent;
  */
 final class ShaderGraphZoom {
     private ShaderGraphZoom() {
+    }
+
+    // The viewport clips the scaled canvas while Swing descendant bounds stay in model coordinates.
+    static boolean isVisibleInViewport(JComponent component) {
+        Diagram diagram = (Diagram) SwingUtilities.getAncestorOfClass(Diagram.class, component);
+        JViewport viewport = diagram == null ? null : diagram.getViewport();
+        if (viewport == null || diagram.getZoom() == 1.0) {
+            return !component.getVisibleRect().isEmpty();
+        }
+        Rectangle bounds = SwingUtilities.convertRectangle(component,
+                new Rectangle(0, 0, component.getWidth(), component.getHeight()), diagram);
+        Point origin = SwingUtilities.convertPoint(diagram, 0, 0, viewport);
+        double zoom = diagram.getZoom();
+        return viewport.getVisibleRect().intersects(origin.x + bounds.x * zoom,
+                origin.y + bounds.y * zoom, bounds.width * zoom, bounds.height * zoom);
     }
 
     static DiagramZoomLayer create(Diagram diagram) {

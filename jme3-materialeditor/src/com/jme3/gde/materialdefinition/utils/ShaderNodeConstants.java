@@ -23,7 +23,7 @@ import org.openide.filesystems.FileObject;
 /**
  * Portable typed literal nodes, stored as ordinary expression InputMappings.
  * No material parameters or runtime uniforms are introduced.
- * <p>第一步：在节点图右键 Constant，选择 VS/FS 和 float/int/vec2/vec3/vec4。
+ * <p>第一步：在节点图右键 Constant，选择 VS/FS 及所需类型。uint/uvec 需要 GLSL150。
  * 第二步：编辑节点里的数值，按 Enter 或移开焦点提交；向量按分量编辑。
  * 第三步：连接输出并保存 J3MD。Undo/Redo 恢复常量，重新打开仍使用保存的值。
  * 发布项目时保留 Shaders/ShaderNodeBuiltins 中生成的定义和着色器。</p>
@@ -33,7 +33,9 @@ public final class ShaderNodeConstants {
     private static final String GENERATED = "Shaders/ShaderNodeBuiltins/";
 
     public enum Type {
-        Float("float", 1), Int("int", 1), Vec2("vec2", 2), Vec3("vec3", 3), Vec4("vec4", 4);
+        Float("float", 1), Int("int", 1), Vec2("vec2", 2), Vec3("vec3", 3), Vec4("vec4", 4),
+        IVec2("ivec2", 2), IVec3("ivec3", 3), IVec4("ivec4", 4),
+        UInt("uint", 1), UVec2("uvec2", 2), UVec3("uvec3", 3), UVec4("uvec4", 4);
 
         public final String glsl;
         public final int components;
@@ -43,13 +45,24 @@ public final class ShaderNodeConstants {
             this.components = components;
         }
 
+        public boolean unsigned() {
+            return glsl.startsWith("u");
+        }
+
+        public boolean integer() {
+            return this == Int || glsl.startsWith("ivec") || unsigned();
+        }
+
         public String expression(String[] values) {
             if (values.length != components) {
                 throw new IllegalArgumentException("Expected " + components + " components");
             }
             List<String> normalized = new ArrayList<>();
             for (String value : values) {
-                if (this == Int) {
+                if (unsigned()) {
+                    int bits = Integer.parseUnsignedInt(value.strip().replaceFirst("[uU]$", ""));
+                    normalized.add(Integer.toUnsignedString(bits) + "u");
+                } else if (integer()) {
                     normalized.add(Integer.toString(Integer.parseInt(value.trim())));
                 } else {
                     float number = java.lang.Float.parseFloat(value.trim());
@@ -184,7 +197,7 @@ public final class ShaderNodeConstants {
     private static String definition(String name, Type type, Shader.ShaderType stage, String shader) {
         return "ShaderNodeDefinitions {\nShaderNodeDefinition " + name + " {\n    Type: " + stage + "\n"
                 + "    Documentation {\n        A typed literal constant. Edit the components in the node.\n    }\n"
-                + "    Shader GLSL100: " + shader + "\n    Input {\n        " + type.glsl + " value " + type.initialValue()
+                + "    Shader GLSL" + (type.unsigned() ? 150 : 100) + ": " + shader + "\n    Input {\n        " + type.glsl + " value " + type.initialValue()
                 + "\n    }\n    Output {\n        " + type.glsl + " result\n    }\n}\n}\n";
     }
 }

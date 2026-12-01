@@ -32,6 +32,7 @@
 package com.jme3.gde.terraineditor.sky;
 
 import com.jme3.asset.TextureKey;
+import com.jme3.gde.core.sceneexplorer.nodes.JmeNode;
 import com.jme3.gde.core.sceneexplorer.nodes.actions.AbstractNewSpatialWizardAction;
 import com.jme3.gde.core.sceneexplorer.nodes.actions.NewSpatialAction;
 import com.jme3.math.Vector3f;
@@ -42,9 +43,11 @@ import com.jme3.util.SkyFactory;
 import java.awt.Component;
 import java.awt.Dialog;
 import java.text.MessageFormat;
+import javax.swing.Action;
 import javax.swing.JComponent;
 import org.openide.DialogDisplayer;
 import org.openide.WizardDescriptor;
+import org.openide.loaders.DataObject;
 
 /**
  *
@@ -58,6 +61,22 @@ public class AddSkyboxAction extends AbstractNewSpatialWizardAction {
 
     public AddSkyboxAction() {
         name = "Sky...";
+    }
+
+    /**
+     * 第一步：从 Spawn 拖入 Sky… 或 EnvironmentLight，也可以在 Scene Explorer 中选择同名操作。
+     * 第二步：在 Sky 对话框选择天空类型并完成。天空及配对的环境光会随场景保存。
+     * 第三步：由同一个场景操作撤销或重做；落点不会移动天空。
+     */
+    @Override
+    public Action getAction(JmeNode rootNode, DataObject dataObject) {
+        // Each menu or drag action owns its wizard and project asset manager.
+        return new AddSkyboxAction().makeAction(rootNode, dataObject);
+    }
+
+    @Override
+    public boolean createsEnvironmentLight() {
+        return true;
     }
 
     @Override

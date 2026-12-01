@@ -45,9 +45,11 @@ public class RootLockingFileLocator extends FileLocator {
 
     @Override
     public AssetInfo locate(AssetManager manager, AssetKey key) {
-        //TODO: check if file is in fact inside the root
-        if (key.getName().contains("..")) {
-            return null;
+        // Only parent-directory segments are traversal. Dots within a file name are legal.
+        for (String segment : key.getName().replace('\\', '/').split("/")) {
+            if (segment.equals("..")) {
+                return null;
+            }
         }
         return super.locate(manager, key);
     }

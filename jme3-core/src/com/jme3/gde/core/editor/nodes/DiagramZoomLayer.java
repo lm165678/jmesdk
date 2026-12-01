@@ -199,7 +199,14 @@ public final class DiagramZoomLayer extends JPanel {
                 target.requestFocusInWindow();
             }
         }
-        dispatchToTarget(target, modelPoint, e);
+        if (e.isPopupTrigger() && target instanceof JComponent component
+                && component.getComponentPopupMenu() != null) {
+            // The glass pane receives physical clicks. The child receives model
+            // coordinates for editing, which Swing cannot use to position a popup.
+            component.getComponentPopupMenu().show(eventGlass, e.getX(), e.getY());
+        } else {
+            dispatchToTarget(target, modelPoint, e);
+        }
         eventGlass.setCursor(target.getCursor());
         if (e.getID() == MouseEvent.MOUSE_RELEASED) {
             dragTarget = null;
@@ -268,7 +275,20 @@ public final class DiagramZoomLayer extends JPanel {
         int button = sourceEvent == null ? MouseEvent.NOBUTTON : sourceEvent.getButton();
         MouseEvent transformed = new MouseEvent(target, id, when, modifiers,
                 targetPoint.x, targetPoint.y, screenX, screenY, clickCount, popupTrigger, button);
-        target.dispatchEvent(transformed);
+        // NetBeans observes AWT presses globally and uses their coordinates to
+        // decide if a drag started on a window tab. The glass pane already
+        // delivered the physical event. Keep model-space left gestures local.
+        if (SwingUtilities.isLeftMouseButton(transformed) && id == MouseEvent.MOUSE_PRESSED) {
+            for (var listener : target.getMouseListeners()) {
+                listener.mousePressed(transformed);
+            }
+        } else if (SwingUtilities.isLeftMouseButton(transformed) && id == MouseEvent.MOUSE_DRAGGED) {
+            for (var listener : target.getMouseMotionListeners()) {
+                listener.mouseDragged(transformed);
+            }
+        } else {
+            target.dispatchEvent(transformed);
+        }
     }
 
     private void forwardWheelEvent(MouseWheelEvent e) {

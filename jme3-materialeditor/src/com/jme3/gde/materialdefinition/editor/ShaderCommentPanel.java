@@ -198,7 +198,8 @@ public final class ShaderCommentPanel extends DraggablePanel implements Selectab
         JTextArea textArea = new JTextArea(text, 6, 32);
         textArea.setLineWrap(true);
         textArea.setWrapStyleWord(true);
-        int result = JOptionPane.showConfirmDialog(this, new JScrollPane(textArea),
+        int result = JOptionPane.showConfirmDialog(((ShaderNodeDiagram) diagram).dialogAnchor(),
+                new JScrollPane(textArea),
                 ShaderEditorMessages.text("ShaderNodeDiagram.comment.editTitle"),
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (result == JOptionPane.OK_OPTION) {

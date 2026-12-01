@@ -234,12 +234,12 @@ public final class SceneComposerTopComponent extends TopComponent implements
         c.fill = java.awt.GridBagConstraints.HORIZONTAL;
         c.insets = new java.awt.Insets(4, 6, 4, 6);
         for (javax.swing.JPanel section : new javax.swing.JPanel[]{tools, cameraPanel,
-                foldSection("Spawn", spawnPanel),
+                foldSection("Spawn", spawnPanel, true),
                 foldSection(ui("GiStreamingWorldSettings"), new EditorGiStreamingPanel()),
                 foldSection("Baked Lightmaps", new EditorLightmapPanel(this::clearSceneLightmaps, this::regenerateSceneLightmaps)),
                 foldSection("GPU Scene LOD", new EditorGpuLodPanel()),
                 foldSection("Volumetric Fog", new EditorVolumetricFogPanel()),
-                foldSection(ui("PostProcessing"), new EditorPostProcessingPanel()),
+                foldSection(ui("PostProcessing"), new EditorPostProcessingPanel(), true),
                 foldSection(ui("Advanced"), advanced),
                 foldSection(ui("PhysicsEffects"), jPanel4), foldSection(ui("SceneInformation"), sceneInfoPanel)}) {
             section.setMinimumSize(new java.awt.Dimension(0, section.getPreferredSize().height));
@@ -333,14 +333,18 @@ public final class SceneComposerTopComponent extends TopComponent implements
         });
     }
 
-    /** Starts less common actions collapsed. The view preference is not saved in the scene. */
     private javax.swing.JPanel foldSection(String title, javax.swing.JPanel contents) {
+        return foldSection(title, contents, false);
+    }
+
+    /** The initial inspector layout is an editor setting and is not saved in the scene. */
+    private javax.swing.JPanel foldSection(String title, javax.swing.JPanel contents, boolean expanded) {
         javax.swing.JPanel section = new javax.swing.JPanel(new java.awt.BorderLayout(0, 4));
-        javax.swing.JToggleButton header = new javax.swing.JToggleButton("▸  " + title);
+        javax.swing.JToggleButton header = new javax.swing.JToggleButton((expanded ? "▾  " : "▸  ") + title, expanded);
         header.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
         header.setFocusable(false);
         header.setMargin(new java.awt.Insets(4, 7, 4, 7));
-        contents.setVisible(false);
+        contents.setVisible(expanded);
         header.addActionListener(event -> {
             contents.setVisible(header.isSelected());
             header.setText((header.isSelected() ? "▾  " : "▸  ") + title);
@@ -354,11 +358,6 @@ public final class SceneComposerTopComponent extends TopComponent implements
             }
         });
         header.setToolTipText(title);
-        if (contents instanceof EditorPostProcessingPanel) {
-            header.setSelected(true);
-            header.setText("▾  " + title);
-            contents.setVisible(true);
-        }
         section.add(header, java.awt.BorderLayout.NORTH);
         section.add(contents, java.awt.BorderLayout.CENTER);
         return section;

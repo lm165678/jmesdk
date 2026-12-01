@@ -56,6 +56,7 @@ import com.jme3.gde.materialdefinition.fileStructure.leaves.WorldParamBlock;
 import com.jme3.gde.materialdefinition.navigator.MatDefNavigatorPanel;
 import com.jme3.gde.materialdefinition.utils.BuiltinShaderNodeAssets;
 import com.jme3.gde.materialdefinition.utils.ShaderNodeConstants;
+import com.jme3.gde.materialdefinition.utils.ShaderNodeMathAssets;
 import com.jme3.gde.materialdefinition.utils.MaterialUtils;
 import com.jme3.gde.materialdefinition.utils.PbrDeferredTechnique;
 import com.jme3.gde.materialdefinition.utils.GBufferOutputNode;
@@ -683,6 +684,52 @@ public final class MatDefEditorlElement extends JPanel implements
         }
     }
 
+    boolean staticSwitchEnabled(String parameter) {
+        MatDefBlock material = obj.getEditableFile().getMatDefStructure();
+        MatParamBlock value = material == null ? null : material.getMatParam(parameter);
+        return value != null && Boolean.parseBoolean(value.getDefaultValue());
+    }
+
+    void addStaticSwitch(ShaderNodeBlock node, ShaderNodeDefinition type, Point position) throws IOException {
+        MatDefBlock material = obj.getEditableFile().getMatDefStructure();
+        String parameter = "SdkStaticSwitch0";
+        int index = 0;
+        while (material.getMatParam(parameter) != null) {
+            parameter = "SdkStaticSwitch" + ++index;
+        }
+        final String toggle = parameter;
+        String path = ShaderNodeMathAssets.prepareStaticSwitch(
+                getAssetManager().getAssetFolder(), type, toggle);
+        ShaderNodeDefinition definition = BuiltinShaderNodeAssets.loadForSelection(getAssetManager(), path).getFirst();
+        node.setDefinition(definition.getName(), path);
+        node.addBuiltinInputDefaults(definition);
+        runConnectionEdit(() -> {
+            material.addMatParam(new MatParamBlock("Boolean", toggle, null, "false"));
+            getTechnique().addDefine(new com.jme3.gde.materialdefinition.fileStructure.leaves.DefineBlock(toggle, toggle));
+            diagram1.addPreparedShaderNode(node, definition, position);
+        });
+    }
+
+    void upgradeAlphaDiscard(ShaderNodeBlock node, String type) throws IOException {
+        ProjectAssetManager assets = getAssetManager();
+        String path = BuiltinShaderNodeAssets.prepare(assets, assets.getAssetFolder(),
+                ShaderNodeMathAssets.alphaDiscardPath(type));
+        ShaderNodeDefinition definition = BuiltinShaderNodeAssets.loadForSelection(assets, path).getFirst();
+        runConnectionEdit(() -> {
+            List<InputMappingBlock> mappings = node.getInputs();
+            if (mappings != null) {
+                for (InputMappingBlock mapping : mappings) {
+                    if ("threshold".equals(mapping.getLeftVar())) {
+                        mapping.setLeftVar("cutoff");
+                    }
+                }
+            }
+            node.setDefinition(definition.getName(), path);
+            node.addBuiltinInputDefaults(definition);
+        });
+        reloadCurrentDocument();
+    }
+
     void prepareBuiltinInputs(ShaderNodeBlock node, ShaderNodeDefinition definition) throws java.io.IOException {
         ShaderNodeConstants.Type constant = ShaderNodeConstants.type(definition, node.getDefinition().getPath());
         if (constant != null) {
@@ -819,9 +866,14 @@ public final class MatDefEditorlElement extends JPanel implements
         MatDefBlock matDef = obj.getLookup().lookup(MatDefBlock.class);
         MatParamBlock param = matDef.getMatParam(matParamName);
         if (param != null) {
+            // Older graphs can declare a parameter more than once. The loader uses the last declaration.
+            try {
+                obj.getEditableFile().runGraphEdit(() -> matDef.updateMatParam(param, value));
+            } catch (IllegalArgumentException rejected) {
+                return;
+            }
             previewValues.remove(matParamName);
-            param.setDefaultValue(value);
-            diagram1.synchronizeParameterValue(matParamName, value);
+            diagram1.synchronizeParameterValue(matParamName, param.getDefaultValue());
             refresh();
         }
     }
@@ -993,6 +1045,23 @@ public final class MatDefEditorlElement extends JPanel implements
         if (!editingGraphLayout) {
             metadataSave.schedule(150);
         }
+    }
+
+    private static String constantNameSuffix(String name) {
+        return "__constantNames/" + name;
+    }
+
+    String getConstantDisplayName(String technique, String name) {
+        return metaData.getProperty(technique + "/" + constantNameSuffix(name), "");
+    }
+
+    void renameConstant(ShaderNodePanel node, String displayName) {
+        String technique = diagram1.getCurrentTechniqueName();
+        String suffix = constantNameSuffix(node.getName());
+        runGraphLayoutEdit(suffix, "Rename Constant", () -> {
+            storeGraphLayout(technique + "/" + suffix, displayName);
+            node.setConstantDisplayName(displayName);
+        });
     }
 
     void runInterpolatorEdit(Runnable mutation) {

@@ -332,19 +332,45 @@ public class TexturePanel extends MaterialPropertyWidget implements TextureDropT
     @Override
     protected void readProperty() {
         java.awt.EventQueue.invokeLater(() -> {
-            String prop = property.getValue().trim();
-            flip = false;
-            repeat = false;
-            if (prop.contains(FLIP)) {
-                flip = true;
-                prop = prop.replace(FLIP, EMPTY).trim();
+            String value = property.getValue().trim();
+            String key = extractTextureName(value);
+            String options;
+            int quote = value.indexOf('"');
+            if (quote >= 0) {
+                int close = value.lastIndexOf('"');
+                options = value.substring(0, quote) + " " + value.substring(close + 1);
+            } else {
+                // Legacy declarations can leave spaces in the unquoted asset key.
+                String remaining = value;
+                while (remaining.contains(" ")) {
+                    String option = remaining.substring(0, remaining.indexOf(' '));
+                    if (!option.equals(FLIP) && !option.equals(REPEAT)
+                            && !option.startsWith("Wrap") && !option.startsWith("Min") && !option.startsWith("Mag")) {
+                        break;
+                    }
+                    remaining = remaining.substring(option.length()).trim();
+                }
+                key = remaining;
+                options = value.substring(0, value.length() - key.length());
             }
-            if (prop.contains(REPEAT)) {
-                repeat = true;
-                prop = prop.replace(REPEAT, EMPTY).trim();
+
+            List<String> modifiers = new ArrayList<>(List.of(options.trim().split("\\s+")));
+            modifiers.removeIf(String::isEmpty);
+            flip = modifiers.removeIf(FLIP::equals);
+            // The exporter writes per-axis wrap tokens. Preserve mixed-axis modes verbatim.
+            boolean repeatS = modifiers.contains("WrapRepeat_S");
+            boolean repeatT = modifiers.contains("WrapRepeat_T");
+            boolean conflictingWrap = modifiers.stream().anyMatch(option -> option.startsWith("Wrap")
+                    && !option.equals("WrapRepeat") && !option.equals("WrapRepeat_S")
+                    && !option.equals("WrapRepeat_T") && !option.endsWith("_R"));
+            repeat = !conflictingWrap && (modifiers.contains(REPEAT) || modifiers.contains("WrapRepeat")
+                    || repeatS && repeatT);
+            if (repeat) {
+                modifiers.removeIf(option -> option.equals(REPEAT) || option.equals("WrapRepeat")
+                        || option.equals("WrapRepeat_S") || option.equals("WrapRepeat_T"));
             }
-            textureName = "\"" + extractTextureName(prop) + "\"";
-            extraProperties = prop.replace(textureName, "").trim();
+            textureName = "\"" + key + "\"";
+            extraProperties = String.join(" ", modifiers);
             
 
             jLabel1.setText(property.getName());

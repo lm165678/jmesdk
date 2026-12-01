@@ -96,9 +96,10 @@ public final class NumericConversionPublicationSmoke {
                 }
             }
         }
-        require(!ShaderNodeNumericConversions.required("int", "float")
+        require(ShaderNodeNumericConversions.required("int", "float")
+                && ShaderNodeNumericConversions.required("vec3", "uvec2")
                 && !ShaderNodeNumericConversions.required("mat4", "vec4")
-                && !ShaderNodeNumericConversions.required("sampler2D", "vec4"), "Unsupported implicit casts were enabled");
+                && !ShaderNodeNumericConversions.required("sampler2D", "vec4"), "Numeric or unsupported conversion availability is wrong");
         System.out.println("NUMERIC_CONVERSION_PUBLICATION_PASS cases=8");
         System.exit(0);
     }
