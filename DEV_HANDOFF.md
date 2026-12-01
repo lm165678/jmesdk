@@ -1,3 +1,8 @@
+## 2026-12-01 SDK revision metadata follow-up
+
+- User requested another full local/fork check. Engine dev_feature_rgi remains clean at 143b5037aba227c2053d09c145de4bab47feece0 and matches the remote fork. The only new SDK change is nbproject/project.properties: nbm.revision 2883 -> 2885 and its generated timestamp. This commit preserves that metadata; implementation remains SDK 3aae17556ffc23fb09a2e6bd6e4400e2d120908c paired with engine e96e74e0cdb357eb7a5742c0460ad30472be8b36.
+- No application source changes, builds or runtime tests were needed for this metadata-only submission. No SDK build/export/install/launch was performed. Prior feature status and validation limits remain below.
+
 ## 2026-12-01 Verified fork handoff checkpoint
 
 - Compatible implementation pair: engine `e96e74e0cdb357eb7a5742c0460ad30472be8b36` on `dev_feature_rgi`, SDK `3aae17556ffc23fb09a2e6bd6e4400e2d120908c` on `master`. Both were pushed to the lm165678 GitHub forks and their exact remote branch SHAs read back successfully. Documentation-only commits follow this implementation pair.
