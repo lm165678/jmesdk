@@ -1,3 +1,11 @@
+## 2026-12-01 Verified fork handoff checkpoint
+
+- Compatible implementation pair: engine `e96e74e0cdb357eb7a5742c0460ad30472be8b36` on `dev_feature_rgi`, SDK `3aae17556ffc23fb09a2e6bd6e4400e2d120908c` on `master`. Both were pushed to the lm165678 GitHub forks and their exact remote branch SHAs read back successfully. Documentation-only commits follow this implementation pair.
+- All current tracked modifications and nonignored authored files are included: engine RGI/OpenGL/Vulkan subset, KTX, HorizonAO, examples/tests/tools, roadmap/todo/flowcharts and SDK ShaderNode/texture/thumbnail changes. The seven pinned shaderc binding/native JARs, notices and hashes are tracked under engine native-bundles/shaderc/3.4.3; completeness/checksum verification passed during handoff.
+- On the other machine fetch origin, switch engine to dev_feature_rgi and SDK to master, then pull each branch with --ff-only. Read AGENTS.md -> DEV_HANDOFF.md -> engine RENDERING_QUALITY_ROADMAP.md. Export the paired engine before the user rebuilds SDK/project dependencies. No SDK build/export/install/launch was performed here; no full runtime test suite was rerun for this push.
+- Ignored Gradle/build/dist caches, generated/exported JARs, extracted test templates and temporary diagnostic output are not source handoff payloads. External TestGame scenes/models remain outside these repositories and need their own transfer. Prior validation scope and known baseline failures remain documented below.
+
+
 ## 2026-12-01 Cross-machine source submission
 
 - User authorized committing and pushing all current SDK and engine work. This SDK checkpoint includes ShaderNode texture defaults/typed previews, graph/LIVE fixes, integer ports/constant naming, thumbnail idle rendering and the current project revision metadata. Existing unrelated local work is preserved in the checkpoint.
