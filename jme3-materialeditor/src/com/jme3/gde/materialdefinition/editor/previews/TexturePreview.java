@@ -37,8 +37,10 @@ import com.jme3.gde.materials.multiview.widgets.TexturePanelSquare;
 import com.jme3.shader.ShaderNodeVariable;
 
 /**
- * Component for previewing and changing a default Texture2D value for a
- * MatParam.
+ * Edits the Texture2D default shared by every reference to this parameter.
+ *
+ * <p>第一步：在节点上选择或拖入纹理，并设置 flip / repeat。
+ * 第二步：保存 J3MD。新建材质实例会取保存的默认值；清除纹理可移除此声明的默认值。</p>
  *
  * @author rickard
  */
@@ -55,6 +57,11 @@ public class TexturePreview extends BasePreview {
         texturePanel.registerChangeListener(this);
         add(texturePanel);
         setSize(texturePanel.getPreferredSize());
+    }
+
+    @Override
+    protected void onDefaultValueChanged(String value) {
+        firePropertyChange(MATERIAL_DEFAULT, currentValue(), value);
     }
 
     @Override

@@ -58,6 +58,8 @@ import javax.swing.JLabel;
 import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
 import javax.swing.SwingUtilities;
+import org.openide.DialogDisplayer;
+import org.openide.NotifyDescriptor;
 import org.openide.util.WeakListeners;
 
 /**
@@ -75,6 +77,8 @@ public class ShaderNodePanel extends NodePanel implements InOut,
     private String parameterReferenceId;
     private ShaderNodeDefinition tooltipDefinition;
     private String nodeTooltip;
+    private boolean constant;
+    private String constantDisplayName = "";
     protected Shader.ShaderType shaderType;
     // The Name of the currently active Technique
     private String techName;
@@ -118,7 +122,8 @@ public class ShaderNodePanel extends NodePanel implements InOut,
         String defPath = node.getDefinition().getPath();
         ShaderNodeConstants.Type literalType = ShaderNodeConstants.type(def, defPath);
         BasePreview literal = null;
-        if (literalType != null) {
+        constant = literalType != null;
+        if (constant) {
             try {
                 String value = ShaderNodeConstants.value(node, literalType);
                 literal = new ShaderConstantValue(literalType, value, updated -> {
@@ -133,7 +138,10 @@ public class ShaderNodePanel extends NodePanel implements InOut,
         init(literal == null ? def.getInputs() : List.of(), def.getOutputs(), null, false, literal);
         setToolbar(new ShaderNodeToolBar(this));
         refresh(node);
-        
+        if (constant) {
+            installConstantNameMenu();
+        }
+
         filePaths.addAll(def.getShadersPath());
         filePaths.add(defPath);    
     }
@@ -172,11 +180,48 @@ public class ShaderNodePanel extends NodePanel implements InOut,
 
     @Override
     public void setTitle(String title) {
-        super.setTitle(title);
-        if (nodeTooltip != null) {
+        boolean named = constant && !constantDisplayName.isEmpty();
+        super.setTitle(named ? constantDisplayName : title);
+        if (named) {
+            header.setToolTipText(constantDisplayName);
+            setToolTipText(nodeTooltip);
+        } else if (nodeTooltip != null) {
             setToolTipText(nodeTooltip);
             header.setToolTipText(nodeTooltip);
         }
+    }
+
+    boolean isConstant() {
+        return constant;
+    }
+
+    void setConstantDisplayName(String displayName) {
+        constantDisplayName = displayName;
+        setTitle(getName());
+    }
+
+    /**
+     * 第一步：右键常量节点，选择 Rename Constant…，输入用途名称。
+     * 第二步：确认后图中显示该名称。留空恢复默认标题，Ctrl+Z 可撤销。
+     * 名称随材质图布局保存，着色器标识符与连线使用原有节点名称。
+     */
+    private void installConstantNameMenu() {
+        JMenuItem rename = new JMenuItem("Rename Constant…");
+        rename.addActionListener(event -> {
+            if (getDiagram() instanceof ShaderNodeDiagram graph
+                    && graph.getEditorParent() instanceof MatDefEditorlElement editor) {
+                NotifyDescriptor.InputLine dialog = new NotifyDescriptor.InputLine(
+                        "Display name (empty restores the default)", "Rename Constant");
+                dialog.setInputText(constantDisplayName);
+                if (DialogDisplayer.getDefault().notify(dialog) == NotifyDescriptor.OK_OPTION) {
+                    editor.renameConstant(this, dialog.getInputText().strip());
+                }
+            }
+        });
+        JPopupMenu menu = new JPopupMenu();
+        menu.add(rename);
+        setComponentPopupMenu(menu);
+        header.setInheritsPopupMenu(true);
     }
 
     String parameterReferenceId() {

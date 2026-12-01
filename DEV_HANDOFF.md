@@ -1,3 +1,28 @@
+## 2026-12-01 Cross-machine source submission
+
+- User authorized committing and pushing all current SDK and engine work. This SDK checkpoint includes ShaderNode texture defaults/typed previews, graph/LIVE fixes, integer ports/constant naming, thumbnail idle rendering and the current project revision metadata. Existing unrelated local work is preserved in the checkpoint.
+- Pair with engine branch dev_feature_rgi containing RGI/OpenGL migration, the minimal Vulkan subset, KTX and HorizonAO fixes. Export the matching engine before the user rebuilds SDK/project libraries. No SDK build/export/install/launch or repeat runtime tests were performed for this submission.
+- Existing validation and limits remain in the entries below; final compatible implementation hashes are recorded in the following handoff checkpoint after commits. External TestGame assets and reproducible ignored caches/build outputs require their normal separate transfer/rebuild.
+
+## 2026-12-01 Asset Browser thumbnail idle rendering
+
+- The private offscreen renderer waits for queue notifications after finishing each batch. Enqueue wakes the render thread, and browser close requests context shutdown and wakes an idle thread. The context stays available between batches.
+- Targeted compilation and an isolated Windows SDL/OpenGL 4.3 check on RTX 5060 Ti passed. The idle thread accumulated zero CPU time over 600 ms, then processed a 100-job burst and read back an OpenGL framebuffer. Both idle and active shutdown tests completed. Logs are in the engine checkout's ignored build/shader-node-fixes/thumbnail-idle.log. No installed SDK FPS measurement was taken.
+- SDK source base c8eab7d8 plus local edits. This fix uses the existing engine API and builds with the current exported engine JARs.
+
+## 2026-12-01 Shader Node integer ports and constant names
+
+- The New Shader Node wizard offers ivec2, ivec3 and ivec4 in the shared Inputs and Outputs type list.
+- Right-click a built-in constant and choose Rename Constant to save a display name in the material graph's technique metadata. An empty name restores the original title. The graph uses the original shader identifier and supports Undo/Redo.
+- SDK base c8eab7d8 plus local editor changes. Targeted compilation and isolated Windows Swing verification passed for both type lists, rename, Undo/Redo, reload and clearing the name. Evidence is in the engine checkout's ignored build/shader-node-fixes/constant-names.log. These changes use the existing engine API.
+
+## 2026-11-30 ShaderNode texture defaults and LIVE viewport fixes
+
+- Selecting or dropping a Texture2D on a node commits the default to MaterialParameters. Flip and Repeat use the same edit path, shared and legacy repeated parameter declarations update together, and Clear removes the default. Existing scalar/color preview promotion still works. Newly created J3M files snapshot saved defaults, including texture options. The instance editor recognizes the exporter's WrapRepeat_S and WrapRepeat_T without altering filenames or stripping mixed-axis wrap options.
+- Texture3D selects a project KTX 1 or a DDS volume that the engine supports. TextureArray selects an uncompressed KTX 1 array, or Create Array publishes one independent RGBA8 KTX from same-size PNG/JPEG files, ordered from layer 0. Choose Linear data for normals or masks. Clear removes the binding. Array sampling takes vec3(UV, layer); volume sampling takes normalized XYZ. One-layer arrays are supported. Source image edits require regenerating the array. KTX2 and compressed KTX assets are outside this implementation.
+- Marquee selection includes fully enclosed comment frames so dragging a selected node moves those frames. An inner marquee only selects enclosed nodes. LIVE FS Output tests visibility in scaled viewport coordinates and retains pending-request and offscreen culling.
+- Compatible working-tree bases are SDK c8eab7d8 and engine fd0e1c268. Targeted whole materialeditor compilation and Windows RTX 5060 Ti/OpenGL 4.3 isolated diagnostics verified comment movement, zoomed/panned Time animation, Texture2D default and modifiers written to J3MD and restored on the widget, typed material instance reload, and GPU sampling of a KTX array and volume. Evidence lives in the engine's ignored build/shader-node-fixes directory. NetBeans standalone keymap warnings do not prevent the test. The user owns engine export and the full SDK build. The KTX path requires the matching new engine export and the concurrent RGI work was excluded from the tests.
+
 ## 2026-11-30 Verified full-workspace implementation checkpoint
 
 - Compatible implementation pair: engine 6a8be5e1aaa48cd43b8e824136b5a5737d83f288 (dev_sky_fog_sytem), SDK 1866278eb97f7e02f35f3a63ea5044e8df79c557 (master). Both implementation commits were pushed and read back from https://github.com/lm165678/jmonkeyengine and https://github.com/lm165678/jmesdk. Documentation-only commits may follow this pair.

@@ -819,9 +819,14 @@ public final class MatDefEditorlElement extends JPanel implements
         MatDefBlock matDef = obj.getLookup().lookup(MatDefBlock.class);
         MatParamBlock param = matDef.getMatParam(matParamName);
         if (param != null) {
+            // Older graphs can declare a parameter more than once. The loader uses the last declaration.
+            try {
+                obj.getEditableFile().runGraphEdit(() -> matDef.updateMatParam(param, value));
+            } catch (IllegalArgumentException rejected) {
+                return;
+            }
             previewValues.remove(matParamName);
-            param.setDefaultValue(value);
-            diagram1.synchronizeParameterValue(matParamName, value);
+            diagram1.synchronizeParameterValue(matParamName, param.getDefaultValue());
             refresh();
         }
     }
@@ -993,6 +998,23 @@ public final class MatDefEditorlElement extends JPanel implements
         if (!editingGraphLayout) {
             metadataSave.schedule(150);
         }
+    }
+
+    private static String constantNameSuffix(String name) {
+        return "__constantNames/" + name;
+    }
+
+    String getConstantDisplayName(String technique, String name) {
+        return metaData.getProperty(technique + "/" + constantNameSuffix(name), "");
+    }
+
+    void renameConstant(ShaderNodePanel node, String displayName) {
+        String technique = diagram1.getCurrentTechniqueName();
+        String suffix = constantNameSuffix(node.getName());
+        runGraphLayoutEdit(suffix, "Rename Constant", () -> {
+            storeGraphLayout(technique + "/" + suffix, displayName);
+            node.setConstantDisplayName(displayName);
+        });
     }
 
     void runInterpolatorEdit(Runnable mutation) {

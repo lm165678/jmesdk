@@ -246,6 +246,12 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
             for (ShaderOutputPanel card : stageCards) {
                 selectMarqueePanel(card);
             }
+            // A marquee inside a comment selects its nodes; enclosing the frame also selects the comment.
+            for (ShaderCommentPanel comment : comments) {
+                if (comment.isVisible() && marqueeBounds.contains(comment.getBounds())) {
+                    select(comment, true);
+                }
+            }
             marqueeOrigin = null;
             marqueeBounds = null;
             repaint();
@@ -660,8 +666,11 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
     @Override
     public void addNode(NodePanel node) {
         super.addNode(node);
-        if (node instanceof ShaderNodePanel) {
-            ((ShaderNodePanel)node).setTechName(currentTechniqueName);
+        if (node instanceof ShaderNodePanel panel) {
+            panel.setTechName(currentTechniqueName);
+            if (panel.isConstant() && getEditorParent() instanceof MatDefEditorlElement editor) {
+                panel.setConstantDisplayName(editor.getConstantDisplayName(currentTechniqueName, node.getName()));
+            }
         }
     }
 
@@ -1268,12 +1277,18 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
     }
 
     private String fixNodeName(String name, int count) {
+        String candidate = name + (count == 0 ? "" : count);
         for (NodePanel nodePanel : nodes) {
-            if ((name + (count == 0 ? "" : count)).equals(nodePanel.getName())) {
+            if (candidate.equals(nodePanel.getName())) {
                 return fixNodeName(name, count + 1);
             }
         }
-        return name + (count == 0 ? "" : count);
+        // Keep names held by deleted constants available to Undo only.
+        if (getEditorParent() instanceof MatDefEditorlElement editor
+                && !editor.getConstantDisplayName(currentTechniqueName, candidate).isEmpty()) {
+            return fixNodeName(name, count + 1);
+        }
+        return candidate;
     }
 
     public void addNodesFromDefs(List<ShaderNodeDefinition> defList, String path, Point clickPosition) throws java.io.IOException {

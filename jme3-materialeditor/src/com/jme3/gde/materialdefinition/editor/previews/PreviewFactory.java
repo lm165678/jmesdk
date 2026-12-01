@@ -33,6 +33,7 @@ package com.jme3.gde.materialdefinition.editor.previews;
 
 import com.jme3.gde.core.assets.ProjectAssetManager;
 import com.jme3.shader.ShaderNodeVariable;
+import com.jme3.texture.Texture;
 
 /**
  *
@@ -59,6 +60,10 @@ public class PreviewFactory {
                 return new FloatPreview(output);
             case "sampler2D", "sampler2D|sampler2DShadow":
                 return assets == null ? null : new TexturePreview(output, assets);
+            case "sampler3D":
+                return assets == null ? null : new TypedTexturePreview(output, assets, Texture.Type.ThreeDimensional);
+            case "sampler2DArray", "sampler2DArray|sampler2DArrayShadow":
+                return assets == null ? null : new TypedTexturePreview(output, assets, Texture.Type.TwoDimensionalArray);
             default:
                 return null;
         }

@@ -83,7 +83,8 @@ public class MatPanel extends JPanel implements MouseListener, ComponentListener
 
     /** Refreshes the cached material without recompiling or editing the graph. */
     void refreshOnly() {
-        if (mat != null && isShowing() && !getVisibleRect().isEmpty() && !renderer.isPreviewRequested()) {
+        if (mat != null && isShowing() && ShaderGraphZoom.isVisibleInViewport(this)
+                && !renderer.isPreviewRequested()) {
             renderer.refreshOnly();
         }
     }
