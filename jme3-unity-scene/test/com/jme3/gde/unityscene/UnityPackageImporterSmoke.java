@@ -12,6 +12,24 @@ public final class UnityPackageImporterSmoke {
     public static void main(String[] args) throws Exception {
         Path sandbox = Files.createTempDirectory("unity-import-smoke-");
         Path archive = sandbox.resolve("test.unitypackage");
+        Path legacyArchive = sandbox.resolve("legacy.unitypackage");
+        try (var output = new GZIPOutputStream(Files.newOutputStream(legacyArchive))) {
+            String guid = "0123456789abcdef0123456789abcdef/";
+            entry(output, guid + "pathname", "Assets/Legacy/Texture.png\n22222222222222222222222222222222");
+            entry(output, guid + "asset", "pixels");
+            entry(output, guid + "metaData", "binary\0metadata");
+            entry(output, "11111111111111111111111111111111/pathname",
+                    "Assets/Legacy\n33333333333333333333333333333333");
+            output.write(new byte[1024]);
+        }
+        Path legacy = UnityPackageImporter.unpack(legacyArchive);
+        if (!Files.readString(legacy.resolve("Assets/Legacy/Texture.png.meta"))
+                .contains("guid: 0123456789abcdef0123456789abcdef")
+                || !Files.readString(legacy.resolve("Assets/Legacy/Texture.png.unitymetadata"))
+                        .equals("binary\0metadata")
+                || !Files.readString(legacy.resolve("Assets/Legacy.meta")).contains("folderAsset: yes")) {
+            throw new AssertionError("Legacy metadata or pathname-only folder was not restored");
+        }
         write(archive, "Assets/Scenes/Demo.unity");
         Path first = UnityPackageImporter.unpack(archive);
         Path second = UnityPackageImporter.unpack(archive);

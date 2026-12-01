@@ -9,12 +9,16 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.logging.Logger;
 import java.util.zip.GZIPInputStream;
 
 /**
  * Restores Unity GUID archive entries without overwriting existing project assets.
  * Call on a worker thread. Standard tar regular files/directories are supported;
  * links and extended headers are rejected explicitly. Limits: 100000 entries, 4 GiB.
+ * Legacy metaData is preserved as .unitymetadata. A minimal GUID .meta is
+ * generated from the archive group GUID for indexing; legacy importer settings
+ * require Unity reserialization. Legacy pathname identifier suffixes are ignored.
  * <pre>
  * 第一步：把 .unitypackage 放到项目资产目录。
  * 第二步：右键 Import Unity Package；资源恢复到新建的独立目录，保留 .meta。
@@ -31,20 +35,25 @@ final class UnityPackageImporter {
             extract(archive, staging);
             destination = Files.createTempDirectory(parent, "UnityImport-");
             Set<String> paths = new HashSet<>();
+            Set<String> legacyFolders = new HashSet<>();
+            boolean legacy;
+            try (var groups = Files.list(staging)) {
+                legacy = groups.anyMatch(group -> Files.isRegularFile(group.resolve("metaData")));
+            }
+            if (legacy) {
+                try (var groups = Files.list(staging)) {
+                    for (Path group : (Iterable<Path>) groups::iterator) {
+                        String name = readPathname(group, true);
+                        for (int slash = name.lastIndexOf('/'); slash > 0; slash = name.lastIndexOf('/', slash - 1)) {
+                            legacyFolders.add(name.substring(0, slash));
+                        }
+                    }
+                }
+            }
             int restored = 0;
             try (var groups = Files.list(staging)) {
                 for (Path group : (Iterable<Path>) groups::iterator) {
-                    Path pathname = group.resolve("pathname");
-                    if (!Files.isRegularFile(pathname) || Files.size(pathname) > 32768) {
-                        throw new IOException("Missing or oversized Unity pathname: " + group.getFileName());
-                    }
-                    String name = Files.readString(pathname, StandardCharsets.UTF_8).strip();
-                    // Some Unity exporters append a separate "00" terminator line.
-                    name = name.replaceFirst("\\r?\\n00$", "");
-                    if (name.startsWith("ProjectSettings/") || name.startsWith("Packages/")) {
-                        // These are Unity project configuration, not JME assets.
-                        continue;
-                    }
+                    String name = readPathname(group, legacy);
                     if (name.startsWith("ProjectSettings/") || name.startsWith("Packages/")) {
                         // These are Unity project configuration, not JME assets.
                         continue;
@@ -65,6 +74,28 @@ final class UnityPackageImporter {
                     Files.createDirectories(target.getParent());
                     Path asset = group.resolve("asset");
                     Path meta = group.resolve("asset.meta");
+                    Path legacyMeta = group.resolve("metaData");
+                    boolean folder = !Files.isRegularFile(asset) && legacyFolders.contains(name);
+                    if (!Files.isRegularFile(meta) && (Files.isRegularFile(legacyMeta) || folder)) {
+                        String guid = group.getFileName().toString();
+                        if (Files.isRegularFile(asset)) {
+                            Files.copy(asset, target);
+                        } else if (folder) {
+                            Files.createDirectories(target);
+                        } else {
+                            throw new IOException("Missing legacy asset data for " + name);
+                        }
+                        Files.writeString(target.resolveSibling(target.getFileName() + ".meta"),
+                                "# Legacy Unity package: importer settings are preserved in .unitymetadata\n"
+                                + "fileFormatVersion: 2\nguid: " + guid + "\n"
+                                + (folder ? "folderAsset: yes\n" : ""), StandardCharsets.UTF_8,
+                                java.nio.file.StandardOpenOption.CREATE_NEW);
+                        if (Files.isRegularFile(legacyMeta)) {
+                            Files.copy(legacyMeta, target.resolveSibling(target.getFileName() + ".unitymetadata"));
+                        }
+                        restored++;
+                        continue;
+                    }
                     if (!Files.isRegularFile(meta)) {
                         throw new IOException("Missing .meta for " + name);
                     }
@@ -82,6 +113,12 @@ final class UnityPackageImporter {
             }
             if (restored == 0) {
                 throw new IOException("The Unity package contains no assets.");
+            }
+            if (legacy) {
+                Logger.getLogger(UnityPackageImporter.class.getName()).warning(
+                        "[Unity import] Legacy binary metaData restored with GUID-only .meta sidecars. "
+                        + "Original settings are in .unitymetadata; reserialize in Unity to recover importer settings. "
+                        + "Binary materials/prefabs still require text conversion. Output: " + destination);
             }
             return destination;
         } catch (IOException | RuntimeException ex) {
@@ -146,7 +183,7 @@ final class UnityPackageImporter {
                     input.skipNBytes(size + (512 - size % 512) % 512);
                     continue;
                 }
-                if ((type != 0 && type != '0') || !name.matches("[0-9a-fA-F]{32}/(asset|asset.meta|pathname|preview.png)")) {
+                if ((type != 0 && type != '0') || !name.matches("[0-9a-fA-F]{32}/(asset|asset.meta|metaData|pathname|preview.png)")) {
                     throw new IOException("Unsupported Unity tar entry: " + name + " (type " + type + ")");
                 }
                 Path target = staging.resolve(name);
@@ -177,6 +214,19 @@ final class UnityPackageImporter {
             end++;
         }
         return new String(data, start, end - start, StandardCharsets.UTF_8);
+    }
+
+    private static String readPathname(Path group, boolean legacy) throws IOException {
+        Path pathname = group.resolve("pathname");
+        if (!Files.isRegularFile(pathname) || Files.size(pathname) > 32768) {
+            throw new IOException("Missing or oversized Unity pathname: " + group.getFileName());
+        }
+        String value = Files.readString(pathname, StandardCharsets.UTF_8).strip();
+        if (legacy) {
+            // Older exports append a metadata identifier after the asset path.
+            value = value.replaceFirst("\\r?\\n[0-9a-fA-F]{32}$", "");
+        }
+        return value.replaceFirst("\\r?\\n00$", "");
     }
 
     private static long octal(byte[] data, int start, int length) throws IOException {

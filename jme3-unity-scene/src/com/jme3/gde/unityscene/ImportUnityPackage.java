@@ -49,9 +49,11 @@ public final class ImportUnityPackage implements ActionListener {
                 Path root = UnityPackageImporter.unpack(file.toPath());
                 FileUtil.refreshFor(root.getParent().toFile());
                 List<SpatialAssetDataObject> scenes = new ArrayList<>();
+                boolean[] legacy = {false};
                 try (var files = Files.walk(root)) {
                     for (Path path : (Iterable<Path>) files.filter(Files::isRegularFile).sorted()::iterator) {
                         String name = path.getFileName().toString();
+                        legacy[0] |= name.endsWith(".unitymetadata");
                         if (name.endsWith(".unity") || name.endsWith(".prefab")) {
                             var object = FileUtil.toFileObject(path.toFile());
                             if (object != null && DataObject.find(object) instanceof SpatialAssetDataObject) {
@@ -62,6 +64,11 @@ public final class ImportUnityPackage implements ActionListener {
                 }
                 SwingUtilities.invokeLater(() -> {
                     String message = "Imported into:\n" + root + "\n";
+                    if (legacy[0]) {
+                        message += "Legacy Unity metadata was preserved in .unitymetadata files.\n"
+                                + "Generated .meta files contain GUIDs only. Reimport in Unity and reserialize\n"
+                                + "to recover importer settings or convert binary materials/prefabs.\n\n";
+                    }
                     if (scenes.isEmpty()) {
                         JOptionPane.showMessageDialog(null, message
                                 + "No .unity/.prefab files found. Convert supported models individually.");
