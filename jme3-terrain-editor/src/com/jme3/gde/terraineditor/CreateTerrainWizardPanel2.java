@@ -49,6 +49,7 @@ import org.openide.util.HelpCtx;
 public class CreateTerrainWizardPanel2 implements WizardDescriptor.Panel {
 
     private int terrainTotalSize;
+    private float vertexSpacing;
     private AbstractHeightMap heightmap;
 
     /**
@@ -135,6 +136,8 @@ public class CreateTerrainWizardPanel2 implements WizardDescriptor.Panel {
     public void readSettings(Object settings) {
         WizardDescriptor wiz = (WizardDescriptor) settings;
         terrainTotalSize = (Integer)wiz.getProperty("totalSize");
+        Number spacing = (Number) wiz.getProperty("vertexSpacing");
+        vertexSpacing = spacing == null ? 1f : spacing.floatValue();
     }
 
     @Override
@@ -145,7 +148,9 @@ public class CreateTerrainWizardPanel2 implements WizardDescriptor.Panel {
         WizardDescriptor wiz = (WizardDescriptor) settings;
         wiz.putProperty("heightMapSmooth", 0f);
         
-        if ("Flat".equals(comp.getHeightmapTypeComboBox().getSelectedItem()) ) {
+        if ("Built-in template".equals(comp.getHeightmapTypeComboBox().getSelectedItem())) {
+            heightmap = comp.templateHeightmap(terrainTotalSize, vertexSpacing);
+        } else if ("Flat".equals(comp.getHeightmapTypeComboBox().getSelectedItem()) ) {
             heightmap = new FlatHeightmap(terrainTotalSize);
         }
         else if ("Image Based".equals(comp.getHeightmapTypeComboBox().getSelectedItem()) ) {

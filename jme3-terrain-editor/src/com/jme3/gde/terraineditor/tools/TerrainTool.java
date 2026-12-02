@@ -42,6 +42,8 @@ import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
+import com.jme3.terrain.Terrain;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Sphere;
@@ -80,7 +82,8 @@ public abstract class TerrainTool {
     private boolean doStraightline = false;
     private Vector3f startPress;
     private Vector3f axis;
-    private Meshes mesh;
+    private Meshes mesh = Meshes.Sphere;
+    private Terrain outlineTerrain;
     private final Map<Vector3f, Float> cachedMap = new HashMap<Vector3f, Float>(); // caching only
     private boolean primary = true;
     
@@ -154,7 +157,7 @@ public abstract class TerrainTool {
      * Location of the primary editor marker
      */
     public Vector3f getMarkerPrimaryLocation() {
-        if (markerPrimary != null)
+        if (markerPrimary != null && markerPrimary.getLocalCullHint() != Spatial.CullHint.Always)
             return markerPrimary.getLocalTranslation();
         else
             return null;
@@ -166,6 +169,11 @@ public abstract class TerrainTool {
      */
     public void markerMoved(Vector3f newLoc) {
         if (markerPrimary != null) {
+            if (newLoc == null) {
+                markerPrimary.setCullHint(Spatial.CullHint.Always);
+                return;
+            }
+            markerPrimary.setCullHint(Spatial.CullHint.Inherit);
             if (!useStraightLine() || (!doStraightline && useStraightLine()))
                 markerPrimary.setLocalTranslation(newLoc); // if we're not using the straight line feature or the key isn't pressed
             else {
@@ -203,7 +211,7 @@ public abstract class TerrainTool {
         this.radius = maxToolSize*radius;
         
         if (markerPrimary != null) {
-            updateOutline(null);
+            updateOutline(outlineTerrain);
         }
     }
     
@@ -214,13 +222,13 @@ public abstract class TerrainTool {
     public void setMesh(Meshes mesh) {
         this.mesh = mesh;
         if (markerPrimary != null) {
-            markerPrimary.setMesh(new TerrainBrushOutline());
-            updateOutline(null);
+            updateOutline(outlineTerrain);
         }
     }
 
     /** Called on the scene thread after moving the brush; does not change stroke falloff. */
-    public void updateOutline(com.jme3.terrain.Terrain terrain) {
+    public void updateOutline(Terrain terrain) {
+        outlineTerrain = terrain;
         if (markerPrimary != null && markerPrimary.getMesh() instanceof TerrainBrushOutline outline) {
             outline.update(radius, mesh == Meshes.Box, markerPrimary.getLocalTranslation(), terrain);
         }
@@ -245,15 +253,20 @@ public abstract class TerrainTool {
      */
     public void addMarkerPrimary(Node parent) {
         if (markerPrimary == null) {
-            markerPrimary = new Geometry("edit marker primary");
-            setMesh(Meshes.Sphere);
+            markerPrimary = new Geometry("edit marker primary", new TerrainBrushOutline());
+            updateOutline(null);
             Material mat = new Material(manager, "Common/MatDefs/Misc/Unshaded.j3md");
             mat.getAdditionalRenderState().setWireframe(false);
             mat.getAdditionalRenderState().setLineWidth(2f);
+            // The editor tools viewport preserves scene depth. Keep the active outline
+            // visible even when its heightfield segments intersect the rendered terrain LOD.
+            mat.getAdditionalRenderState().setDepthTest(false);
+            mat.getAdditionalRenderState().setDepthWrite(false);
             markerPrimary.setMaterial(mat);
             markerPrimary.setLocalTranslation(0,0,0);
             mat.setColor("Color", ColorRGBA.LightGray);
         }
+        markerPrimary.setCullHint(Spatial.CullHint.Always);
         parent.attachChild(markerPrimary);
     }
     
@@ -280,6 +293,7 @@ public abstract class TerrainTool {
      * Remove the markers from the scene.
      */
     public void hideMarkers() {
+        outlineTerrain = null;
         if (markerPrimary != null)
             markerPrimary.removeFromParent();
         if (markerSecondary != null)

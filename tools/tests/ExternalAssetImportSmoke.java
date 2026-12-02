@@ -24,7 +24,9 @@ public final class ExternalAssetImportSmoke {
     public static final class TestDialogs extends DialogDisplayer {
         boolean cancel;
         boolean retain;
+        boolean applySameType;
         int dialogs;
+        int applyOffered;
         final List<String> errors = new ArrayList<>();
         @Override public Object notify(NotifyDescriptor descriptor) {
             if (descriptor.getMessageType() == NotifyDescriptor.ERROR_MESSAGE) {
@@ -34,7 +36,21 @@ public final class ExternalAssetImportSmoke {
             check(SwingUtilities.isEventDispatchThread(), "Dialog outside EDT");
             dialogs++;
             configure(descriptor.getMessage());
-            return cancel ? NotifyDescriptor.CANCEL_OPTION : NotifyDescriptor.OK_OPTION;
+            if (cancel) {
+                return NotifyDescriptor.CANCEL_OPTION;
+            }
+            Object[] options = descriptor.getOptions();
+            if (options != null) {
+                for (Object option : options) {
+                    if (com.jme3.gde.core.util.EditorMessages.text("ConvertApplyToSameType").equals(option)) {
+                        applyOffered++;
+                        if (applySameType) {
+                            return option;
+                        }
+                    }
+                }
+            }
+            return NotifyDescriptor.OK_OPTION;
         }
         private void configure(Object object) {
             if (object instanceof JCheckBox box) {
@@ -60,6 +76,49 @@ public final class ExternalAssetImportSmoke {
             throw new AssertionError(message);
         }
     }
+    private static void verifyBatchOptions(Method run, ProjectAssetManager manager, Path root, Path source,
+            Path image, Path model) throws Exception {
+        Path secondModel = Files.copy(model, source.resolve("batch-b.obj"));
+        Path firstModel = Files.copy(model, source.resolve("batch-a.obj"));
+        Path firstImage = Files.copy(image, source.resolve("batch-a.png"));
+        Path secondImage = source.resolve("batch-b.jpg");
+        ImageIO.write(new BufferedImage(9, 7, BufferedImage.TYPE_INT_RGB), "jpg", secondImage.toFile());
+        int before = DIALOGS.dialogs;
+        int offered = DIALOGS.applyOffered;
+        DIALOGS.applySameType = true;
+        DIALOGS.retain = true;
+        run.invoke(null, manager, manager.getAssetFolder(),
+                List.of(firstImage, firstModel, secondImage, secondModel), false);
+        check(DIALOGS.dialogs == before + 2 && DIALOGS.applyOffered == offered + 2,
+                "Expected one dialog per eligible type");
+        check(Files.exists(root.resolve("batch-a.j3o")) && Files.exists(root.resolve("batch-b.j3o"))
+                && Files.exists(root.resolve("batch-a.obj")) && Files.exists(root.resolve("batch-b.obj")),
+                "Batch model options did not preserve both originals");
+        check(Files.exists(root.resolve("batch-a.png")) && Files.exists(root.resolve("batch-b.jpg")),
+                "Batch texture options did not preserve both originals");
+        checkDdsSize(root.resolve("batch-a.png.dds"), 16, 8);
+        checkDdsSize(root.resolve("batch-b.jpg.dds"), 16, 8);
+
+        DIALOGS.applySameType = false;
+        DIALOGS.retain = false;
+        before = DIALOGS.dialogs;
+        offered = DIALOGS.applyOffered;
+        Path nextFirst = Files.copy(secondImage, source.resolve("next-a.jpg"));
+        Path nextSecond = Files.copy(firstImage, source.resolve("next-b.png"));
+        run.invoke(null, manager, manager.getAssetFolder(), List.of(nextFirst, nextSecond), false);
+        check(DIALOGS.dialogs == before + 2 && DIALOGS.applyOffered == offered + 1,
+                "OK must show the next prompt, and a new batch must start clean");
+        check(!Files.exists(root.resolve("next-a.jpg")) && !Files.exists(root.resolve("next-b.png")),
+                "Original retention leaked into the new batch");
+        checkDdsSize(root.resolve("next-a.jpg.dds"), 9, 7);
+        checkDdsSize(root.resolve("next-b.png.dds"), 16, 8);
+    }
+
+    private static void checkDdsSize(Path path, int width, int height) throws Exception {
+        var header = java.nio.ByteBuffer.wrap(Files.readAllBytes(path)).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        check(header.getInt(12) == height && header.getInt(16) == width, "Unexpected DDS dimensions: " + path);
+    }
+
     private static void verifyInternalCopy(Path root, Path input, ProjectAssetManager manager) throws Exception {
         Files.copy(input, root.resolve("original.png"));
         FileUtil.refreshFor(root.toFile());
@@ -91,6 +150,11 @@ public final class ExternalAssetImportSmoke {
             check(Files.mismatch(input, root.resolve("copies/original.png")) == -1,
                     "Native copy changed image contents");
 
+            // A late directory scan must also preserve terrain-tool PNG outputs.
+            var weights = FileUtil.createData(assetRoot, "Textures/terrain-alpha/template-test-0.png");
+            try (var stream = weights.getOutputStream()) {
+                stream.write(Files.readAllBytes(input));
+            }
             // Wait for the same watcher to convert a genuine disk addition.
             var diskFile = assetRoot.createData("clipboard-control.png");
             try (var stream = diskFile.getOutputStream()) {
@@ -101,6 +165,9 @@ public final class ExternalAssetImportSmoke {
                 Thread.sleep(50);
             }
             check(Files.exists(root.resolve("clipboard-control.png.dds")), "External disk import stopped working");
+            check(Files.exists(root.resolve("Textures/terrain-alpha/template-test-0.png"))
+                    && !Files.exists(root.resolve("Textures/terrain-alpha/template-test-0.png.dds")),
+                    "Editable terrain weights were converted by watcher");
             check(Files.exists(root.resolve("copies/original.png"))
                     && !Files.exists(root.resolve("copies/original.png.dds")), "SDK copy was converted by watcher");
         } finally {
@@ -158,6 +225,7 @@ public final class ExternalAssetImportSmoke {
             }
             check(Files.exists(root.resolve("independent.png.dds")), "Mixed texture missing");
             check(DIALOGS.dialogs == before + 2, "Mixed batch dialog count");
+            verifyBatchOptions(run, manager, root, source, input, obj);
             com.jme3.scene.Spatial loaded = manager.loadModel("triangle.j3o");
             com.jme3.scene.AssetLinkNode link = new com.jme3.scene.AssetLinkNode();
             link.attachLinkedChild(loaded, new com.jme3.asset.ModelKey("triangle.j3o"));

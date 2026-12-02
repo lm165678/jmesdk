@@ -103,7 +103,9 @@ public class AddTerrainAction extends AbstractNewSpatialWizardAction {
         Number spacing = (Number) wizardDescriptor.getProperty("vertexSpacing");
         return doCreateTerrain(parent, totalSize, patchSize, alphaTextureSize, heightmapData,
                 sceneName, selectedNode, spacing == null ? 1f : spacing.floatValue(),
-                Boolean.TRUE.equals(wizardDescriptor.getProperty("legacyMaterial")));
+                Boolean.TRUE.equals(wizardDescriptor.getProperty("legacyMaterial")),
+                heightmap instanceof TerrainTemplate.Heightmap template ? template : null,
+                !Boolean.FALSE.equals(wizardDescriptor.getProperty("advancedMaterial")));
     }
 
 
@@ -131,6 +133,30 @@ public class AddTerrainAction extends AbstractNewSpatialWizardAction {
     protected Spatial doCreateTerrain(Node parent, int totalSize, int patchSize,
             int alphaTextureSize, float[] heightmapData, String sceneName,
             org.openide.nodes.Node selectedNode, float vertexSpacing, boolean legacyMaterial) throws IOException {
+        return doCreateTerrain(parent, totalSize, patchSize, alphaTextureSize, heightmapData, sceneName,
+                selectedNode, vertexSpacing, legacyMaterial, null);
+    }
+
+    protected Spatial doCreateTerrain(Node parent, int totalSize, int patchSize,
+            int alphaTextureSize, float[] heightmapData, String sceneName,
+            org.openide.nodes.Node selectedNode, float vertexSpacing, boolean legacyMaterial,
+            TerrainTemplate.Heightmap template) throws IOException {
+        return doCreateTerrain(parent, totalSize, patchSize, alphaTextureSize, heightmapData, sceneName,
+                selectedNode, vertexSpacing, legacyMaterial, template, true);
+    }
+
+    /**
+     * 第一步：向导默认选中 Advanced；取消后使用普通 PBR，legacy 仍有优先权。
+     * 第二步：DDS 图层保留源 key，数组随 J3O 重建，不重复保存纹理像素。
+     * Scene-thread creation; compatible array sizes/formats/mips are required.
+     */
+    protected Spatial doCreateTerrain(Node parent, int totalSize, int patchSize,
+            int alphaTextureSize, float[] heightmapData, String sceneName,
+            org.openide.nodes.Node selectedNode, float vertexSpacing, boolean legacyMaterial,
+            TerrainTemplate.Heightmap template, boolean advancedMaterial) throws IOException {
+        if (template != null) {
+            legacyMaterial = false;
+        }
         final ProjectAssetManager manager = selectedNode.getLookup().lookup(ProjectAssetManager.class);
 
         Terrain terrain = new TerrainQuad("terrain-"+sceneName, patchSize, totalSize, heightmapData); //TODO make this pluggable for different Terrain implementations
@@ -142,76 +168,75 @@ public class AddTerrainAction extends AbstractNewSpatialWizardAction {
         if (manager != null) {
             assetFolder = manager.getAssetFolderName();
 
-        // write out 3 alpha blend images
-        for (int i=0; i<TerrainEditorController.NUM_ALPHA_TEXTURES; i++) {
-            BufferedImage alphaBlend = new BufferedImage(alphaTextureSize, alphaTextureSize, BufferedImage.TYPE_INT_ARGB);
-            if (i == 0) {
-                // the first alpha level should be opaque so we see the first texture over the whole terrain
-                for (int h=0; h<alphaTextureSize; h++)
-                    for (int w=0; w<alphaTextureSize; w++)
-                        alphaBlend.setRGB(w, h, 0x00FF0000);//argb
-            }
-            File textureFolder = new File(assetFolder + "/Textures/");
-            if (!textureFolder.exists()) {
-                if (!textureFolder.mkdir()) {
-                    throw new IOException("Could not create the Texture Folder (assets/Textures)!");
+        if (template == null) {
+            // write out 3 alpha blend images
+            for (int i=0; i<TerrainEditorController.NUM_ALPHA_TEXTURES; i++) {
+                BufferedImage alphaBlend = new BufferedImage(alphaTextureSize, alphaTextureSize, BufferedImage.TYPE_INT_ARGB);
+                if (i == 0) {
+                    // the first alpha level should be opaque so we see the first texture over the whole terrain
+                    for (int h=0; h<alphaTextureSize; h++)
+                        for (int w=0; w<alphaTextureSize; w++)
+                            alphaBlend.setRGB(w, h, 0x00FF0000);//argb
+                }
+                File textureFolder = new File(assetFolder + "/Textures/");
+                if (!textureFolder.exists()) {
+                    if (!textureFolder.mkdir()) {
+                        throw new IOException("Could not create the Texture Folder (assets/Textures)!");
+                    }
+                }
+
+                File alphaFolder = new File(assetFolder + "/Textures/terrain-alpha/");
+                if (!alphaFolder.exists()) {
+                    if (!alphaFolder.mkdir()) {
+                        throw new IOException("Could not create the Terrain Alpha Folder (assets/Textures/terrain-alpha)!");
+                    }
+                }
+                String alphaBlendFileName = "Textures/terrain-alpha/"+sceneName+"-"+((Node)terrain).getName()+"-alphablend"+i+".png";
+                File alphaImageFile = new File(assetFolder, alphaBlendFileName);
+                ImageIO.write(alphaBlend, "png", alphaImageFile);
+                Texture tex = manager.loadAsset(new TextureKey(alphaBlendFileName, false));
+                switch (i) {
+                    case 0:
+                        mat.setTexture("AlphaMap", tex);
+                        break;
+                    case 1:
+                        mat.setTexture("AlphaMap_1", tex);
+                        break;
+                    case 2:
+                        mat.setTexture("AlphaMap_2", tex);
+                        break;
+                    default:
+                        break;
                 }
             }
 
-            File alphaFolder = new File(assetFolder + "/Textures/terrain-alpha/");
-            if (!alphaFolder.exists()) {
-                if (!alphaFolder.mkdir()) {
-                    throw new IOException("Could not create the Terrain Alpha Folder (assets/Textures/terrain-alpha)!");
-                }
+            // Use the bundled, corrected DDS directly. A generated JPG would be
+            // mistaken for a newly imported external image and lose its saved key.
+            Texture dirtTexture = TerrainTemplate.defaultSurface(manager);
+            if (legacyMaterial) {
+                mat.setTexture("DiffuseMap", dirtTexture);
+                mat.setFloat("DiffuseMap_0_scale", TerrainEditorController.DEFAULT_TEXTURE_SCALE);
+                mat.setBoolean("WardIso", false);
+                mat.setFloat("Shininess", 32f);
+            } else {
+                mat.setTexture("AlbedoMap_0", dirtTexture);
+                mat.setFloat("AlbedoMap_0_scale", TerrainEditorController.DEFAULT_TEXTURE_SCALE);
+                mat.setFloat("Roughness_0", 0.85f);
+                mat.setFloat("Metallic_0", 0f);
             }
-            String alphaBlendFileName = "Textures/terrain-alpha/"+sceneName+"-"+((Node)terrain).getName()+"-alphablend"+i+".png";
-            File alphaImageFile = new File(assetFolder, alphaBlendFileName);
-            ImageIO.write(alphaBlend, "png", alphaImageFile);
-            Texture tex = manager.loadAsset(new TextureKey(alphaBlendFileName, false));
-            switch (i) {
-                case 0:
-                    mat.setTexture("AlphaMap", tex);
-                    break;
-                case 1:
-                    mat.setTexture("AlphaMap_1", tex);
-                    break;
-                case 2:
-                    mat.setTexture("AlphaMap_2", tex);
-                    break;
-                default:
-                    break;
-            }
-        }
 
-        Texture defaultTexture = manager.loadTexture(TerrainEditorController.DEFAULT_TERRAIN_TEXTURE);
-
-        // copy the default texture to the assets folder if it doesn't exist there yet
-        String dirtTextureName = "Textures/dirt.jpg";
-        File dirtTextureFile = new File(assetFolder, dirtTextureName);
-        if (!dirtTextureFile.exists()) {
-            BufferedImage bi = ImageToAwt.convert(defaultTexture.getImage(), false, true, 0);
-            ImageIO.write(bi, "jpg", dirtTextureFile);
         }
-        // give the first layer default texture
-        Texture dirtTexture = manager.loadTexture(dirtTextureName);
-        dirtTexture.setWrap(WrapMode.Repeat);
-        if (legacyMaterial) {
-            mat.setTexture("DiffuseMap", dirtTexture);
-            mat.setFloat("DiffuseMap_0_scale", TerrainEditorController.DEFAULT_TEXTURE_SCALE);
-            mat.setBoolean("WardIso", false);
-            mat.setFloat("Shininess", 32f);
-        } else {
-            mat.setTexture("AlbedoMap_0", dirtTexture);
-            mat.setFloat("AlbedoMap_0_scale", TerrainEditorController.DEFAULT_TEXTURE_SCALE);
-            mat.setFloat("Roughness_0", 0.85f);
-            mat.setFloat("Metallic_0", 0f);
-        }
-
         ((Node)terrain).setMaterial(mat);
         ((Node)terrain).setModelBound(new BoundingBox());
         ((Node)terrain).updateModelBound();
         ((Node)terrain).setLocalTranslation(0, 0, 0);
         ((Node)terrain).setLocalScale(vertexSpacing, 1f, vertexSpacing);
+        if (template != null) {
+            template.template().apply((TerrainQuad) terrain, manager, alphaTextureSize, template.gain());
+        }
+        if (!legacyMaterial && advancedMaterial) {
+            ((TerrainQuad) terrain).setMaterial(TerrainMaterialSupport.advanced(terrain.getMaterial(), manager));
+        }
 
         // add the lod control
         TerrainLodControl control = new TerrainLodControl(terrain, SceneApplication.getApplication().getCamera());

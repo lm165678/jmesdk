@@ -1,0 +1,98 @@
+[
+  {
+    "id": "desert",
+    "size": 513,
+    "byteOrder": "big-endian",
+    "encoding": "unsigned normalized 16-bit",
+    "sha256": "0a166e9c2d7ae792beed8c748aca44021dd9f9dcdae40c43b0c4d1fc1b87695e",
+    "reliefRatio": 0.12,
+    "source": "procedural, deterministic sine ridges"
+  },
+  {
+    "id": "grand-canyon",
+    "size": 513,
+    "byteOrder": "big-endian",
+    "encoding": "unsigned normalized 16-bit",
+    "sha256": "3302a55a43c5d1e7932e5e7eba8bb94fb0dda08e8f3c335af346d44f56ec2380",
+    "reliefRatio": 0.11437643868582589,
+    "source": {
+      "href": "https://elevation.nationalmap.gov/arcgis/rest/directories/elevation_output/3DEPElevation_ImageServer/_ags_0f93dd49_2bc7_4149_9e66_b30282d7c318.tif",
+      "width": 513,
+      "height": 513,
+      "extent": {
+        "xmin": -12487578.392728683,
+        "ymin": 4305726.481531719,
+        "xmax": -12470251.443123251,
+        "ymax": 4323053.43113715,
+        "spatialReference": {
+          "wkid": 102100,
+          "latestWkid": 3857
+        }
+      },
+      "scale": 0,
+      "request": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?bbox=-12487578.392728683%2C4305726.481531719%2C-12470251.443123251%2C4323053.43113715&bboxSR=3857&imageSR=3857&size=513%2C513&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&renderingRule=%7B%22rasterFunction%22%3A+%22None%22%7D&f=json",
+      "physicalWidthMeters": 14000
+    }
+  },
+  {
+    "id": "st-helens",
+    "size": 513,
+    "byteOrder": "big-endian",
+    "encoding": "unsigned normalized 16-bit",
+    "sha256": "7dfcd5c54a8f18cdb674954ee881dbe5297e4ffaab12fa5f78a777a770918071",
+    "reliefRatio": 0.1415266854422433,
+    "source": {
+      "href": "https://elevation.nationalmap.gov/arcgis/rest/directories/elevation_output/3DEPElevation_ImageServer/_ags_853e3559_6ced_4d80_814e_7a6d3c3b9a9f.tif",
+      "width": 513,
+      "height": 513,
+      "extent": {
+        "xmin": -13611128.899586026,
+        "ymin": 5802343.976878107,
+        "xmax": -13590901.870658306,
+        "ymax": 5822571.005805826,
+        "spatialReference": {
+          "wkid": 102100,
+          "latestWkid": 3857
+        }
+      },
+      "scale": 0,
+      "request": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?bbox=-13611128.899586024%2C5802343.976878107%2C-13590901.870658306%2C5822571.005805826&bboxSR=3857&imageSR=3857&size=513%2C513&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&renderingRule=%7B%22rasterFunction%22%3A+%22None%22%7D&f=json",
+      "physicalWidthMeters": 14000
+    }
+  },
+  {
+    "id": "yosemite",
+    "size": 513,
+    "byteOrder": "big-endian",
+    "encoding": "unsigned normalized 16-bit",
+    "sha256": "952ae770b436e90236dd5d44ba452eb2b02c2c0c2372734a8e0109817d6de551",
+    "reliefRatio": 0.13080242919921875,
+    "source": {
+      "href": "https://elevation.nationalmap.gov/arcgis/rest/directories/elevation_output/3DEPElevation_ImageServer/_ags_64e615c1_7a9e_44ae_96be_6e723d23617f.tif",
+      "width": 513,
+      "height": 513,
+      "extent": {
+        "xmin": -13319173.022095818,
+        "ymin": 4536580.833609271,
+        "xmax": -13303996.396023488,
+        "ymax": 4551757.459681601,
+        "spatialReference": {
+          "wkid": 102100,
+          "latestWkid": 3857
+        }
+      },
+      "scale": 0,
+      "request": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?bbox=-13319173.022095816%2C4536580.833609271%2C-13303996.396023488%2C4551757.459681601&bboxSR=3857&imageSR=3857&size=513%2C513&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&renderingRule=%7B%22rasterFunction%22%3A+%22None%22%7D&f=json",
+      "physicalWidthMeters": 12000
+    }
+  },
+  {
+    "id": "grassland",
+    "size": 513,
+    "byteOrder": "big-endian",
+    "encoding": "unsigned normalized 16-bit",
+    "sha256": "2809f1cbca058779fe63ede3521c140af61806fdd554676c5c65cfabf5ff86b3",
+    "reliefRatio": 0.06567857123531562,
+    "source": "procedural deterministic broad hills around a flat basin; not geographic DEM"
+  }
+]

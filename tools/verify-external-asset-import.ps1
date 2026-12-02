@@ -9,12 +9,15 @@ if (!$jdk) { $jdk = 'C:/Users/JohnKkk/.gradle/jdks/eclipse_adoptium-25-amd64-win
 Push-Location $root
 try {
     $output = 'build/asset-import-check'
-    New-Item -ItemType Directory -Force $output | Out-Null
+    $bundleOutput = Join-Path $output 'com/jme3/gde/core/util'
+    New-Item -ItemType Directory -Force $bundleOutput | Out-Null
+    Copy-Item 'jme3-core/src/com/jme3/gde/core/util/Bundle.properties' $bundleOutput
     $classpath = (Get-ChildItem build/cluster,netbeans -Filter *.jar -Recurse | ForEach-Object { $_.FullName.Replace('\','/') }) -join ';'
     $engine = '../jmonkeyengine'
     if (!(Test-Path $engine)) { $engine = '../JMESources' }
     $sources = @(
         'jme3-core/src/com/jme3/gde/core/assets/ExternalAssetImport.java',
+        'jme3-core/src/com/jme3/gde/core/assets/ImportBatchPrompt.java',
         'jme3-core/src/com/jme3/gde/core/assets/ModelConversionOptions.java',
         'jme3-core/src/com/jme3/gde/core/assets/ModelConversionPreparation.java',
         'jme3-core/src/com/jme3/gde/core/assets/ModelTexturePreparation.java',

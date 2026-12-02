@@ -16,6 +16,7 @@ import javax.swing.JTextField;
  */
 public final class CreateTerrainVisualPanel1 extends JPanel {
     private final JTextField vertexSpacing = new JTextField("1.0");
+    private final javax.swing.JCheckBox advancedMaterial = new javax.swing.JCheckBox("Use AdvancedPBRTerrain", true);
     private final javax.swing.JCheckBox legacyMaterial = new javax.swing.JCheckBox(TerrainMessages.text("legacyMaterial"));
 
     /** Creates new form CreateTerrainVisualPanel1 */
@@ -44,7 +45,12 @@ public final class CreateTerrainVisualPanel1 extends JPanel {
         fields.add(new javax.swing.JLabel("Vertex spacing (world units)"));
         fields.add(vertexSpacing);
         fields.add(new javax.swing.JLabel("Material"));
-        fields.add(legacyMaterial);
+        JPanel materialChoices = new JPanel(new java.awt.GridLayout(0, 1));
+        materialChoices.add(advancedMaterial);
+        materialChoices.add(legacyMaterial);
+        advancedMaterial.setToolTipText("Default: texture-array PBR terrain. Uncheck for ordinary PBRTerrain. Array layers must share size, format and mip layout.");
+        legacyMaterial.addActionListener(event -> advancedMaterial.setEnabled(!legacyMaterial.isSelected()));
+        fields.add(materialChoices);
         legacyMaterial.setToolTipText(TerrainMessages.text("legacyMaterialHint"));
         JPanel body = new JPanel(new java.awt.BorderLayout(0, 14));
         body.add(fields, java.awt.BorderLayout.NORTH);
@@ -52,18 +58,29 @@ public final class CreateTerrainVisualPanel1 extends JPanel {
                 "Resolution and patch size are powers of two; the mesh stores one extra vertex per side.\n\n"
                 + "World span = terrain quads × vertex spacing. For 256 quads and spacing 1, the terrain spans 256 × 256 world units.\n\n"
                 + "Smaller patches allow finer LOD selection with more draw calls. This creates one terrain tile, not a streamed world.\n\n"
-                + "Default surface: base dirt layer, roughness 0.85 and metallic 0. Choose height data in the next step.");
+                + "Default: AdvancedPBRTerrain with a DDS sand/gravel base, roughness 0.85 and metallic 0. Uncheck Advanced for ordinary PBR. Choose height data in the next step.");
         help.setEditable(false);
         help.setOpaque(false);
         help.setLineWrap(true);
         help.setWrapStyleWord(true);
-        body.add(help, java.awt.BorderLayout.CENTER);
+        // Keep every wrapped line reachable when the wizard body is short.
+        javax.swing.JScrollPane helpScroll = new javax.swing.JScrollPane(help,
+                javax.swing.JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                javax.swing.JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        helpScroll.setBorder(null);
+        helpScroll.setOpaque(false);
+        helpScroll.getViewport().setOpaque(false);
+        body.add(helpScroll, java.awt.BorderLayout.CENTER);
         add(body, java.awt.BorderLayout.CENTER);
         setPreferredSize(new java.awt.Dimension(540, 370));
     }
 
     public JTextField getVertexSpacingField() {
         return vertexSpacing;
+    }
+
+    public javax.swing.JCheckBox getAdvancedMaterialCheckBox() {
+        return advancedMaterial;
     }
 
     public javax.swing.JCheckBox getLegacyMaterialCheckBox() {

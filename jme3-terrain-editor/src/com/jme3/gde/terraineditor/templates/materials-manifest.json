@@ -1,0 +1,290 @@
+{
+  "aerial_sand-color.dds": {
+    "sha256": "ec427f8e8d8fbf3ccccb60ca005c3528bb1639441e55f20bec5bdc6ab0db4402",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/aerial_sand",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "aerial_sand-normal.dds": {
+    "sha256": "2ad64b0ed4a2df3c94da5fc3881d4603b1c97a2dc6b5c50c2a3bf8e653bf295b",
+    "bytes": 5592560,
+    "codec": "BC3",
+    "source": "https://polyhaven.com/a/aerial_sand",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "aerial_sand-surface.dds": {
+    "sha256": "bc5638d2037a887060a03d3c0c6ff5d07700da8c9bcae3ec78e5721e65cb0192",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/aerial_sand",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "gravelly_sand-color.dds": {
+    "sha256": "9a07fe31280d9a9dbc48cdb40568a7dcc9d0f11dfd595cb73a3932e50b8745ec",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/gravelly_sand",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "gravelly_sand-normal.dds": {
+    "sha256": "26f8fb88a62f398de261c609c5bcb3990a5a4e8f7283c96734262a945bdec634",
+    "bytes": 5592560,
+    "codec": "BC3",
+    "source": "https://polyhaven.com/a/gravelly_sand",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "gravelly_sand-surface.dds": {
+    "sha256": "50b10fa17b75d0332968edfe04f47c1ca38b61a899a7d1c4b90bcfe3d1342670",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/gravelly_sand",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "rock_face-color.dds": {
+    "sha256": "205d674b7a63d0a8bbb7c5d9c138d4f4c13df74b0e3c1d980b1ae27a63fa495a",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/rock_face",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "rock_face-normal.dds": {
+    "sha256": "1161dd6901937763086d9229ec5317bb4b286905bb828b9e4a054447b7993a18",
+    "bytes": 5592560,
+    "codec": "BC3",
+    "source": "https://polyhaven.com/a/rock_face",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "rock_face-surface.dds": {
+    "sha256": "c0a69bbf98860f6b9dd8f0038e8a9e9db39a1e0b64d02b95b47c9becab9719b6",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/rock_face",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "dark_rock_02-color.dds": {
+    "sha256": "19fd2406154faafdb8c858e61bcd7bed2d85f6d7dc8c13912a13e8e39d673110",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/dark_rock_02",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "dark_rock_02-normal.dds": {
+    "sha256": "89a14613a6ce4a33842c9c0c9a1f9acd561a27e39c66f528629a6c1c61b9d4e2",
+    "bytes": 5592560,
+    "codec": "BC3",
+    "source": "https://polyhaven.com/a/dark_rock_02",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "dark_rock_02-surface.dds": {
+    "sha256": "72a369f51fee9592d468ea85ee04ec9e6441163d10ddb08d69c54b0154dee0c4",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/dark_rock_02",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "red_sand-color.dds": {
+    "sha256": "bcb9492742983e1dbdf60fe15661df8744e5611e276e8e821e8ce53272a9131f",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/red_sand",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "red_sand-normal.dds": {
+    "sha256": "1783f04bdb5e40ea3e76024a899a546969b960182f3cf586563db6c36caffc8e",
+    "bytes": 5592560,
+    "codec": "BC3",
+    "source": "https://polyhaven.com/a/red_sand",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "red_sand-surface.dds": {
+    "sha256": "0acfae1ccb9fcfc63fbc3e17b5c7100063d0307b9ec5ca53ff016c1b6aefcde9",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/red_sand",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "rocky_terrain_02-color.dds": {
+    "sha256": "a37051b55a44ed2139711c7778aedb09c82b9b793c178d890c811dcc8361ec46",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/rocky_terrain_02",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "rocky_terrain_02-normal.dds": {
+    "sha256": "b3fe9458bbde9cfcbbdd2ac08ab8202a20b61c077dec34ee9655a512582e5d99",
+    "bytes": 5592560,
+    "codec": "BC3",
+    "source": "https://polyhaven.com/a/rocky_terrain_02",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "rocky_terrain_02-surface.dds": {
+    "sha256": "89403141899cfa0862c52041a8dabe1bcaa0885f6b44ff4a9dab5429e0a193af",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/rocky_terrain_02",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "forest_ground_04-color.dds": {
+    "sha256": "b53e3b45fcb8cde03470138eacad70225ce1da2f66ec9c9826fecc52ec3bde52",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/forest_ground_04",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "forest_ground_04-normal.dds": {
+    "sha256": "d6df400496b72463da28ac147fe6b7ced10ac7fcfc8c6d7ef3893adaa0d44123",
+    "bytes": 5592560,
+    "codec": "BC3",
+    "source": "https://polyhaven.com/a/forest_ground_04",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "forest_ground_04-surface.dds": {
+    "sha256": "a87b6bf64dde9e05fcc4b1aba9d70a6ace0e44e9879e77efb392a298e78f0102",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/forest_ground_04",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "aerial_sand-height.dds": {
+    "sha256": "7c00740731ee9a00e5a4935d7d0dbcc25adde8aba90101cc8d7fac5ee236647e",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/aerial_sand",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "gravelly_sand-height.dds": {
+    "sha256": "b26cc102328363d6bc4a9e4df3d110393d86c61fec13a264e7204aafad951819",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/gravelly_sand",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "rock_face-height.dds": {
+    "sha256": "30267abf6ef535103bfcc8246c1472ca61e15157bea9f2cc6b69afcf575cfdae",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/rock_face",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "dark_rock_02-height.dds": {
+    "sha256": "9c34ab9f07dec13db5c5020578ae528da6739e8478df35ed92a49e03fd1e301b",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/dark_rock_02",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "red_sand-height.dds": {
+    "sha256": "fdb106d98fd0729b8198be5c00aac367f6f29eb0186c54ae3b2d5ffea987e675",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/red_sand",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "rocky_terrain_02-height.dds": {
+    "sha256": "e0949c9619d876f50bab345d1cd2b21c4aace9fc0af172d08622fd4e03225d6e",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/rocky_terrain_02",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "forest_ground_04-height.dds": {
+    "sha256": "f3ea79aedeff57a9817d4bbb5e47830a081743711a2a837f4d32d84ed66681e1",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/forest_ground_04",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "grass_ground-height.dds": {
+    "sha256": "1f10a3277b22f7c1b8eb3e370ca61068e63367f30c110585cbdc6f0b73ec6078",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/grass_ground",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "grass_ground-color.dds": {
+    "sha256": "3cd99decfe9f48e4de19961916284aa4524763b229bab684959ff167fe12b95e",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/grass_ground",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "grass_ground-normal.dds": {
+    "sha256": "54edae8c9b4da3330533381bc0506476f7f002ef6facfd06028cf923f232233e",
+    "bytes": 5592560,
+    "codec": "BC3",
+    "source": "https://polyhaven.com/a/grass_ground",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "grass_ground-surface.dds": {
+    "sha256": "6bcd4a66f994224ccf21b27658c2adb0ce24f6e7e6f54e05acc6d6c4e1df201b",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/grass_ground",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "aerial_grass_rock-height.dds": {
+    "sha256": "1d3a1b05e0285634283b9e68a6492393bc9bc3d7919f8f2598fdf4fc783c5675",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/aerial_grass_rock",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "aerial_grass_rock-color.dds": {
+    "sha256": "7c5c85b5b617a36994e9321a1da86219a712ce0495256e509498d59e7f4fe6b9",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/aerial_grass_rock",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "aerial_grass_rock-normal.dds": {
+    "sha256": "01ca54599400c819c3a3ec632fa346f8dc9a25d61763635c886cbdd7fcf0e73c",
+    "bytes": 5592560,
+    "codec": "BC3",
+    "source": "https://polyhaven.com/a/aerial_grass_rock",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  },
+  "aerial_grass_rock-surface.dds": {
+    "sha256": "8737f1beaf04d25916e4e7208010451534a551113557b1442dc20e78d6274b2f",
+    "bytes": 2796344,
+    "codec": "BC1",
+    "source": "https://polyhaven.com/a/aerial_grass_rock",
+    "license": "CC0-1.0",
+    "terminalMipEncoding": "edge-replicated 4x4 compression blocks for 2x2 and 1x1 levels"
+  }
+}

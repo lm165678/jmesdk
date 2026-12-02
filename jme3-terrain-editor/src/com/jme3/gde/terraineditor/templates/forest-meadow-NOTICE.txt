@@ -1,0 +1,16 @@
+Forest meadow local material pack
+
+User-provided Poliigon GroundForest003 and GrassPatchyGround 4585.
+These textures and generated DDS are NOT CC0 and are NOT licensed by the SDK project.
+They are for the licensed user's local workflow; do not redistribute this resource pack,
+the converted DDS, source maps or copied project textures through the public fork.
+https://help.poliigon.com/en/articles/8749749-asset-use-licensing
+
+2K DDS with12 mips; OpenGL +Y normals (renormalized after downsampling).
+GroundForest003: roughness = 1 - gloss; AO retained; nonmetallic B=0.
+Reflection map is not a metallic map and is not used in this metalness workflow.
+GrassPatchyGround: source roughness/AO/metallic are preserved.
+Packed surface RGBA: AO, roughness, metallic, 1 emissive mask.
+Height stores linear normalized microheight, separate from terrain geometry.
+The original16-bit TIFF is retained in the user's source folder; runtime height is8-bit normalized single-channel BC4.
+Procedural meadow heightfield, template code and shaded-height preview contain no source texture pixels.

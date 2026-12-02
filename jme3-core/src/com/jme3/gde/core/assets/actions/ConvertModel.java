@@ -32,25 +32,30 @@
 package com.jme3.gde.core.assets.actions;
 
 import com.jme3.gde.core.assets.BinaryModelDataObject;
+import com.jme3.gde.core.assets.ModelConversionAnalysis;
+import com.jme3.gde.core.assets.ModelConversionOptions;
 import com.jme3.gde.core.assets.ProjectAssetManager;
 import com.jme3.gde.core.assets.SpatialAssetDataObject;
 import com.jme3.gde.core.util.notify.MessageUtil;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.netbeans.api.progress.ProgressHandle;
 
 /**
  * Imports each source on a worker, then shows its detected conversion defaults on
- * EDT. Batch selections get one options dialog per source so static and animated
- * files do not inherit each other's bake/editor choices. Cancel stops the batch;
+ * EDT. A normal confirmation applies to the current model; Apply to Same Type
+ * reuses the settings for the rest of the current project selection. Cancel stops the batch;
  * already completed conversions remain saved. Inspection never bakes or exports.
  * <pre>
  * 第一步：选择一个或多个 GLTF/GLB 等源文件，执行 Convert to J3O。
  * 第二步：后台加载后逐个显示检测结果；动画模型默认关闭 SDF 和表面属性烘焙。
- * 第三步：确认后才导出；取消停止后续转换，已完成的文件不回滚。
+ * 第三步：选 Apply to Same Type 可让本次所选的同项目模型复用配置。
+ * 第四步：取消停止后续转换，已完成的文件保留。
  * </pre>
  */
 public final class ConvertModel implements ActionListener {
@@ -58,7 +63,7 @@ public final class ConvertModel implements ActionListener {
     private final List<SpatialAssetDataObject> context;
 
     public ConvertModel(List<SpatialAssetDataObject> context) {
-        this.context = context;
+        this.context = List.copyOf(context);
     }
 
     @Override
@@ -78,9 +83,18 @@ public final class ConvertModel implements ActionListener {
             public void run() {
                 ProgressHandle progressHandle = ProgressHandle.createHandle("Converting Model");
                 progressHandle.start();
+                Map<ProjectAssetManager, Integer> remaining = new HashMap<>();
+                Map<ProjectAssetManager, ModelConversionOptions> batchOptions = new HashMap<>();
+                for (SpatialAssetDataObject source : context) {
+                    if (!(source instanceof BinaryModelDataObject)) {
+                        remaining.merge(source.getLookup().lookup(ProjectAssetManager.class), 1, Integer::sum);
+                    }
+                }
                 for (SpatialAssetDataObject spatialAssetDataObject : context) {
                     if (!(spatialAssetDataObject instanceof BinaryModelDataObject)) {
                         try {
+                            ProjectAssetManager assets = spatialAssetDataObject.getLookup().lookup(ProjectAssetManager.class);
+                            boolean hasMore = remaining.merge(assets, -1, Integer::sum) > 0;
                             progressHandle.progress("Inspecting " + spatialAssetDataObject.getName());
                             var model = spatialAssetDataObject.loadAsset();
                             // loadAsset reports the original loader failure and returns null.
@@ -90,17 +104,23 @@ public final class ConvertModel implements ActionListener {
                                         spatialAssetDataObject.getPrimaryFile().getPath());
                                 continue;
                             }
-                            var analysis = com.jme3.gde.core.assets.ModelConversionAnalysis.inspect(model);
-                            var choice = new java.util.concurrent.atomic.AtomicReference<com.jme3.gde.core.assets.ModelConversionOptions>();
-                            javax.swing.SwingUtilities.invokeAndWait(() -> choice.set(
-                                    com.jme3.gde.core.assets.ModelConversionOptions.ask(analysis,
-                                            spatialAssetDataObject.getPrimaryFile().getNameExt(), null,
-                                            spatialAssetDataObject.getLookup().lookup(ProjectAssetManager.class))));
-                            if (choice.get() == null) {
-                                progressHandle.finish();
-                                return;
+                            ModelConversionOptions options = batchOptions.get(assets);
+                            if (options == null) {
+                                var analysis = ModelConversionAnalysis.inspect(model);
+                                var answer = new java.util.concurrent.atomic.AtomicReference<ModelConversionOptions.BatchChoice>();
+                                javax.swing.SwingUtilities.invokeAndWait(() -> answer.set(ModelConversionOptions.askForBatch(
+                                        analysis, spatialAssetDataObject.getPrimaryFile().getNameExt(), null, assets, hasMore)));
+                                ModelConversionOptions.BatchChoice choice = answer.get();
+                                if (choice == null) {
+                                    progressHandle.finish();
+                                    return;
+                                }
+                                options = choice.options();
+                                if (choice.applyToBatch()) {
+                                    batchOptions.put(assets, options);
+                                }
                             }
-                            spatialAssetDataObject.saveAsset(choice.get());
+                            spatialAssetDataObject.saveAsset(options);
                             spatialAssetDataObject.closeAsset();
                         } catch (InterruptedException ex) {
                             Thread.currentThread().interrupt();

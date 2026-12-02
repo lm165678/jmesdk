@@ -27,6 +27,10 @@ try {
         'tools/tests/PhysicsPanelLayoutSmoke.java'
     )
     $sources += (Get-ChildItem jme3-terrain-editor/src -Recurse -Filter *.java).FullName
+    $engineRoot = Join-Path (Split-Path $sdkRoot -Parent) 'jmonkeyengine'
+    if (!(Test-Path $engineRoot)) { $engineRoot = Join-Path (Split-Path $sdkRoot -Parent) 'JMESources' }
+    $arraySource = Join-Path $engineRoot 'jme3-terrain/src/main/java/com/jme3/terrain/TerrainTextureArray.java'
+    if (Test-Path $arraySource) { $sources += $arraySource }
     $compileArgs = @('-encoding', 'UTF-8', '-proc:none', '-cp', ('"' + $classpath + '"'),
         '-d', ('"' + $classes.Replace('\', '/') + '"'))
     $compileArgs += $sources | ForEach-Object { '"' + $_.Replace('\', '/') + '"' }

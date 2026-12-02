@@ -150,6 +150,22 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
     /** Shows the optional project-local material source picker on the EDT. */
     public static ModelConversionOptions ask(ModelConversionAnalysis analysis, String modelName, JCheckBox retainSource,
             ProjectAssetManager assets) {
+        BatchChoice choice = askForBatch(analysis, modelName, retainSource, assets, false);
+        return choice == null ? null : choice.options();
+    }
+
+    /** Validated model options and source retention for the current import batch. */
+    public record BatchChoice(ModelConversionOptions options, boolean retainSource, boolean applyToBatch) {
+    }
+
+    /**
+     * Shows model conversion options on the EDT. The caller owns the batch lifetime.
+     * 第一步：同批有更多模型时显示 Apply to Same Type。
+     * 第二步：仅在当前操作中复用返回的选项；取消返回 null。
+     * @param hasMoreModels whether another model in this batch can reuse the options
+     */
+    public static BatchChoice askForBatch(ModelConversionAnalysis analysis, String modelName, JCheckBox retainSource,
+            ProjectAssetManager assets, boolean hasMoreModels) {
         if (!SwingUtilities.isEventDispatchThread()) {
             throw new IllegalStateException("Show conversion options on EDT");
         }
@@ -243,7 +259,11 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
         optionsScroll.setPreferredSize(new java.awt.Dimension(650, 600));
         String title = text("Title") + (modelName == null ? "" : " - " + modelName);
         NotifyDescriptor dialog = new NotifyDescriptor.Confirmation(optionsScroll, title, NotifyDescriptor.OK_CANCEL_OPTION);
-        while (DialogDisplayer.getDefault().notify(dialog) == NotifyDescriptor.OK_OPTION) {
+        while (true) {
+            var action = ImportBatchPrompt.ask(dialog, hasMoreModels);
+            if (action == ImportBatchPrompt.Choice.CANCEL) {
+                return null;
+            }
             try {
                 for (JSpinner input : new JSpinner[]{levels, desktopStart, mobileStart, sdfX, sdfY, sdfZ, sdfBudget,
                         surfaceResolution, surfaceBudget}) {
@@ -252,19 +272,21 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
                 Bake bake = new Bake(sdf.isSelected() ? value(sdfX) : 32,
                         sdf.isSelected() ? value(sdfY) : 32, sdf.isSelected() ? value(sdfZ) : 32,
                         value(sdfBudget), value(surfaceResolution), value(surfaceBudget), reduceSurface.isSelected());
-                return new ModelConversionOptions(collision.isSelected(), Collision.values()[shape.getSelectedIndex()],
+                boolean applyToBatch = action == ImportBatchPrompt.Choice.SAME_TYPE;
+                ModelConversionOptions options = new ModelConversionOptions(collision.isSelected(),
+                        Collision.values()[shape.getSelectedIndex()],
                         lod.isSelected(), value(levels), normals.isSelected(), tangents.isSelected(),
                         sdf.isSelected(), surface.isSelected(), materials.isSelected(),
-                        analysis == null && !changed[0] ? AnimationEditorSupport.Preference.AUTO
+                        (analysis == null || applyToBatch) && !changed[0] ? AnimationEditorSupport.Preference.AUTO
                                 : animated.isSelected() ? AnimationEditorSupport.Preference.ANIMATION
                                 : AnimationEditorSupport.Preference.SCENE, bake, separate.isSelected(),
                         lod.isSelected() ? value(desktopStart) : 0, lod.isSelected() ? value(mobileStart) : 0,
                         materialSource.getText().isEmpty() ? null : materialSource.getText(), lightmapUv.isSelected());
+                return new BatchChoice(options, retainSource != null && retainSource.isSelected(), applyToBatch);
             } catch (IllegalArgumentException | java.text.ParseException error) {
                 DialogDisplayer.getDefault().notify(new NotifyDescriptor.Message(error.getMessage(), NotifyDescriptor.ERROR_MESSAGE));
             }
         }
-        return null;
     }
 
     private static void materialSourceRow(JPanel rows, JCheckBox materials, JTextField source, java.nio.file.Path root) {

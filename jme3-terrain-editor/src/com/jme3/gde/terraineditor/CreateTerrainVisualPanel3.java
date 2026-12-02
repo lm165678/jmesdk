@@ -36,7 +36,13 @@ public class CreateTerrainVisualPanel3 extends javax.swing.JPanel {
                 + "The first layer fills the terrain at creation. Add other layers and use Paint to blend their "
                 + "base color, normals and surface properties together.");
         jTextArea1.setOpaque(false);
-        add(jTextArea1, java.awt.BorderLayout.CENTER);
+        // Keep weight-map guidance readable in a short wizard.
+        jTextArea1.setCaretPosition(0);
+        jScrollPane1.setBorder(null);
+        jScrollPane1.setOpaque(false);
+        jScrollPane1.getViewport().setOpaque(false);
+        jScrollPane1.setHorizontalScrollBarPolicy(javax.swing.JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        add(jScrollPane1, java.awt.BorderLayout.CENTER);
         setPreferredSize(new java.awt.Dimension(540, 370));
     }
 

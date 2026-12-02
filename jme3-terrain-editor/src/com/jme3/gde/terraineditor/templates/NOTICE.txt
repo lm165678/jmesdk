@@ -1,0 +1,36 @@
+Terrain template asset sources
+
+PBR surfaces
+All seven surface sets are Poly Haven assets, CC0 1.0.
+https://polyhaven.com/license
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Canonical asset URLs and SHA-256 of every redistributed DDS are in materials-manifest.json.
+DDS were made from the user's downloaded 2K Poly Haven texture sets.
+Color uses BC1, RGB normal uses BC3, linear packed surface uses BC1.
+All have 12 mip levels. Surface RGBA = AO, roughness, metallic (zero), emissive mask (one).
+Some source sets omit AO. Those use neutral AO = one.
+No displacement is applied to geometry from the surface material maps.
+
+Elevation
+Grand Canyon, Mount St. Helens, Yosemite Valley:
+USGS National Map 3D Elevation Program Bare Earth DEM Dynamic service.
+https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer
+https://www.usgs.gov/3d-elevation-program/about-3dep-products-services
+USGS 3DEP elevation products are public domain.
+The exact crop requests, returned extents, physical widths, and height hashes are recorded
+in height-manifest.json. Samples are 513 x 513, unsigned normalized 16-bit, big endian.
+Elevation is shifted to zero at its minimum and scaled to the chosen terrain width,
+with optional height gain. Geographic coordinates are retained only as provenance.
+
+Desert dunes:
+Deterministic procedural sine ridges and rocky outcrops, authored for this SDK.
+Its data is dedicated to the public domain under CC0 1.0.
+
+The supplied materials are artistic terrain layers, not satellite surface classifications.
+Overview previews show shaded elevations. Final appearance depends on scene lighting.
+
+Terminal mips smaller than 4x4 use edge-replicated compression blocks.
+This avoids black padding rows from the encoder on 2x2 BC1/BC3 inputs.
+
+Grassland additions: https://polyhaven.com/a/grass_ground and https://polyhaven.com/a/aerial_grass_rock . CC0-1.0, https://polyhaven.com/license . Original 2K maps downloaded from official API/CDN. Packed RGBA: AO, roughness, 0 metallic, 1 emissive mask. Height DDS stores normalized linear height in R (BC1 grayscale); it is material microheight, separate from the R16 terrain geometry. Grassland heightfield is procedural, not USGS DEM.

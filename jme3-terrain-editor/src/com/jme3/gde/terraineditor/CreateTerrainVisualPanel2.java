@@ -17,6 +17,10 @@ public final class CreateTerrainVisualPanel2 extends JPanel {
     //String[] types = {"Flat", "Image Based", "Hill", "Fault Fractal"};
     private Texture browsedTexture;
     private CreateTerrainWizardPanel2 wizardPanel;
+    private final JPanel templatePanel = new JPanel(new java.awt.BorderLayout(0, 8));
+    private final JComboBox<TerrainTemplate> templateChoice = new JComboBox<>(TerrainTemplate.ALL);
+    private final javax.swing.JSpinner templateGain = new javax.swing.JSpinner(
+            new javax.swing.SpinnerNumberModel(1.0, 0.1, 3.0, 0.1));
 
     /** Creates new form CreateTerrainVisualPanel2 */
     public CreateTerrainVisualPanel2() {
@@ -27,12 +31,48 @@ public final class CreateTerrainVisualPanel2 extends JPanel {
         javax.swing.JPanel source = new javax.swing.JPanel(new java.awt.BorderLayout(12, 0));
         source.add(new javax.swing.JLabel("Height source"), java.awt.BorderLayout.WEST);
         source.add(heightmapTypeComboBox, java.awt.BorderLayout.CENTER);
+        heightmapTypeComboBox.addItem("Built-in template");
         add(source, java.awt.BorderLayout.NORTH);
+        JPanel templateFields = new JPanel(new java.awt.GridLayout(0, 2, 12, 6));
+        templateFields.add(new javax.swing.JLabel("Template (four PBR layers)"));
+        templateFields.add(templateChoice);
+        templateFields.add(new javax.swing.JLabel("Height gain"));
+        templateFields.add(templateGain);
+        javax.swing.JLabel preview = new javax.swing.JLabel();
+        preview.setHorizontalAlignment(javax.swing.SwingConstants.CENTER);
+        javax.swing.JTextArea info = new javax.swing.JTextArea();
+        info.setEditable(false);
+        info.setOpaque(false);
+        info.setLineWrap(true);
+        info.setWrapStyleWord(true);
+        info.setRows(4);
+        JPanel previewContent = new JPanel(new java.awt.BorderLayout(0, 8));
+        previewContent.add(preview, java.awt.BorderLayout.NORTH);
+        previewContent.add(info, java.awt.BorderLayout.CENTER);
+        templatePanel.add(templateFields, java.awt.BorderLayout.NORTH);
+        templatePanel.add(previewContent, java.awt.BorderLayout.CENTER);
+        Runnable updateTemplate = () -> {
+            TerrainTemplate template = (TerrainTemplate) templateChoice.getSelectedItem();
+            preview.setIcon(template.preview());
+            info.setText(template.description());
+            if (wizardPanel != null) {
+                wizardPanel.fireChangeEvent();
+            }
+        };
+        templateChoice.addActionListener(event -> updateTemplate.run());
+        templateGain.addChangeListener(event -> {
+            if (wizardPanel != null) {
+                wizardPanel.fireChangeEvent();
+            }
+        });
+        updateTemplate.run();
         javax.swing.JPanel settings = new javax.swing.JPanel();
         settings.setLayout(new javax.swing.BoxLayout(settings, javax.swing.BoxLayout.Y_AXIS));
         for (javax.swing.JPanel panel : new javax.swing.JPanel[]{_flatPanel, _imagePanel, _hillPanel, _faultPanel}) {
             settings.add(panel);
         }
+        settings.add(templatePanel);
+        templatePanel.setVisible(false);
         add(new javax.swing.JScrollPane(settings), java.awt.BorderLayout.CENTER);
         setPreferredSize(new java.awt.Dimension(540, 370));
         
@@ -353,7 +393,14 @@ public final class CreateTerrainVisualPanel2 extends JPanel {
     }
 
     private void heightmapTypeComboBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_heightmapTypeComboBoxActionPerformed
-        if ("Flat".equals(heightmapTypeComboBox.getSelectedItem()) ) {
+        boolean template = "Built-in template".equals(heightmapTypeComboBox.getSelectedItem());
+        templatePanel.setVisible(template);
+        if (template) {
+            _flatPanel.setVisible(false);
+            _imagePanel.setVisible(false);
+            _hillPanel.setVisible(false);
+            _faultPanel.setVisible(false);
+        } else if ("Flat".equals(heightmapTypeComboBox.getSelectedItem()) ) {
             _flatPanel.setVisible(true);
             _imagePanel.setVisible(false);
             _hillPanel.setVisible(false);
@@ -377,8 +424,11 @@ public final class CreateTerrainVisualPanel2 extends JPanel {
             _hillPanel.setVisible(false);
             _faultPanel.setVisible(true);
         }
-        wizardPanel.fireChangeEvent();
-        this.validate();
+        if (wizardPanel != null) {
+            wizardPanel.fireChangeEvent();
+        }
+        revalidate();
+        repaint();
     }//GEN-LAST:event_heightmapTypeComboBoxActionPerformed
 
     private void _imageBrowseButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event__imageBrowseButtonActionPerformed
@@ -414,6 +464,11 @@ public final class CreateTerrainVisualPanel2 extends JPanel {
     private javax.swing.JLabel smoothIterationsLabel;
     private javax.swing.JSlider smoothSlider;
     // End of variables declaration//GEN-END:variables
+
+    TerrainTemplate.Heightmap templateHeightmap(int size, float spacing) {
+        return ((TerrainTemplate) templateChoice.getSelectedItem()).heightmap(
+                size, spacing, ((Number) templateGain.getValue()).floatValue());
+    }
 
     public JComboBox getHeightmapTypeComboBox() {
         return heightmapTypeComboBox;

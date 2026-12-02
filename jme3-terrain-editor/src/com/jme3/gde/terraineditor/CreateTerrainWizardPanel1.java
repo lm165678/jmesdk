@@ -160,5 +160,6 @@ public class CreateTerrainWizardPanel1 implements WizardDescriptor.Panel {
         wiz.putProperty("patchSize", patchSize );
         wiz.putProperty("vertexSpacing", Float.parseFloat(comp.getVertexSpacingField().getText().trim()));
         wiz.putProperty("legacyMaterial", comp.getLegacyMaterialCheckBox().isSelected());
+        wiz.putProperty("advancedMaterial", comp.getAdvancedMaterialCheckBox().isSelected());
     }
 }

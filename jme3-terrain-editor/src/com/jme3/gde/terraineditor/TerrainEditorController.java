@@ -418,7 +418,7 @@ public class TerrainEditorController implements NodeListener {
             if (matParam == null || matParam.getValue() == null) {
                 return null;
             }
-            Texture tex = (Texture) matParam.getValue();
+            Texture tex = TerrainMaterialSupport.texture(terrain.getMaterial(), matParam.getName());
 
             return tex;
         } else {
@@ -492,7 +492,7 @@ public class TerrainEditorController implements NodeListener {
                 return;
             }
             boolean newLayer = terrain.getMaterial().getParam(TerrainMaterialSupport.color(terrain.getMaterial(), layer)) == null;
-            terrain.getMaterial().setTexture(TerrainMaterialSupport.color(terrain.getMaterial(), layer), texture);
+            TerrainMaterialSupport.setTexture(terrain.getMaterial(), TerrainMaterialSupport.color(terrain.getMaterial(), layer), texture);
             if (TerrainMaterialSupport.isPbr(terrain.getMaterial())
                     && newLayer) {
                 terrain.getMaterial().setFloat("Roughness_" + layer, 0.85f);
@@ -522,6 +522,13 @@ public class TerrainEditorController implements NodeListener {
         if (SceneApplication.getApplication().isOgl()) {
             doRemoveDiffuseTexture(layer);
             doRemoveNormalMap(layer);
+            setPackedSurfaceMap(layer, null);
+            setHeightMap(layer, null);
+            Terrain terrain = (Terrain) getTerrain(null);
+            if (terrain != null && TerrainMaterialSupport.isPbr(terrain.getMaterial())) {
+                terrain.getMaterial().clearParam("EmissiveColor_" + layer);
+                terrain.getMaterial().clearParam("UseTriPlanarMapping_" + layer);
+            }
             doClearAlphaMap(layer);
         } else {
             try {
@@ -535,12 +542,79 @@ public class TerrainEditorController implements NodeListener {
         }
     }
 
+    // Terrain workspace callers are already on the scene thread.
+    Texture getPackedSurfaceMap(int layer) {
+        Terrain terrain = (Terrain) getTerrain(null);
+        if (terrain == null || !TerrainMaterialSupport.supportsPackedSurface(terrain.getMaterial())) {
+            return null;
+        }
+        return TerrainMaterialSupport.texture(terrain.getMaterial(), TerrainMaterialSupport.packedSurface(layer));
+    }
+
+    void setPackedSurfaceMap(int layer, Texture texture) {
+        Terrain terrain = (Terrain) getTerrain(null);
+        if (terrain == null || !TerrainMaterialSupport.supportsPackedSurface(terrain.getMaterial())) {
+            return;
+        }
+        var material = terrain.getMaterial();
+        String param = TerrainMaterialSupport.packedSurface(layer);
+        if (texture == null) {
+            TerrainMaterialSupport.setTexture(material, param, null);
+        } else {
+            if (!TerrainMaterialSupport.isAdvanced(material)
+                    && material.getParam(param) == null && getNumUsedTextures() >= MAX_TEXTURES - 4) {
+                return;
+            }
+            Texture surfaceMap = texture.clone();
+            if (texture.getImage().getColorSpace() != com.jme3.texture.image.ColorSpace.Linear) {
+                // The asset manager can share images with a color slot on another material.
+                surfaceMap.setImage(texture.getImage().clone());
+            }
+            surfaceMap.setWrap(WrapMode.Repeat);
+            TerrainMaterialSupport.setTexture(material, param, surfaceMap);
+        }
+        setNeedsSave(true);
+    }
+
+    Texture getHeightMap(int layer) {
+        Terrain terrain = (Terrain) getTerrain(null);
+        if (terrain == null || terrain.getMaterial().getMaterialDef().getMaterialParam("HeightMap_0") == null) {
+            return null;
+        }
+        return TerrainMaterialSupport.texture(terrain.getMaterial(), "HeightMap_" + layer);
+    }
+
+    void setHeightMap(int layer, Texture texture) {
+        Terrain terrain = (Terrain) getTerrain(null);
+        if (terrain == null || terrain.getMaterial().getMaterialDef().getMaterialParam("HeightMap_0") == null) {
+            return;
+        }
+        var material = terrain.getMaterial();
+        String param = "HeightMap_" + layer;
+        if (texture == null) {
+            TerrainMaterialSupport.setTexture(material, param, null);
+        } else {
+            if (!TerrainMaterialSupport.isAdvanced(material)
+                    && material.getParam(param) == null && getNumUsedTextures() >= MAX_TEXTURES - 4) {
+                return;
+            }
+            Texture surfaceMap = texture.clone();
+            if (texture.getImage().getColorSpace() != com.jme3.texture.image.ColorSpace.Linear) {
+                // The asset manager can share images with a color slot on another material.
+                surfaceMap.setImage(texture.getImage().clone());
+            }
+            surfaceMap.setWrap(WrapMode.Repeat);
+            TerrainMaterialSupport.setTexture(material, param, surfaceMap);
+        }
+        setNeedsSave(true);
+    }
+
     private void doRemoveDiffuseTexture(int layer) {
         Terrain terrain = (Terrain) getTerrain(null);
         if (terrain == null) {
             return;
         }
-        terrain.getMaterial().clearParam(TerrainMaterialSupport.color(terrain.getMaterial(), layer));
+        TerrainMaterialSupport.setTexture(terrain.getMaterial(), TerrainMaterialSupport.color(terrain.getMaterial(), layer), null);
 
         setNeedsSave(true);
     }
@@ -550,7 +624,7 @@ public class TerrainEditorController implements NodeListener {
         if (terrain == null) {
             return;
         }
-        terrain.getMaterial().clearParam(TerrainMaterialSupport.normal(terrain.getMaterial(), layer));
+        TerrainMaterialSupport.setTexture(terrain.getMaterial(), TerrainMaterialSupport.normal(terrain.getMaterial(), layer), null);
 
         setNeedsSave(true);
     }
@@ -616,7 +690,7 @@ public class TerrainEditorController implements NodeListener {
             if (matParam == null || matParam.getValue() == null) {
                 return null;
             }
-            Texture tex = (Texture) matParam.getValue();
+            Texture tex = TerrainMaterialSupport.texture(terrain.getMaterial(), matParam.getName());
             return tex;
         } else {
             try {
@@ -665,14 +739,14 @@ public class TerrainEditorController implements NodeListener {
             }
             if (texture == null) {
                 // remove the texture if it is null
-                terrain.getMaterial().clearParam(TerrainMaterialSupport.normal(terrain.getMaterial(), layer));
+                TerrainMaterialSupport.setTexture(terrain.getMaterial(), TerrainMaterialSupport.normal(terrain.getMaterial(), layer), null);
                 setNeedsSave(true);
                 return;
             }
 
             texture.setWrap(WrapMode.Repeat);
 
-            terrain.getMaterial().setTexture(TerrainMaterialSupport.normal(terrain.getMaterial(), layer), texture);
+            TerrainMaterialSupport.setTexture(terrain.getMaterial(), TerrainMaterialSupport.normal(terrain.getMaterial(), layer), texture);
 
             setNeedsSave(true);
         } else {
@@ -709,13 +783,29 @@ public class TerrainEditorController implements NodeListener {
     protected Terrain createTerrain(final Node parent, final int totalSize, final int patchSize,
             final int alphaTextureSize, final float[] heightmapData, final String sceneName,
             final JmeSpatial jmeNodeParent, final float vertexSpacing, final boolean legacyMaterial) throws IOException {
+        return createTerrain(parent, totalSize, patchSize, alphaTextureSize, heightmapData,
+                sceneName, jmeNodeParent, vertexSpacing, legacyMaterial, null);
+    }
+
+    protected Terrain createTerrain(final Node parent, final int totalSize, final int patchSize,
+            final int alphaTextureSize, final float[] heightmapData, final String sceneName,
+            final JmeSpatial jmeNodeParent, final float vertexSpacing, final boolean legacyMaterial,
+            final TerrainTemplate.Heightmap template) throws IOException {
+        return createTerrain(parent, totalSize, patchSize, alphaTextureSize, heightmapData,
+                sceneName, jmeNodeParent, vertexSpacing, legacyMaterial, template, true);
+    }
+
+    protected Terrain createTerrain(final Node parent, final int totalSize, final int patchSize,
+            final int alphaTextureSize, final float[] heightmapData, final String sceneName,
+            final JmeSpatial jmeNodeParent, final float vertexSpacing, final boolean legacyMaterial,
+            final TerrainTemplate.Heightmap template, final boolean advancedMaterial) throws IOException {
         try {
             Terrain terrain
                     = SceneApplication.getApplication().enqueue(() -> {
                         //return doCreateTerrain(parent, totalSize, patchSize, alphaTextureSize, heightmapData, sceneName, jmeNodeParent);
                         AddTerrainAction a = new AddTerrainAction();
                         return (Terrain) a.doCreateTerrain(parent, totalSize, patchSize, alphaTextureSize,
-                                heightmapData, sceneName, jmeRootNode, vertexSpacing, legacyMaterial);
+                                heightmapData, sceneName, jmeRootNode, vertexSpacing, legacyMaterial, template, advancedMaterial);
                     }).get();
             return terrain;
         } catch (InterruptedException | ExecutionException ex) {
@@ -882,7 +972,8 @@ public class TerrainEditorController implements NodeListener {
         // Ordinary PBR also reserves the BRDF LUT and up to three reflection probes.
         int budget = terrain != null && TerrainMaterialSupport.isPbr(terrain.getMaterial())
                 ? MAX_TEXTURES - 4 : MAX_TEXTURES;
-        final int numAvailable = Math.max(0, budget - getNumUsedTextures());
+        final int numAvailable = terrain != null && TerrainMaterialSupport.isAdvanced(terrain.getMaterial())
+                ? MAX_DIFFUSE - getNumDiffuseTextures() : Math.max(0, budget - getNumUsedTextures());
         final boolean add = getNumDiffuseTextures() < MAX_DIFFUSE && numAvailable > 0;
         final boolean remove = getNumDiffuseTextures() > 1;
 
@@ -890,7 +981,8 @@ public class TerrainEditorController implements NodeListener {
             topComponent.enableAddTextureButton(add);
             topComponent.enableRemoveTextureButton(remove);
             topComponent.updateTextureCountLabel(numAvailable);
-            topComponent.setAddNormalTextureEnabled(numAvailable > 0);
+            topComponent.setAddNormalTextureEnabled(terrain != null && TerrainMaterialSupport.isAdvanced(terrain.getMaterial())
+                    || numAvailable > 0);
         });
         //        return null;
         //    }
@@ -950,6 +1042,12 @@ public class TerrainEditorController implements NodeListener {
                 if (tex != null) {
                     count++;
                 }
+                if (getPackedSurfaceMap(i) != null) {
+                    count++;
+                }
+                if (getHeightMap(i) != null) {
+                    count++;
+                }
             }
             return count;
         } else {
@@ -1005,6 +1103,11 @@ public class TerrainEditorController implements NodeListener {
             }
             terrain.getMaterial().setBoolean("useTriPlanarMapping", enabled);
 
+            if (Boolean.TRUE.equals(terrain.getMaterial().getParamValue("TerrainSurfaceFeatures"))
+                    && Boolean.TRUE.equals(terrain.getMaterial().getParamValue("TerrainWorldMapping"))) {
+                setNeedsSave(true);
+                return;
+            }
             float size = terrain.getTerrainSize();
 
             if (enabled) {

@@ -35,7 +35,9 @@ import org.openide.util.datatransfer.PasteType;
  * 第一步：从资源管理器复制或拖入文件/文件夹到 Project Assets 或 Asset Browser。
  * 单独拖入分离式 glTF 时，读取同目录下由 glTF 声明的 BIN 和纹理，保留其相对目录。
  * 单独导入 FBX 时，按加载请求补入源文件目录内的外置纹理，保留纹理子目录。
- * 第二步：逐个确认模型或纹理选项；Copy original resources 默认关闭。
+ * 第二步：OK 只处理当前资产。Apply to Same Type 将选项用于本次剩余同类资源。
+ * 模型、独立贴图和音频分别记忆；新的拖放、粘贴或文件监听批次重新确认。
+ * 同批贴图复用选中的输出宽高。Copy original resources 默认关闭。
  * 第三步：确认后提交 J3O/DDS；取消丢弃整批临时转换，不改动项目。
  * 第四步：需要源文件时勾选保留；重新导入遇到同名输出会报错，不覆盖已有编辑。
  * </pre>
@@ -470,7 +472,11 @@ public final class ExternalAssetImport {
             }
             Path path = file.toPath().toAbsolutePath().normalize();
             String relative = FileUtil.getRelativePath(manager.getAssetFolder(), event.getFile());
-            if (relative == null || Arrays.stream(relative.split("/")).anyMatch(part ->
+            // Terrain tools own these editable RGBA weights. Compression can remove
+            // their PNG keys and destroys the channel data needed for later painting.
+            boolean terrainWeights = relative != null
+                    && relative.toLowerCase(Locale.ROOT).startsWith("textures/terrain-alpha/");
+            if (relative == null || terrainWeights || Arrays.stream(relative.split("/")).anyMatch(part ->
                     part.startsWith(".") || part.equals("dds") || part.endsWith(".textures"))) {
                 return;
             }
@@ -637,10 +643,15 @@ public final class ExternalAssetImport {
             Set<Path> retain = new HashSet<>();
             Set<Path> consumed = new HashSet<>();
             Set<Path> outputs = new LinkedHashSet<>();
+            // Each invocation owns its preferences. Model dependencies are resolved
+            // before counting independent textures that will receive their own prompts.
+            int remainingModels = (int) inputs.keySet().stream().filter(ExternalAssetImport::model).count();
+            ModelConversionOptions.BatchChoice modelDefaults = null;
             for (Path relative : inputs.keySet()) {
                 if (!model(relative)) {
                     continue;
                 }
+                boolean hasMoreModels = --remainingModels > 0;
                 progress.phase("Reading model: " + relative.getFileName());
                 FileObject source = staging.getAssetFolder().getFileObject(key(relative));
                 Set<Path> dependencies = new HashSet<>(gltfDependencies.getOrDefault(relative, Set.of()));
@@ -694,17 +705,19 @@ public final class ExternalAssetImport {
                     throw new IOException("Missing or unreadable model dependencies: " + relative + " " + missing);
                 }
                 dependencies.add(relative);
-                var analysis = ModelConversionAnalysis.inspect(loaded);
-                boolean[] keep = {false};
-                ModelConversionOptions options = ui(progress, () -> {
-                    JCheckBox checkbox = new JCheckBox("Copy original resources to Assets", false);
-                    ModelConversionOptions result = ModelConversionOptions.ask(analysis, relative.toString(), checkbox, manager);
-                    keep[0] = checkbox.isSelected();
-                    return result;
-                });
-                if (options == null) {
-                    return;
+                ModelConversionOptions.BatchChoice choice = modelDefaults;
+                if (choice == null) {
+                    var analysis = ModelConversionAnalysis.inspect(loaded);
+                    choice = ui(progress, () -> ModelConversionOptions.askForBatch(analysis, relative.toString(),
+                            new JCheckBox("Copy original resources to Assets", false), manager, hasMoreModels));
+                    if (choice == null) {
+                        return;
+                    }
+                    if (choice.applyToBatch()) {
+                        modelDefaults = choice;
+                    }
                 }
+                ModelConversionOptions options = choice.options();
                 progress.phase("Converting model: " + relative.getFileName());
                 Spatial prepared = ModelConversionPreparation.prepareForExport(
                         loaded, options, staging, manager, source, progress::phase);
@@ -720,11 +733,14 @@ public final class ExternalAssetImport {
                 outputs.add(output);
                 used.addAll(dependencies);
                 consumed.addAll(dependencies);
-                if (keep[0]) {
+                if (choice.retainSource()) {
                     retain.addAll(dependencies);
                 }
                 staging.clearCache();
             }
+            int remainingTextures = (int) inputs.keySet().stream()
+                    .filter(path -> !used.contains(path) && image(path)).count();
+            TextureChoice textureDefaults = null;
             for (Path relative : inputs.keySet()) {
                 if (used.contains(relative) || !image(relative)) {
                     continue;
@@ -734,9 +750,16 @@ public final class ExternalAssetImport {
                 if (pixels == null) {
                     throw new IOException("Cannot decode " + relative);
                 }
-                TextureChoice choice = ui(progress, () -> textureChoice(relative, pixels));
+                boolean hasMoreTextures = --remainingTextures > 0;
+                TextureChoice choice = textureDefaults;
                 if (choice == null) {
-                    return;
+                    choice = ui(progress, () -> textureChoice(relative, pixels, hasMoreTextures));
+                    if (choice == null) {
+                        return;
+                    }
+                    if (choice.applyToBatch()) {
+                        textureDefaults = choice;
+                    }
                 }
                 progress.phase("Converting texture: " + relative.getFileName());
                 BufferedImage resized = new BufferedImage(choice.width(), choice.height(), BufferedImage.TYPE_INT_ARGB);
@@ -757,41 +780,32 @@ public final class ExternalAssetImport {
                     retain.add(relative);
                 }
             }
+            int remainingAudio = (int) inputs.keySet().stream().filter(ExternalAssetImport::media).count();
+            AudioChoice audioDefaults = null;
             for (Path relative : inputs.keySet()) {
                 if (!media(relative)) {
                     continue;
                 }
-                int[] choice = ui(progress, () -> {
-                    JPanel rows = new JPanel(new java.awt.GridLayout(0, 2, 8, 6));
-                    JComboBox<Integer> rate = new JComboBox<>(new Integer[]{44100, 48000, 22050});
-                    JComboBox<Integer> bitrate = new JComboBox<>(new Integer[]{160, 96, 128, 192, 256});
-                    JCheckBox keep = new JCheckBox("Copy original resources to Assets", false);
-                    rows.add(new JLabel("Convert first audio track to OGG Vorbis"));
-                    rows.add(new JLabel(relative.toString()));
-                    rows.add(new JLabel("Sample rate (Hz)"));
-                    rows.add(rate);
-                    rows.add(new JLabel("Bitrate (kbps)"));
-                    rows.add(bitrate);
-                    rows.add(keep);
-                    if (DialogDisplayer.getDefault().notify(new NotifyDescriptor.Confirmation(rows,
-                            "Import audio", NotifyDescriptor.OK_CANCEL_OPTION)) != NotifyDescriptor.OK_OPTION) {
-                        return null;
-                    }
-                    return new int[]{(Integer) rate.getSelectedItem(), (Integer) bitrate.getSelectedItem() * 1000,
-                        keep.isSelected() ? 1 : 0};
-                });
+                boolean hasMoreAudio = --remainingAudio > 0;
+                AudioChoice choice = audioDefaults;
                 if (choice == null) {
-                    return;
+                    choice = ui(progress, () -> audioChoice(relative, hasMoreAudio));
+                    if (choice == null) {
+                        return;
+                    }
+                    if (choice.applyToBatch()) {
+                        audioDefaults = choice;
+                    }
                 }
                 Path output = relative.resolveSibling(relative.getFileName() + ".ogg");
                 if (inputs.containsKey(output)) {
                     throw new IOException("Batch contains audio output: " + output);
                 }
                 progress.phase("Converting audio: " + relative.getFileName());
-                AudioImportConverter.convert(stage.resolve(relative), stage.resolve(output), choice[0], choice[1]);
+                AudioImportConverter.convert(stage.resolve(relative), stage.resolve(output), choice.sampleRate(), choice.bitrate());
                 outputs.add(output);
                 consumed.add(relative);
-                if (choice[2] != 0) {
+                if (choice.retain()) {
                     retain.add(relative);
                 }
             }
@@ -975,9 +989,34 @@ public final class ExternalAssetImport {
         }
     }
 
-    private record TextureChoice(int width, int height, boolean mips, boolean retain) {
+    private record AudioChoice(int sampleRate, int bitrate, boolean retain, boolean applyToBatch) {
     }
-    private static TextureChoice textureChoice(Path file, BufferedImage image) {
+
+    private static AudioChoice audioChoice(Path file, boolean hasMoreAudio) {
+        JPanel rows = new JPanel(new java.awt.GridLayout(0, 2, 8, 6));
+        JComboBox<Integer> rate = new JComboBox<>(new Integer[]{44100, 48000, 22050});
+        JComboBox<Integer> bitrate = new JComboBox<>(new Integer[]{160, 96, 128, 192, 256});
+        JCheckBox keep = new JCheckBox("Copy original resources to Assets", false);
+        rows.add(new JLabel("Convert first audio track to OGG Vorbis"));
+        rows.add(new JLabel(file.toString()));
+        rows.add(new JLabel("Sample rate (Hz)"));
+        rows.add(rate);
+        rows.add(new JLabel("Bitrate (kbps)"));
+        rows.add(bitrate);
+        rows.add(keep);
+        var action = ImportBatchPrompt.ask(new NotifyDescriptor.Confirmation(rows,
+                "Import audio", NotifyDescriptor.OK_CANCEL_OPTION), hasMoreAudio);
+        if (action == ImportBatchPrompt.Choice.CANCEL) {
+            return null;
+        }
+        return new AudioChoice((Integer) rate.getSelectedItem(), (Integer) bitrate.getSelectedItem() * 1000,
+                keep.isSelected(), action == ImportBatchPrompt.Choice.SAME_TYPE);
+    }
+
+    private record TextureChoice(int width, int height, boolean mips, boolean retain, boolean applyToBatch) {
+    }
+
+    private static TextureChoice textureChoice(Path file, BufferedImage image, boolean hasMoreTextures) {
         JPanel panel = new JPanel(new java.awt.GridLayout(0, 2, 8, 6));
         JSpinner width = new JSpinner(new SpinnerNumberModel(image.getWidth(), 1, 16384, 1));
         JSpinner height = new JSpinner(new SpinnerNumberModel(image.getHeight(), 1, 16384, 1));
@@ -991,8 +1030,17 @@ public final class ExternalAssetImport {
         panel.add(height);
         panel.add(mip);
         panel.add(retain);
-        while (DialogDisplayer.getDefault().notify(new NotifyDescriptor.Confirmation(panel,
-                "Convert texture - " + file, NotifyDescriptor.OK_CANCEL_OPTION)) == NotifyDescriptor.OK_OPTION) {
+        if (hasMoreTextures) {
+            panel.add(new JLabel("Batch size"));
+            panel.add(new JLabel("Same output width and height"));
+        }
+        var dialog = new NotifyDescriptor.Confirmation(panel, "Convert texture - " + file,
+                NotifyDescriptor.OK_CANCEL_OPTION);
+        while (true) {
+            var action = ImportBatchPrompt.ask(dialog, hasMoreTextures);
+            if (action == ImportBatchPrompt.Choice.CANCEL) {
+                return null;
+            }
             try {
                 width.commitEdit();
                 height.commitEdit();
@@ -1001,12 +1049,12 @@ public final class ExternalAssetImport {
                 if ((long) w * h > 64L * 1024 * 1024) {
                     throw new IllegalArgumentException("Texture exceeds 64 million pixels");
                 }
-                return new TextureChoice(w, h, mip.isSelected(), retain.isSelected());
+                return new TextureChoice(w, h, mip.isSelected(), retain.isSelected(),
+                        action == ImportBatchPrompt.Choice.SAME_TYPE);
             } catch (Exception failure) {
                 DialogDisplayer.getDefault().notify(new NotifyDescriptor.Message(failure.getMessage(), NotifyDescriptor.ERROR_MESSAGE));
             }
         }
-        return null;
     }
 
     private static Set<Path> directTextureKeys(Spatial model, ProjectAssetManager assets, Path stage) throws IOException {

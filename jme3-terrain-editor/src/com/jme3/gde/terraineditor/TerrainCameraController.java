@@ -88,12 +88,10 @@ public class TerrainCameraController extends AbstractCameraController {
         
         // move the marker
         Vector3f pos = getTerrainCollisionPoint();
+        toolController.doMoveEditTool(pos);
         if (pos != null) {
-            toolController.doMoveEditTool(pos);
-            if (toolController.getCurrentTerrainTool() != null) {
-                toolController.getCurrentTerrainTool().updateOutline(
-                        (com.jme3.terrain.Terrain) editorController.getTerrain(null));
-            }
+            toolController.getCurrentTerrainTool().updateOutline(
+                    (com.jme3.terrain.Terrain) editorController.getTerrain(null));
         }
     }
 

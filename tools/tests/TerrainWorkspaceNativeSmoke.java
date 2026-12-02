@@ -91,7 +91,8 @@ public final class TerrainWorkspaceNativeSmoke {
                 require(terrain.getLocalScale().x == 2f, "Vertex spacing applied");
                 Material material = terrain.getMaterial();
                 require(TerrainMaterialSupport.isPbr(material), "Default PBR material");
-                require(material.getTextureParam("AlbedoMap_0") != null, "Visible base layer");
+                require(TerrainMaterialSupport.isAdvanced(material)
+                        && TerrainMaterialSupport.texture(material, "AlbedoMap_0") != null, "Default Advanced base layer");
                 require(material.getParam("Roughness_0").getValue().equals(0.85f), "Dirt roughness");
                 TerrainQuad legacyTerrain = (TerrainQuad) new AddTerrainAction().doCreateTerrain(
                         root, 65, 17, 64, null, "legacy-fixture", explorer, 1f, true);

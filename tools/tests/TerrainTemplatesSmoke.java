@@ -1,0 +1,187 @@
+package com.jme3.gde.terraineditor;
+
+import com.jme3.app.SimpleApplication;
+import com.jme3.asset.plugins.ClasspathLocator;
+import com.jme3.environment.sky.SkySettings;
+import com.jme3.export.binary.BinaryExporter;
+import com.jme3.gde.core.assets.ProjectAssetManager;
+import com.jme3.light.DirectionalLight;
+import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector3f;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
+import com.jme3.system.AppSettings;
+import com.jme3.system.JmeContext;
+import com.jme3.terrain.geomipmap.TerrainQuad;
+import com.jme3.texture.Image;
+import com.jme3.texture.Texture;
+import com.jme3.texture.image.ColorSpace;
+import com.jme3.texture.plugins.AWTLoader;
+import com.jme3.util.BufferUtils;
+import com.jme3.util.SkyFactory;
+import java.awt.image.BufferedImage;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import javax.imageio.ImageIO;
+import org.openide.filesystems.FileUtil;
+
+/**
+ * Isolated OpenGL 4.3 template material/persistence check. Never launches the SDK.
+ * Run from SDK root: powershell -File tools/verify-terrain-templates.ps1.
+ * Requires an updated engine export containing the PBRTerrain packed-map slots.
+ */
+public final class TerrainTemplatesSmoke extends SimpleApplication {
+    private static Path output;
+    private int frame;
+    private ProjectAssetManager assets;
+    private TerrainQuad terrain;
+    private Path project;
+
+    public static void main(String[] args) throws Exception {
+        output = Path.of(args[0]).toAbsolutePath();
+        Files.createDirectories(output);
+        TerrainTemplatesSmoke app = new TerrainTemplatesSmoke();
+        AppSettings settings = new AppSettings(true);
+        settings.setRenderer(AppSettings.LWJGL_OPENGL43);
+        settings.setAudioRenderer(null);
+        settings.setResolution(800, 480);
+        settings.setGammaCorrection(true);
+        app.setSettings(settings);
+        app.setShowSettings(false);
+        app.start(JmeContext.Type.OffscreenSurface);
+    }
+
+    @Override
+    public void simpleInitApp() {
+        getSceneServices().setEnabled(false);
+        setDisplayFps(false);
+        setDisplayStatView(false);
+        try {
+            project = Files.createTempDirectory(output, "template-project-");
+            FileUtil.refreshFor(project.toFile());
+            assets = new ProjectAssetManager(FileUtil.toFileObject(project.toFile()));
+            assets.registerLocator(project.toFile().getCanonicalPath(), com.jme3.gde.core.assets.RootLockingFileLocator.class);
+            assets.registerLoader(AWTLoader.class, "png", "jpg");
+            DirectionalLight sun = new DirectionalLight(new Vector3f(-0.5f, -0.75f, -0.3f).normalizeLocal(),
+                    new ColorRGBA(1f, 0.94f, 0.85f, 1f).mult(1.6f));
+            sun.setCastShadow(false);
+            rootNode.addLight(sun);
+            SkySettings sky = new SkySettings();
+            sky.setMode(SkySettings.Mode.Procedural);
+            rootNode.attachChild(SkyFactory.createSky(assetManager, sky, true));
+            cam.setFrustumFar(10000f);
+        } catch (Exception failure) {
+            handleError("Template setup", failure);
+        }
+    }
+
+    @Override
+    public void simpleUpdate(float tpf) {
+        if (frame % 8 == 0) {
+            try {
+                int index = frame / 8;
+                TerrainTemplate preset = TerrainTemplate.ALL[index];
+                TerrainTemplate.Heightmap height = preset.heightmap(257, 8f, 1f);
+                if (!height.load() || height.getHeightMap().length != 257 * 257) {
+                    throw new AssertionError("Wrong height sample count");
+                }
+                if (terrain != null) {
+                    terrain.removeFromParent();
+                }
+                terrain = new TerrainQuad(preset.toString(), 65, 257, height.getHeightMap());
+                terrain.setLocalScale(8, 1, 8);
+                preset.apply(terrain, assets, 256, 1f);
+                Material material = terrain.getMaterial();
+                if (!material.getMaterialDef().getAssetName().endsWith("/PBRTerrain.j3md")) {
+                    throw new AssertionError("Expected ordinary PBR terrain");
+                }
+                for (int layer = 0; layer < 4; layer++) {
+                    for (String slot : new String[]{"AlbedoMap_", "NormalMap_", "MetallicRoughnessMap_", "HeightMap_"}) {
+                        Texture texture = (Texture) material.getParamValue(slot + layer);
+                        if (texture == null || !texture.getKey().getName().endsWith(".dds")
+                                || texture.getImage().getWidth() != 2048
+                                || texture.getImage().getMipMapSizes().length != 12) {
+                            throw new AssertionError("Missing DDS/mips: " + slot + layer);
+                        }
+                        if (!slot.equals("AlbedoMap_") && texture.getImage().getColorSpace() != ColorSpace.Linear) {
+                            throw new AssertionError("Nonlinear surface data");
+                        }
+                    }
+                }
+                Texture mask = (Texture) material.getParamValue("AlphaMap");
+                var data = mask.getImage().getData(0);
+                if (data == null) {
+                    throw new AssertionError("Missing weight map");
+                }
+                var raster = com.jme3.texture.image.ImageRaster.create(mask.getImage());
+                float[] maxima = new float[3];
+                for (int y = 0; y < mask.getImage().getHeight(); y++) {
+                    for (int x = 0; x < mask.getImage().getWidth(); x++) {
+                        ColorRGBA pixel = raster.getPixel(x, y);
+                        maxima[0] = Math.max(maxima[0], pixel.g);
+                        maxima[1] = Math.max(maxima[1], pixel.b);
+                        maxima[2] = Math.max(maxima[2], pixel.a);
+                    }
+                }
+                for (float maximum : maxima) {
+                    if (maximum <= 0f) {
+                        throw new AssertionError("A template overlay layer is never used");
+                    }
+                }
+                rootNode.attachChild(terrain);
+                rootNode.updateGeometricState();
+                cam.setLocation(new Vector3f(1450, 1050, 1450));
+                cam.lookAt(new Vector3f(0, 100, 0), Vector3f.UNIT_Y);
+                Path scene = project.resolve("terrain-" + index + ".j3o");
+                BinaryExporter.getInstance().save(terrain, scene.toFile());
+                FileUtil.refreshFor(project.toFile());
+                assets.clearCache();
+                Spatial loaded = assets.loadModel("terrain-" + index + ".j3o");
+                if (!(loaded instanceof TerrainQuad restored)
+                        || restored.getMaterial().getParamValue("MetallicRoughnessMap_3") == null) {
+                    throw new AssertionError("Portable DDS material reload failed");
+                }
+                System.out.println("TEMPLATE_MATERIAL_PASS " + preset);
+            } catch (Throwable failure) {
+                handleError("Template validation", failure);
+            }
+        }
+    }
+
+    @Override
+    public void simpleRender(com.jme3.renderer.RenderManager manager) {
+        if (frame % 8 == 7) {
+            try {
+                ByteBuffer pixels = BufferUtils.createByteBuffer(800 * 480 * 4);
+                renderer.readFrameBufferWithFormat(viewPort.getOutputFrameBuffer(), pixels, Image.Format.RGBA8);
+                BufferedImage image = new BufferedImage(800, 480, BufferedImage.TYPE_INT_RGB);
+                for (int y = 0; y < 480; y++) {
+                    for (int x = 0; x < 800; x++) {
+                        int i = ((479 - y) * 800 + x) * 4;
+                        image.setRGB(x, y, ((pixels.get(i) & 255) << 16)
+                                | ((pixels.get(i + 1) & 255) << 8) | (pixels.get(i + 2) & 255));
+                    }
+                }
+                ImageIO.write(image, "png", output.resolve("terrain-template-" + frame / 8 + ".png").toFile());
+            } catch (Exception failure) {
+                handleError("Template screenshot", failure);
+            }
+        }
+        if (++frame == TerrainTemplate.ALL.length * 8) {
+            System.out.println("TERRAIN_TEMPLATES_PASS");
+            stop();
+        }
+    }
+
+    @Override
+    public void handleError(String message, Throwable failure) {
+        System.err.println(message);
+        failure.printStackTrace();
+        System.exit(1);
+    }
+}
+
+

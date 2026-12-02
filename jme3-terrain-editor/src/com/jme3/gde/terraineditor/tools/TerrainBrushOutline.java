@@ -3,6 +3,7 @@ package com.jme3.gde.terraineditor.tools;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Mesh;
+import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.terrain.Terrain;
 
@@ -17,6 +18,8 @@ final class TerrainBrushOutline extends Mesh {
     void update(float radius, boolean square, Vector3f center, Terrain terrain) {
         float[] vertices = new float[SEGMENTS * 2 * 3 * 2];
         int offset = 0;
+        float terrainY = terrain instanceof Spatial spatial ? spatial.getWorldTranslation().y : 0f;
+        Vector2f sample = new Vector2f();
         for (int ring = 0; ring < 2; ring++) {
             float size = radius * (ring == 0 ? 1f : 0.5f);
             for (int segment = 0; segment < SEGMENTS; segment++) {
@@ -32,7 +35,7 @@ final class TerrainBrushOutline extends Mesh {
                     x *= size;
                     z *= size;
                     float height = terrain == null ? center.y
-                            : terrain.getHeight(new Vector2f(center.x + x, center.z + z));
+                            : terrain.getHeight(sample.set(center.x + x, center.z + z)) + terrainY;
                     vertices[offset++] = x;
                     vertices[offset++] = (Float.isFinite(height) ? height - center.y : 0f) + 0.08f;
                     vertices[offset++] = z;
