@@ -1,4 +1,50 @@
-## Compatible source revisions — 2026-12-03
+## 2026-12-03 Cinematics editor — implementation and scoped verification
+
+- Compatible source snapshot: engine `ef7061dda4a15de2bf21982bc51e76ed4288455b`
+  (unchanged by this feature), SDK implementation
+  `03510597e9684004d9e03217e7eadbfdc27600f3`. The older world-feature implementation
+  pair below still describes that separate feature's incomplete acceptance.
+- Enabled the former Cinematics stub at **Window -> Cinematics**, initially docked
+  in editor mode, and added **Open in Cinematics** to project J3O actions. Ordinary
+  scenes create a referenced sequence; movie documents restore their sequence.
+  Documents remain ordinary Node J3O with versioned String metadata, no SDK Savable.
+- Delivered frame-based camera position/rotation/FOV/cuts, node transforms, absolute
+  clip playback, animation-graph Float/Boolean/Trigger tracks, scrubbing, key dragging,
+  undo/redo, protected atomic movie save, and fixed-step SDR PNG export with warmup,
+  inclusive ranges/prefix replay, cancellation and overwrite protection. Parameter
+  tracks drive the existing general animation graph/layers, not an Aim/Fire special case.
+- Toolbar glyphs use antialiased 16 logical pixel vectors, SDK-style colors and
+  native LAF; menu icon has 16/32 pixel variants. Labels ellipsize with tooltips.
+  Source scenes are not modified, preview/export use their own ProjectAssetManager
+  and OpenGL context. Idle contexts wait on requests; starting export closes cached
+  preview. No engine lighting, FrameGraph or shared Sync code was changed.
+- Verification actually run: `tools/verify-cinematics.ps1 -Native -Ui` with JDK 25
+  and existing native libraries on RTX 5080, OpenGL 4.3 / NVIDIA 621.01. Targeted
+  compilation includes NetBeans Action/NbBundle processors and verifies generated
+  J3O context-action registration. Native dependency JARs report engine `fd1d4a8`
+  (2026-12-03), distinct from source HEAD; no engine export was performed here.
+- Passed: J3O roundtrip/invalid-save preservation; linear/step/backward evaluation;
+  camera cuts; Float/Boolean/Trigger graph transitions and backward reset; clip
+  sampling; actual red fixture PNG pixels; same-warmup single-frame rerender
+  byte-identical to the corresponding full export; refusal to overwrite; cancel
+  preserves only completed frames; native context fully released. The measured
+  private render thread CPU delta was 0 ms over a 500 ms idle window, a scoped idle
+  check rather than a production frame-time benchmark. Native Swing verifies real
+  key drag, undo/redo, camera-key UI and icon generation under FlatDarkLaf.
+- Existing LWJGL Unsafe/deprecated framebuffer and empty-direct-buffer allocator
+  warnings occurred; they did not fail diagnostics. No SDK build, export, package,
+  install, replacement of modules, or SDK launch was performed. User owns that step.
+- Remaining acceptance: rebuild SDK and verify menu/docking/context actions and
+  real-project saved WorldSettings/Forward/Deferred output in the full application.
+  Movie controls currently cover cameras, transforms and animation parameters;
+  no production-quality override controls, EXR/AOV, audio mux, nested sequences or
+  Bezier editor. Arbitrary physics, random particles/custom Controls and asynchronous
+  GI/world streaming are not certified as deterministic/scrubbable; warmup does not
+  replace reset/seed/cache support. Do not claim general film-production acceptance.
+- Usage and verification: `docs/CINEMATICS_EDITOR.md` (Chinese + English). Preserve
+  unrelated local `nbproject/project.properties` and `Textures/`; neither was committed.
+
+## Compatible world source revisions — 2026-12-03
 
 - Engine implementation: `2a3eddfe37720f7b3014ae5e9a4c0bc04e2d6704` (`dev_feature_rgi`).
 - SDK implementation: `4078dbb165aa25508d5ab5815713fa12e90c504e` (`master`).
