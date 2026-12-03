@@ -112,7 +112,9 @@ public class ClipboardSpatial implements Transferable, ClipboardOwner {
             BinaryImporter importer = BinaryImporter.getInstance();
             //TODO: unsafe..
             importer.setAssetManager(SceneApplication.getApplication().getCurrentSceneRequest().getManager());
-            return (Spatial)importer.load(data);
+            Spatial copy = (Spatial) importer.load(data);
+            com.jme3.gde.core.scene.SceneCopyIdentity.renew(copy);
+            return copy;
         } catch (IOException ex) {
             Exceptions.printStackTrace(ex);
         }

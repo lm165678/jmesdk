@@ -1144,6 +1144,15 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         if (savingSceneBeforeClose) {
             return false;
         }
+        if (request != null && request.getDataObject() instanceof AssetDataObject worldAsset) {
+            var pending = com.jme3.gde.core.assets.WorldEditorSupport.pendingSave(worldAsset);
+            if (pending != null) {
+                savingSceneBeforeClose = true;
+                pending.whenComplete((value, failure) -> java.awt.EventQueue.invokeLater(
+                        () -> finishSaveBeforeClose(request, next, failure)));
+                return false;
+            }
+        }
         if ((request != null) && request.getDataObject() != null
                 && request.getDataObject().isModified()) {
             final DataObject req = request.getDataObject();
@@ -1169,6 +1178,12 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
 
     private void saveBeforeClose(SceneRequest request, SceneRequest next) {
         savingSceneBeforeClose = true;
+        if (request.getDataObject() instanceof AssetDataObject worldAsset
+                && com.jme3.gde.core.assets.WorldEditorSupport.isWorld(worldAsset)) {
+            com.jme3.gde.core.assets.WorldEditorSupport.save(worldAsset).whenComplete((value, failure) ->
+                    java.awt.EventQueue.invokeLater(() -> finishSaveBeforeClose(request, next, failure)));
+            return;
+        }
         enqueue(() -> {
             Throwable failure = null;
             try {
@@ -1179,34 +1194,36 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                 failure = ex;
             }
             Throwable saveFailure = failure;
-            java.awt.EventQueue.invokeLater(() -> {
-                savingSceneBeforeClose = false;
-                if (saveFailure != null) {
-                    Exceptions.printStackTrace(saveFailure);
-                    var opening = next == null ? null
-                            : com.jme3.gde.core.assets.AssetOpenProgress.current(next.getDataObject());
-                    if (opening != null) {
-                        opening.close();
-                    }
-                } else if (currentSceneRequest == request && closeSceneOnEdt(request, next) && next != null) {
-                    try {
-                        showSceneOnEdt(next);
-                    } catch (Exception exception) {
-                        var opening = com.jme3.gde.core.assets.AssetOpenProgress.current(next.getDataObject());
-                        if (opening != null) {
-                            opening.close();
-                        }
-                        Exceptions.printStackTrace(exception);
-                    }
-                } else if (next != null) {
-                    var opening = com.jme3.gde.core.assets.AssetOpenProgress.current(next.getDataObject());
-                    if (opening != null) {
-                        opening.close();
-                    }
-                }
-            });
+            java.awt.EventQueue.invokeLater(() -> finishSaveBeforeClose(request, next, saveFailure));
             return null;
         });
+    }
+
+    private void finishSaveBeforeClose(SceneRequest request, SceneRequest next, Throwable saveFailure) {
+        savingSceneBeforeClose = false;
+        if (saveFailure != null) {
+            Exceptions.printStackTrace(saveFailure);
+            var opening = next == null ? null
+                    : com.jme3.gde.core.assets.AssetOpenProgress.current(next.getDataObject());
+            if (opening != null) {
+                opening.close();
+            }
+        } else if (currentSceneRequest == request && closeSceneOnEdt(request, next) && next != null) {
+            try {
+                showSceneOnEdt(next);
+            } catch (Exception exception) {
+                var opening = com.jme3.gde.core.assets.AssetOpenProgress.current(next.getDataObject());
+                if (opening != null) {
+                    opening.close();
+                }
+                Exceptions.printStackTrace(exception);
+            }
+        } else if (next != null) {
+            var opening = com.jme3.gde.core.assets.AssetOpenProgress.current(next.getDataObject());
+            if (opening != null) {
+                opening.close();
+            }
+        }
     }
 
 

@@ -3,6 +3,7 @@ package com.jme3.gde.terraineditor.tools;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Mesh;
+import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.terrain.Terrain;
@@ -15,10 +16,11 @@ final class TerrainBrushOutline extends Mesh {
         setMode(Mode.Lines);
     }
 
-    void update(float radius, boolean square, Vector3f center, Terrain terrain) {
+    void update(float radius, boolean square, Vector3f center, Spatial root) {
         float[] vertices = new float[SEGMENTS * 2 * 3 * 2];
         int offset = 0;
-        float terrainY = terrain instanceof Spatial spatial ? spatial.getWorldTranslation().y : 0f;
+        java.util.List<Terrain> terrains = new java.util.ArrayList<>();
+        collect(root, terrains);
         Vector2f sample = new Vector2f();
         for (int ring = 0; ring < 2; ring++) {
             float size = radius * (ring == 0 ? 1f : 0.5f);
@@ -34,8 +36,14 @@ final class TerrainBrushOutline extends Mesh {
                     }
                     x *= size;
                     z *= size;
-                    float height = terrain == null ? center.y
-                            : terrain.getHeight(sample.set(center.x + x, center.z + z)) + terrainY;
+                    float height = Float.NaN;
+                    for (Terrain terrain : terrains) {
+                        height = terrain.getHeight(sample.set(center.x + x, center.z + z));
+                        if (Float.isFinite(height)) {
+                            height += ((Spatial) terrain).getWorldTranslation().y;
+                            break;
+                        }
+                    }
                     vertices[offset++] = x;
                     vertices[offset++] = (Float.isFinite(height) ? height - center.y : 0f) + 0.08f;
                     vertices[offset++] = z;
@@ -44,5 +52,15 @@ final class TerrainBrushOutline extends Mesh {
         }
         setBuffer(VertexBuffer.Type.Position, 3, vertices);
         updateBound();
+    }
+
+    private static void collect(Spatial root, java.util.List<Terrain> terrains) {
+        if (root instanceof Terrain terrain) {
+            terrains.add(terrain);
+        } else if (root instanceof Node node) {
+            for (Spatial child : node.getChildren()) {
+                collect(child, terrains);
+            }
+        }
     }
 }

@@ -58,6 +58,13 @@ public class NodeUtility {
     }
 
     private static JmeNode findNode(Node node, DataObject dataObject, boolean readOnly) {
+        if (node instanceof com.jme3.scene.world.WorldNode world) {
+            WorldExplorerChildren children = new WorldExplorerChildren(world,
+                    task -> com.jme3.gde.core.scene.SceneApplication.getApplication().enqueue(task));
+            children.setDataObject(dataObject);
+            children.setReadOnly(readOnly);
+            return (JmeNode) new JmeNode(node, children).setReadOnly(readOnly);
+        }
         for (SceneExplorerNode di : Lookup.getDefault().lookupAll(SceneExplorerNode.class)) {
             if (di.getExplorerObjectClass().getName().equals(node.getClass().getName())) {
                 org.openide.nodes.Node[] hack = di.createNodes(node, dataObject, readOnly);

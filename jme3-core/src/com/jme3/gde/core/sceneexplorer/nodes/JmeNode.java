@@ -128,6 +128,9 @@ public class JmeNode extends JmeSpatial {
 
     @Override
     public PasteType getDropType(final Transferable transfer, int action, int index) {
+        if (node.getParent() instanceof com.jme3.scene.world.WorldNode world && world.isRuntimeChild(node)) {
+            return null;
+        }
         if (((JmeSpatialChildren) jmeChildren).readOnly || !transfer.isDataFlavorSupported(SPATIAL_FLAVOR)) {
             return null;
         }
@@ -156,7 +159,7 @@ public class JmeNode extends JmeSpatial {
                         }
                         Node previousParent = pasted.getParent();
                         int previousIndex = previousParent == null ? 0 : previousParent.getChildIndex(pasted);
-                        node.attachChild(pasted);
+                        Node destination = com.jme3.gde.core.assets.WorldEditorSupport.attachObject(node, pasted);
                         org.openide.util.Lookup.getDefault().lookup(com.jme3.gde.core.undoredo.SceneUndoRedoManager.class)
                                 .addEdit(this, new com.jme3.gde.core.undoredo.AbstractUndoableSceneEdit() {
                             public void sceneUndo() {
@@ -166,7 +169,7 @@ public class JmeNode extends JmeSpatial {
                                 }
                             }
                             public void sceneRedo() {
-                                node.attachChild(pasted);
+                                destination.attachChild(pasted);
                             }
                             public void awtUndo() {
                                 refreshTree();

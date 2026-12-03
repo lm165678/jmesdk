@@ -61,8 +61,9 @@ public final class TerrainTemplatesSmoke extends SimpleApplication {
         setDisplayStatView(false);
         try {
             project = Files.createTempDirectory(output, "template-project-");
-            FileUtil.refreshFor(project.toFile());
-            assets = new ProjectAssetManager(FileUtil.toFileObject(project.toFile()));
+            org.openide.filesystems.LocalFileSystem filesystem = new org.openide.filesystems.LocalFileSystem();
+            filesystem.setRootDirectory(project.toFile());
+            assets = new ProjectAssetManager(filesystem.getRoot());
             assets.registerLocator(project.toFile().getCanonicalPath(), com.jme3.gde.core.assets.RootLockingFileLocator.class);
             assets.registerLoader(AWTLoader.class, "png", "jpg");
             DirectionalLight sun = new DirectionalLight(new Vector3f(-0.5f, -0.75f, -0.3f).normalizeLocal(),
@@ -84,21 +85,24 @@ public final class TerrainTemplatesSmoke extends SimpleApplication {
             try {
                 int index = frame / 8;
                 TerrainTemplate preset = TerrainTemplate.ALL[index];
-                TerrainTemplate.Heightmap height = preset.heightmap(257, 8f, 1f);
-                if (!height.load() || height.getHeightMap().length != 257 * 257) {
+                boolean mars = preset.toString().startsWith("Mars");
+                int samples = mars ? 1025 : 257;
+                float spacing = mars ? 1200f / 1024f : 8f;
+                TerrainTemplate.Heightmap height = preset.heightmap(samples, spacing, 1f);
+                if (!height.load() || height.getHeightMap().length != samples * samples) {
                     throw new AssertionError("Wrong height sample count");
                 }
                 if (terrain != null) {
                     terrain.removeFromParent();
                 }
-                terrain = new TerrainQuad(preset.toString(), 65, 257, height.getHeightMap());
-                terrain.setLocalScale(8, 1, 8);
+                terrain = new TerrainQuad(preset.toString(), 65, samples, height.getHeightMap());
+                terrain.setLocalScale(spacing, 1, spacing);
                 preset.apply(terrain, assets, 256, 1f);
                 Material material = terrain.getMaterial();
                 if (!material.getMaterialDef().getAssetName().endsWith("/PBRTerrain.j3md")) {
                     throw new AssertionError("Expected ordinary PBR terrain");
                 }
-                for (int layer = 0; layer < 4; layer++) {
+                for (int layer = 0; layer < preset.layerCount(); layer++) {
                     for (String slot : new String[]{"AlbedoMap_", "NormalMap_", "MetallicRoughnessMap_", "HeightMap_"}) {
                         Texture texture = (Texture) material.getParamValue(slot + layer);
                         if (texture == null || !texture.getKey().getName().endsWith(".dds")
@@ -108,6 +112,18 @@ public final class TerrainTemplatesSmoke extends SimpleApplication {
                         }
                         if (!slot.equals("AlbedoMap_") && texture.getImage().getColorSpace() != ColorSpace.Linear) {
                             throw new AssertionError("Nonlinear surface data");
+                        }
+                    }
+                }
+                if (preset.toString().startsWith("Mars")) {
+                    for (String parameter : new String[]{"TerrainColorMap", "TerrainNormalMap"}) {
+                        Texture macro = (Texture) material.getParamValue(parameter);
+                        if (macro == null || macro.getImage().getWidth() != 4096
+                                || macro.getImage().getMipMapSizes().length != 13) {
+                            throw new AssertionError("Missing unique 4K macro map " + parameter);
+                        }
+                        if (parameter.equals("TerrainNormalMap") && macro.getImage().getColorSpace() != ColorSpace.Linear) {
+                            throw new AssertionError("Nonlinear macro normal");
                         }
                     }
                 }
@@ -126,22 +142,22 @@ public final class TerrainTemplatesSmoke extends SimpleApplication {
                         maxima[2] = Math.max(maxima[2], pixel.a);
                     }
                 }
-                for (float maximum : maxima) {
-                    if (maximum <= 0f) {
+                for (int overlay = 0; overlay < preset.layerCount() - 1; overlay++) {
+                    if (maxima[overlay] <= 0f) {
                         throw new AssertionError("A template overlay layer is never used");
                     }
                 }
                 rootNode.attachChild(terrain);
                 rootNode.updateGeometricState();
-                cam.setLocation(new Vector3f(1450, 1050, 1450));
-                cam.lookAt(new Vector3f(0, 100, 0), Vector3f.UNIT_Y);
+                cam.setLocation(mars ? new Vector3f(460, 230, 520) : new Vector3f(1450, 1050, 1450));
+                cam.lookAt(new Vector3f(0, mars ? 35 : 100, 0), Vector3f.UNIT_Y);
                 Path scene = project.resolve("terrain-" + index + ".j3o");
                 BinaryExporter.getInstance().save(terrain, scene.toFile());
                 FileUtil.refreshFor(project.toFile());
                 assets.clearCache();
                 Spatial loaded = assets.loadModel("terrain-" + index + ".j3o");
                 if (!(loaded instanceof TerrainQuad restored)
-                        || restored.getMaterial().getParamValue("MetallicRoughnessMap_3") == null) {
+                        || restored.getMaterial().getParamValue("MetallicRoughnessMap_" + (preset.layerCount() - 1)) == null) {
                     throw new AssertionError("Portable DDS material reload failed");
                 }
                 System.out.println("TEMPLATE_MATERIAL_PASS " + preset);
@@ -161,8 +177,8 @@ public final class TerrainTemplatesSmoke extends SimpleApplication {
                 for (int y = 0; y < 480; y++) {
                     for (int x = 0; x < 800; x++) {
                         int i = ((479 - y) * 800 + x) * 4;
-                        image.setRGB(x, y, ((pixels.get(i) & 255) << 16)
-                                | ((pixels.get(i + 1) & 255) << 8) | (pixels.get(i + 2) & 255));
+                        image.setRGB(x, y, (displayByte(pixels.get(i)) << 16)
+                                | (displayByte(pixels.get(i + 1)) << 8) | displayByte(pixels.get(i + 2)));
                     }
                 }
                 ImageIO.write(image, "png", output.resolve("terrain-template-" + frame / 8 + ".png").toFile());
@@ -174,6 +190,18 @@ public final class TerrainTemplatesSmoke extends SimpleApplication {
             System.out.println("TERRAIN_TEMPLATES_PASS");
             stop();
         }
+    }
+
+    private int displayByte(byte value) {
+        int raw = value & 255;
+        if (renderer.isMainFrameBufferSrgb()) {
+            return raw;
+        }
+        // PNG viewers expect sRGB. Offscreen main buffers may contain linear bytes.
+        float linear = raw / 255f;
+        float encoded = linear <= 0.0031308f ? linear * 12.92f
+                : 1.055f * (float) Math.pow(linear, 1f / 2.4f) - 0.055f;
+        return Math.round(encoded * 255f);
     }
 
     @Override

@@ -87,7 +87,7 @@ public abstract class AbstractNewSpatialAction implements NewSpatialAction {
                             final Spatial attachSpatial = doCreateSpatial(node);
                             if (node != null && attachSpatial != null) {
                                 SceneSpawnEvent.place(e, node, attachSpatial);
-                                node.attachChild(attachSpatial);
+                                Node destination = com.jme3.gde.core.assets.WorldEditorSupport.attachObject(node, attachSpatial);
                                 Lookup.getDefault().lookup(SceneUndoRedoManager.class).addEdit(this, new AbstractUndoableSceneEdit() {
 
                                     @Override
@@ -97,7 +97,7 @@ public abstract class AbstractNewSpatialAction implements NewSpatialAction {
 
                                     @Override
                                     public void sceneRedo() throws CannotRedoException {
-                                        node.attachChild(attachSpatial);
+                                        destination.attachChild(attachSpatial);
                                     }
 
                                     @Override

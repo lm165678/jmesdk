@@ -1,0 +1,232 @@
+package com.jme3.gde.core.assets;
+
+import com.jme3.gde.core.scene.SceneApplication;
+import com.jme3.gde.core.scene.SceneListener;
+import com.jme3.gde.core.scene.SceneRequest;
+import com.jme3.gde.core.scene.PreviewRequest;
+import com.jme3.scene.world.WorldNode;
+import java.awt.EventQueue;
+import java.io.IOException;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import org.openide.DialogDisplayer;
+import org.openide.NotifyDescriptor;
+import org.openide.filesystems.FileUtil;
+
+/**
+ * World entry routing and asynchronous save lifecycle. Ordinary J3O saves are unchanged.
+ * 第一步：场景打开前调用 prepare；第二步：沿用 Scene Composer 打开同一个 WorldNode。
+ * 第三步：保存/关闭世界时等待 save 的 future，不能把入口当普通场景直接导出。
+ * All graph work is queued to the scene thread. UI never waits for disk IO.
+ */
+public final class WorldEditorSupport {
+    private static final Map<AssetDataObject, Workspace> OPEN = new ConcurrentHashMap<>();
+    private static final SceneListener LISTENER = new SceneListener() {
+        @Override
+        public void sceneOpened(SceneRequest request) {
+            if (request.getRootNode() instanceof WorldNode world && request.getDataObject() instanceof AssetDataObject data) {
+                Workspace workspace = OPEN.get(data);
+                if (workspace != null && workspace.session.getWorld() == world) {
+                    SceneApplication.getApplication().enqueue(() -> {
+                        if (!workspace.session.isInitialized()) {
+                            SceneApplication.getApplication().getStateManager().attach(workspace.session);
+                        }
+                        return null;
+                    });
+                    EventQueue.invokeLater(workspace.window::showWorkspace);
+                }
+            }
+            closeOthers(request);
+        }
+
+        @Override
+        public void sceneClosed(SceneRequest request) {
+            EventQueue.invokeLater(() -> closeOthers(SceneApplication.getApplication().getCurrentSceneRequest()));
+        }
+
+        @Override
+        public void previewCreated(PreviewRequest request) {
+        }
+    };
+    private static boolean listening;
+
+    private WorldEditorSupport() {
+    }
+
+    /** EDT before SceneApplication.openScene. Returns immediately without loading any region. */
+    public static void prepare(WorldNode world, AssetDataObject data, ProjectAssetManager assets) throws IOException {
+        Workspace existing = OPEN.get(data);
+        if (existing != null && existing.session.getWorld() == world) {
+            return;
+        }
+        var root = FileUtil.toFile(assets.getAssetFolder());
+        if (root == null || FileUtil.toFile(data.getPrimaryFile()) == null) {
+            throw new IOException(WorldEditorMessages.text("requiresLocal"));
+        }
+        String entry = FileUtil.getRelativePath(assets.getAssetFolder(), data.getPrimaryFile());
+        if (entry == null) {
+            throw new IOException(WorldEditorMessages.text("requiresLocal"));
+        }
+        if (!listening) {
+            SceneApplication.getApplication().addSceneListener(LISTENER);
+            listening = true;
+        }
+        WorldEditSession session = new WorldEditSession(world, assets, root.toPath(), entry, new WorldEditSession.Document() {
+            @Override
+            public long revision() {
+                return data.getModificationRevision();
+            }
+
+            @Override
+            public void saved(long revision) {
+                data.markSavedRevision(revision);
+            }
+
+            @Override
+            public void modified() {
+                data.setModified(true);
+            }
+        });
+        Workspace replacement = new Workspace(session, new WorldEditorTopComponent(data, session));
+        OPEN.put(data, replacement);
+        if (existing != null) {
+            dispose(existing);
+        }
+    }
+
+    public static boolean isWorld(AssetDataObject data) {
+        return data != null && (data.savable instanceof WorldNode || OPEN.containsKey(data));
+    }
+
+    /** Current requested save only; closing waits before asking about newer edits. */
+    public static CompletableFuture<Void> pendingSave(AssetDataObject data) {
+        Workspace workspace = OPEN.get(data);
+        return workspace == null ? null : workspace.session.pendingSave();
+    }
+
+    /** Scene-thread insertion. World roots create a unique payload; ordinary parents retain normal behavior. */
+    public static com.jme3.scene.Node attachObject(com.jme3.scene.Node parent, com.jme3.scene.Spatial child) {
+        if (child instanceof WorldNode || child instanceof com.jme3.scene.world.WorldContent || isManagedContainer(child)) {
+            throw new IllegalArgumentException(WorldEditorMessages.text("internalData"));
+        }
+        if (!(parent instanceof WorldNode world)) {
+            parent.attachChild(child);
+            return parent;
+        }
+        WorldEditSession session = WorldEditSession.find(world);
+        if (session == null) {
+            throw new IllegalStateException(WorldEditorMessages.text("openFailed"));
+        }
+        String id = java.util.UUID.randomUUID().toString();
+        var content = new com.jme3.scene.world.WorldContent(world.getWorldId(), id);
+        content.setName(child.getName());
+        content.setUserData("jme.world.bounds.auto", true);
+        content.attachChild(child);
+        var previous = new com.jme3.scene.world.WorldObject(id, "pending/" + id + ".j3o", 0, 0, 0, 0);
+        var descriptor = WorldEditSession.bounds(content, previous);
+        world.addObject(descriptor);
+        session.getStreaming().registerPrepared(descriptor, content);
+        session.getStreaming().pinContent(id);
+        return content;
+    }
+
+    /** Metadata containers must not be copied, deleted or transformed independently. Children remain editable. */
+    public static boolean isManagedContainer(com.jme3.scene.Spatial spatial) {
+        return spatial instanceof WorldNode || spatial instanceof com.jme3.scene.world.WorldContent
+                || spatial.getParent() instanceof WorldNode world && world.isRuntimeChild(spatial);
+    }
+
+    /** Scene-thread edit preflight. All indexed content touching the stroke must be active before mutation. */
+    public static boolean areaReady(com.jme3.scene.Spatial root, float minX, float minZ, float maxX, float maxZ) {
+        if (!(root instanceof WorldNode world)) {
+            return true;
+        }
+        WorldEditSession session = WorldEditSession.find(world);
+        if (session == null) {
+            return false;
+        }
+        var streaming = session.getStreaming();
+        var index = streaming.getSpatialIndex();
+        if (index == null) {
+            return false;
+        }
+        var affected = index.rectangle(index.cell(minX), index.cell(minZ), index.cell(maxX), index.cell(maxZ));
+        for (var object : affected) {
+            if (streaming.findActiveContent(object.getId()) == null) {
+                return false;
+            }
+        }
+        for (var object : affected) {
+            streaming.pinContent(object.getId());
+        }
+        return true;
+    }
+
+    /** Completes on the scene thread after atomic publication, or exceptionally without clearing dirty. */
+    public static CompletableFuture<Void> save(AssetDataObject data) {
+        Workspace workspace = OPEN.get(data);
+        if (workspace == null) {
+            return CompletableFuture.failedFuture(new IOException(WorldEditorMessages.text("openFailed")));
+        }
+        CompletableFuture<Void> result = new CompletableFuture<>();
+        SceneApplication.getApplication().enqueue(() -> {
+            try {
+                SceneApplication.getApplication().flushEditorCollision();
+                SceneApplication.getApplication().saveEditorDisplayOutput(data);
+                SceneApplication.resetPhysicsBeforeSave(data);
+                workspace.session.requestSave().whenComplete((value, failure) -> {
+                    if (failure == null) {
+                        result.complete(null);
+                    } else {
+                        result.completeExceptionally(failure);
+                    }
+                });
+            } catch (RuntimeException exception) {
+                result.completeExceptionally(exception);
+            }
+            return null;
+        });
+        return result;
+    }
+
+    /** Scene-thread notification after the queued undo/redo graph mutation. */
+    public static void undoRedoCompleted() {
+        SceneRequest current = SceneApplication.getApplication().getCurrentSceneRequest();
+        Workspace workspace = current == null ? null : OPEN.get(current.getDataObject());
+        if (workspace != null) {
+            workspace.session.undoRedoCompleted();
+        }
+    }
+
+    private static void closeOthers(SceneRequest request) {
+        for (var entry : OPEN.entrySet()) {
+            if (request == null || entry.getKey() != request.getDataObject()
+                    || entry.getValue().session.getWorld() != request.getRootNode()) {
+                if (OPEN.remove(entry.getKey(), entry.getValue())) {
+                    dispose(entry.getValue());
+                }
+            }
+        }
+    }
+
+    private static void dispose(Workspace workspace) {
+        EventQueue.invokeLater(workspace.window::close);
+        SceneApplication.getApplication().enqueue(() -> {
+            SceneApplication.getApplication().getStateManager().detach(workspace.session);
+            return null;
+        });
+    }
+
+    public static void error(Throwable failure) {
+        while (failure instanceof java.util.concurrent.CompletionException && failure.getCause() != null) {
+            failure = failure.getCause();
+        }
+        java.util.logging.Logger.getLogger(WorldEditorSupport.class.getName()).log(
+                java.util.logging.Level.WARNING, "World editor", failure);
+        DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(
+                WorldEditorMessages.text("operationFailed") + " " + failure.getMessage(), NotifyDescriptor.ERROR_MESSAGE));
+    }
+
+    private record Workspace(WorldEditSession session, WorldEditorTopComponent window) { }
+}

@@ -77,6 +77,7 @@ public class MoveTool extends SceneEditTool {
         duplicateSource = source;
         duplicateParent = source.getParent();
         duplicate = source.clone(true);
+        com.jme3.gde.core.scene.SceneCopyIdentity.renew(duplicate);
         String base = (source.getName() == null ? "Object" : source.getName()) + " Copy";
         String name = base;
         int suffix = 2;

@@ -98,10 +98,19 @@ public final class AnimationEditorSupport {
         return text.toString();
     }
 
-    // Clone the entire hierarchy to keep sibling meshes and animation targets.
+    // Keep sibling meshes and animation targets; world actors use their payload
+    // because the world entry deliberately filters its transient runtime children.
     // Resolve by child index because glTF node names need not be unique.
     // Clone on the original scene's render thread and install on the preview thread.
     static PreviewModel cloneForPreview(Spatial root, Spatial owner) {
+        if (root instanceof com.jme3.scene.world.WorldNode) {
+            for (Spatial parent = owner; parent != null && parent != root; parent = parent.getParent()) {
+                if (parent instanceof com.jme3.scene.world.WorldContent) {
+                    root = parent;
+                    break;
+                }
+            }
+        }
         List<Integer> path = new ArrayList<>();
         Spatial cursor = owner;
         while (cursor != root) {
@@ -140,7 +149,11 @@ public final class AnimationEditorSupport {
                         if (root == null) {
                             throw new IllegalArgumentException(text("Animation.Unable_to_load_model"));
                         }
-                        boolean animation = !preferred || prefersAnimation(root);
+                        if (!preferred && root instanceof com.jme3.scene.world.WorldNode) {
+                            throw new IllegalArgumentException(WorldEditorMessages.text("animationWorld"));
+                        }
+                        boolean animation = !(root instanceof com.jme3.scene.world.WorldNode)
+                                && (!preferred || prefersAnimation(root));
                         EventQueue.invokeLater(() -> {
                             try {
                                 if (animation) {
@@ -190,6 +203,10 @@ public final class AnimationEditorSupport {
     }
 
     private static void open(Spatial selected, Spatial root, BinaryModelDataObject data) {
+        if (selected instanceof com.jme3.scene.world.WorldNode) {
+            error(new IllegalArgumentException(WorldEditorMessages.text("animationWorld")));
+            return;
+        }
         List<Spatial> owners = owners(selected);
         if (owners.isEmpty()) {
             boolean[] hasRig = {false};
@@ -235,6 +252,9 @@ public final class AnimationEditorSupport {
     }
 
     static void saveSnapshot(BinaryModelDataObject data, Spatial root, ProgressHandle progress) throws java.io.IOException {
+        if (root instanceof com.jme3.scene.world.WorldNode) {
+            throw new java.io.IOException(WorldEditorMessages.text("asyncWorldSave"));
+        }
         java.io.File file = org.openide.filesystems.FileUtil.toFile(data.getPrimaryFile());
         if (file == null) {
             throw new java.io.IOException(text("Animation.Animation_editor_requires_a_local_J3O_file"));

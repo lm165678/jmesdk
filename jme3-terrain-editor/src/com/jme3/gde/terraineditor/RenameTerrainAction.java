@@ -54,6 +54,13 @@ public class RenameTerrainAction extends AbstractToolWizardAction {
     protected Object showWizard(Node node) {
         AbstractSceneExplorerNode rootNode = (AbstractSceneExplorerNode) node;
         TerrainQuad quad = rootNode.getLookup().lookup(TerrainQuad.class);
+        for (com.jme3.scene.Spatial owner = quad; owner != null; owner = owner.getParent()) {
+            if (owner instanceof com.jme3.scene.world.WorldContent) {
+                DialogDisplayer.getDefault().notify(new org.openide.NotifyDescriptor.Message(
+                        TerrainMessages.text("worldWeightsManaged"), org.openide.NotifyDescriptor.INFORMATION_MESSAGE));
+                return null;
+            }
+        }
         MatParam param = quad.getMaterial().getParam("AlphaMap");
         if (param == null)
             oldName = null;

@@ -82,11 +82,43 @@ import org.openide.util.Exceptions;
 public class TerrainEditorController implements NodeListener {
 
     private final JmeSpatial jmeRootNode;
-    private JmeSpatial selectedSpat;
-    private Node terrainNode;
+    private volatile JmeSpatial selectedSpat;
+    private volatile Node terrainNode;
     private Node rootNode;
     private final AssetDataObject currentFileObject;
     private final TerrainEditorTopComponent topComponent;
+    private final com.jme3.app.state.AbstractAppState regionSelection = new com.jme3.app.state.AbstractAppState() {
+        private float elapsed;
+        private Node shown;
+
+        @Override
+        public void update(float tpf) {
+            elapsed += tpf;
+            if (elapsed < .25f) {
+                return;
+            }
+            elapsed = 0;
+            JmeSpatial selection = selectedSpat;
+            Spatial selected = selection == null ? null : selection.getLookup().lookup(Spatial.class);
+            if (selected != null && !belongsToRoot(selected)) {
+                javax.swing.SwingUtilities.invokeLater(() -> {
+                    if (!disposed && selectedSpat == selection) {
+                        setSelectedSpat(null);
+                    }
+                });
+            }
+            Node target = getTerrain(null);
+            if (target != shown) {
+                shown = target;
+                javax.swing.SwingUtilities.invokeLater(() -> {
+                    if (!disposed) {
+                        topComponent.reinitTextureTable();
+                    }
+                });
+            }
+        }
+    };
+    private volatile boolean disposed;
 
     // texture settings
     public static final String DEFAULT_TERRAIN_TEXTURE = "com/jme3/gde/terraineditor/dirt.jpg";
@@ -106,7 +138,14 @@ public class TerrainEditorController implements NodeListener {
 
         @Override
         public void save() throws IOException {
-
+            if (com.jme3.gde.core.assets.WorldEditorSupport.isWorld(currentFileObject)) {
+                com.jme3.gde.core.assets.WorldEditorSupport.save(currentFileObject).whenComplete((value, failure) -> {
+                    if (failure != null) {
+                        com.jme3.gde.core.assets.WorldEditorSupport.error(failure);
+                    }
+                });
+                return;
+            }
             SceneApplication.getApplication().enqueue(() -> {
                 java.util.Set<Terrain> dirty = DIRTY_ALPHA.get(currentFileObject);
                 if (dirty != null) {
@@ -136,6 +175,14 @@ public class TerrainEditorController implements NodeListener {
         this.currentFileObject.setModified(modified);
         this.topComponent = topComponent;
         this.jmeRootNode.addNodeListener(this);
+        if (rootNode instanceof com.jme3.scene.world.WorldNode) {
+            SceneApplication.getApplication().enqueue(() -> {
+                if (!disposed) {
+                    SceneApplication.getApplication().getStateManager().attach(regionSelection);
+                }
+                return null;
+            });
+        }
     }
 
     public FileObject getCurrentFileObject() {
@@ -164,12 +211,28 @@ public class TerrainEditorController implements NodeListener {
             selectedSpat.addPropertyChangeListener(this);
             selectedSpat.addNodeListener(this);
         }
+        SceneApplication.getApplication().enqueue(() -> {
+            if (!disposed && this.selectedSpat == selectedSpat && selectedSpat != null) {
+                Spatial selected = selectedSpat.getLookup().lookup(Spatial.class);
+                Node target = TerrainSelection.resolve(selected, rootNode);
+                if (target != null && target != terrainNode) {
+                    terrainNode = target;
+                    javax.swing.SwingUtilities.invokeLater(() -> {
+                        if (!disposed) {
+                            topComponent.reinitTextureTable();
+                        }
+                    });
+                }
+            }
+            return null;
+        });
     }
 
     public Node getTerrain(Spatial root) {
-        if (terrainNode != null) {
+        if (terrainNode != null && belongsToRoot(terrainNode)) {
             return terrainNode;
         }
+        terrainNode = null;
 
         if (root == null) {
             root = rootNode;
@@ -193,6 +256,15 @@ public class TerrainEditorController implements NodeListener {
         }
 
         return terrainNode;
+    }
+
+    private boolean belongsToRoot(Spatial candidate) {
+        for (Spatial current = candidate; current != null; current = current.getParent()) {
+            if (current == rootNode) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Retargets the existing editor after a scene-thread rebuild/undo swap. */
@@ -230,13 +302,27 @@ public class TerrainEditorController implements NodeListener {
      * Painting happened and the alpha maps need saving.
      */
     public void alphaLayersChanged() {
+        if (com.jme3.gde.core.assets.WorldEditorSupport.isWorld(currentFileObject)) {
+            return;
+        }
         //if (!alphaLayersChanged)
         //    content.add(terrainSaveCookie);
-        Terrain terrain = (Terrain) getTerrain(null);
-        if (terrain != null) {
+        markTerrainWeights(rootNode);
+    }
+
+    private void markTerrainWeights(Spatial spatial) {
+        if (spatial instanceof Terrain terrain) {
             DIRTY_ALPHA.computeIfAbsent(currentFileObject,
                     key -> java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>())).add(terrain);
+        } else if (spatial instanceof Node node) {
+            for (Spatial child : node.getChildren()) {
+                markTerrainWeights(child);
+            }
         }
+    }
+
+    Node getTerrainCollisionRoot() {
+        return rootNode instanceof com.jme3.scene.world.WorldNode ? rootNode : getTerrain(null);
     }
 
     /**
@@ -329,6 +415,12 @@ public class TerrainEditorController implements NodeListener {
     }
 
     public void cleanup() {
+        disposed = true;
+        terrainNode = null;
+        SceneApplication.getApplication().enqueue(() -> {
+            SceneApplication.getApplication().getStateManager().detach(regionSelection);
+            return null;
+        });
         terrainNode = null;
         rootNode = null;
     }
@@ -1001,6 +1093,11 @@ public class TerrainEditorController implements NodeListener {
             }
 
             int count = 0;
+            for (String parameter : new String[]{"TerrainColorMap", "TerrainNormalMap"}) {
+                if (terrain.getMaterial().getParamValue(parameter) instanceof Texture) {
+                    count++;
+                }
+            }
 
             for (int i = 0; i < MAX_DIFFUSE; i++) {
                 Texture tex = getDiffuseTexture(i);
@@ -1267,6 +1364,9 @@ public class TerrainEditorController implements NodeListener {
      * the scene.
      */
     protected void setTerrainLodCamera() {
+        if (rootNode instanceof com.jme3.scene.world.WorldNode) {
+            return;
+        }
         Camera camera = SceneApplication.getApplication().getCamera();
         Node root = jmeRootNode.getLookup().lookup(Node.class);
         TerrainUtils.enableLodControl(camera, root);

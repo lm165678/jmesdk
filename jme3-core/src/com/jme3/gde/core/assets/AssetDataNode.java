@@ -53,6 +53,9 @@ public class AssetDataNode extends DataNode implements AssetNameHolder {
 
     @Override
     public javax.swing.Action getPreferredAction() {
+        if (WorldAssetGuard.isManagedPath(getDataObject().getPrimaryFile())) {
+            return WorldAssetGuard.blockedAction(getDataObject().getPrimaryFile());
+        }
         if (getDataObject() instanceof BinaryModelDataObject binary) {
             return AnimationEditorSupport.fileAction(binary, true);
         }
@@ -61,6 +64,9 @@ public class AssetDataNode extends DataNode implements AssetNameHolder {
 
     @Override
     public javax.swing.Action[] getActions(boolean context) {
+        if (WorldAssetGuard.isManagedPath(getDataObject().getPrimaryFile())) {
+            return new javax.swing.Action[]{WorldAssetGuard.blockedAction(getDataObject().getPrimaryFile())};
+        }
         javax.swing.Action[] actions = super.getActions(context);
         if (getDataObject() instanceof BinaryModelDataObject binary) {
             javax.swing.Action[] result = java.util.Arrays.copyOf(actions, actions.length + 1);

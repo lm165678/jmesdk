@@ -90,6 +90,7 @@ public class DuplicateShortcut extends ShortcutTool {
         }
         
         Spatial clone = selected.clone();
+        com.jme3.gde.core.scene.SceneCopyIdentity.renew(clone);
         clone.move(1, 0, 1);
 
         selected.getParent().attachChild(clone);

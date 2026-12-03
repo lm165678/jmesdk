@@ -207,12 +207,17 @@ public class TerrainCameraController extends AbstractCameraController {
         dir.subtractLocal(pos).normalizeLocal();
         ray.setOrigin(pos);
         ray.setDirection(dir);
-        editorController.getTerrain(null).collideWith(ray, results);
+        editorController.getTerrainCollisionRoot().collideWith(ray, results);
         if (results.size() == 0) {
             return null;
         }
-        final CollisionResult result = results.getClosestCollision();
-        return result.getContactPoint();
+        for (int i = 0; i < results.size(); i++) {
+            CollisionResult result = results.getCollision(i);
+            if (result.getGeometry() instanceof com.jme3.terrain.geomipmap.TerrainPatch) {
+                return result.getContactPoint();
+            }
+        }
+        return null;
     }
 
     public void setUseCameraControls(boolean useCameraControls) {

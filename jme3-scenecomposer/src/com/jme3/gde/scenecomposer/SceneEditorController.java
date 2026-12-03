@@ -545,13 +545,13 @@ public class SceneEditorController implements NodeListener {
         try {
             Spatial linkNode = file.loadAsset();
             if (linkNode != null) {
-                selected.attachChild(linkNode);
                 if (location != null) {
                     Vector3f localVec = new Vector3f();
                     selected.worldToLocal(location, localVec);
                     linkNode.setLocalTranslation(localVec);
                 }
-                addSpatialUndo(selected, linkNode, null, jmeRootNode);
+                Node destination = com.jme3.gde.core.assets.WorldEditorSupport.attachObject(selected, linkNode);
+                addSpatialUndo(destination, linkNode, null, jmeRootNode);
                 selectAddedModel(selected, linkNode);
             }
             file.closeAsset();
@@ -598,13 +598,13 @@ public class SceneEditorController implements NodeListener {
                 ModelKey key = new ModelKey(assetName);
                 AssetLinkNode linkNode = new AssetLinkNode(key);
                 linkNode.attachLinkedChildren(manager);
-                selected.attachChild(linkNode);
                 if (location != null) {
                     Vector3f localVec = new Vector3f();
                     selected.worldToLocal(location, localVec);
                     linkNode.setLocalTranslation(localVec);
                 }
-                addSpatialUndo(selected, linkNode, null, jmeRootNode);
+                Node destination = com.jme3.gde.core.assets.WorldEditorSupport.attachObject(selected, linkNode);
+                addSpatialUndo(destination, linkNode, null, jmeRootNode);
                 selectAddedModel(selected, linkNode);
             }
         } catch (Exception ex) {
@@ -646,13 +646,13 @@ public class SceneEditorController implements NodeListener {
         progressHandle.start();
         try {
             if (file != null) {
-                selected.attachChild(file);
                 if (location != null) {
                     Vector3f localVec = new Vector3f();
                     selected.worldToLocal(location, localVec);
                     file.setLocalTranslation(localVec);
                 }
-                addSpatialUndo(selected, file, null, jmeRootNode);
+                Node destination = com.jme3.gde.core.assets.WorldEditorSupport.attachObject(selected, file);
+                addSpatialUndo(destination, file, null, jmeRootNode);
                 selectAddedModel(selected, file);
             }
         } catch (Exception ex) {

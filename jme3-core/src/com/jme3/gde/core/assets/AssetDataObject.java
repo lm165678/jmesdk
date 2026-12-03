@@ -86,8 +86,20 @@ public class AssetDataObject extends MultiDataObject {
     protected final List<AssetKey> assetKeyList = new LinkedList<AssetKey>();
     protected final List<AssetKey> failedList = new LinkedList<AssetKey>();
     private final ThreadLocal<ProgressHandle> queuedSaveProgress = new ThreadLocal<>();
+    private long modificationRevision;
     protected SaveCookie saveCookie = new SaveCookie() {
         public void save() throws IOException {
+            if (WorldEditorSupport.isWorld(AssetDataObject.this)) {
+                ProgressHandle progress = ProgressHandle.createHandle(WorldEditorMessages.text("save"));
+                progress.start();
+                WorldEditorSupport.save(AssetDataObject.this).whenComplete((value, failure) -> {
+                    progress.finish();
+                    if (failure != null) {
+                        WorldEditorSupport.error(failure);
+                    }
+                });
+                return;
+            }
             ProgressHandle progress = ProgressHandle.createHandle("Saving " + getPrimaryFile().getNameExt());
             progress.start();
             progress.progress("Waiting for scene thread");
@@ -167,11 +179,32 @@ public class AssetDataObject extends MultiDataObject {
 
     @Override
     public synchronized void setModified(boolean modif) {
+        if (modif) {
+            modificationRevision++;
+        }
         super.setModified(modif);
         if (modif && saveCookie != null) {
             getCookieSet().assign(SaveCookie.class, saveCookie);
         } else {
             getCookieSet().assign(SaveCookie.class);
+        }
+    }
+
+    /**
+     * Monotonic editor edit marker, including repeated setModified(true) calls.
+     * Used by asynchronous world snapshots to keep edits made during IO dirty.
+     * 第一步：场景线程捕获此版本；第二步：工作线程写快照；第三步：调用
+     * markSavedRevision，只有仍是同一版本才清除 dirty。No IO or scene mutation.
+     * @return current modification revision
+     */
+    public synchronized long getModificationRevision() {
+        return modificationRevision;
+    }
+
+    /** Clears dirty only for the exact revision that completed saving. */
+    public synchronized void markSavedRevision(long revision) {
+        if (modificationRevision == revision) {
+            setModified(false);
         }
     }
 
@@ -187,7 +220,9 @@ public class AssetDataObject extends MultiDataObject {
     public synchronized void setSaveCookie(SaveCookie cookie) {
         this.saveCookie = cookie;
         getCookieSet().assign(SaveCookie.class, saveCookie);
-        setModified(false);
+        if (!WorldEditorSupport.isWorld(this)) {
+            setModified(false);
+        }
     }
 
     /**
@@ -201,6 +236,9 @@ public class AssetDataObject extends MultiDataObject {
         if (savable != null) {
             return savable;
         }
+        if (!WorldAssetGuard.allowExternalOpen(getPrimaryFile())) {
+            return null;
+        }
         ProjectAssetManager mgr = getLookup().lookup(ProjectAssetManager.class);
         if (mgr == null) {
             DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message("File is not part of a project!\nCannot load without ProjectAssetManager."));
@@ -212,7 +250,9 @@ public class AssetDataObject extends MultiDataObject {
         try {
             lock = getPrimaryFile().lock();
             listListener.start();
-            Savable spatial = (Savable) mgr.loadAsset(getAssetKey());
+            Savable spatial = WorldAssetGuard.isWorldEntry(getPrimaryFile())
+                    ? com.jme3.scene.world.WorldNode.load(mgr, getAssetKey().getName())
+                    : (Savable) mgr.loadAsset(getAssetKey());
             listListener.stop();
             lock.releaseLock();
             savable = spatial;
@@ -263,6 +303,14 @@ public class AssetDataObject extends MultiDataObject {
     }
 
     public synchronized void saveAsset() throws IOException {
+        if (WorldEditorSupport.isWorld(this)) {
+            WorldEditorSupport.save(this).whenComplete((value, failure) -> {
+                if (failure != null) {
+                    WorldEditorSupport.error(failure);
+                }
+            });
+            return;
+        }
         if (savable == null) {
             logger.log(Level.WARNING, "Trying to write asset failed, asset data null!\nImport failed?");
             return;

@@ -65,6 +65,20 @@ public class TerrainToolController extends SceneToolController {
     private boolean mesh = false;
     private boolean primary = false;
     private boolean alternate = false;
+    private volatile TerrainBrushSettings brushSettings = TerrainBrushSettings.defaults();
+    private com.jme3.scene.Spatial brushRoot;
+
+    public void setBrushRoot(com.jme3.scene.Spatial root) {
+        brushRoot = root;
+    }
+
+    public void setBrushSettings(TerrainBrushSettings settings) {
+        brushSettings = settings;
+    }
+
+    public void selectAdvancedBrush(TerrainBrushStroke.Mode mode) {
+        showEditTool(new AdvancedTerrainTool(mode, () -> brushSettings, editorController, () -> brushRoot));
+    }
     
 
     public TerrainToolController(Node toolsNode, AssetManager manager, JmeNode rootNode) {
@@ -132,11 +146,23 @@ public class TerrainToolController extends SceneToolController {
      */
     private void doShowEditTool(TerrainTool tool) {
         // remove the old tool markers
-        if (terrainTool != null)
+        if (terrainTool != null) {
+            terrainTool.actionEnded(jmeRootNode, editorController.getCurrentDataObject());
             terrainTool.hideMarkers();
+        }
+        if (brushRoot instanceof com.jme3.scene.world.WorldNode && tool != null && !(tool instanceof AdvancedTerrainTool)) {
+            TerrainBrushStroke.Mode mode = tool instanceof com.jme3.gde.terraineditor.tools.SmoothTerrainTool
+                    ? TerrainBrushStroke.Mode.SMOOTH : tool instanceof com.jme3.gde.terraineditor.tools.RoughTerrainTool
+                    ? TerrainBrushStroke.Mode.NOISE : tool instanceof com.jme3.gde.terraineditor.tools.LevelTerrainTool
+                    ? TerrainBrushStroke.Mode.FLATTEN : tool instanceof com.jme3.gde.terraineditor.tools.SlopeTerrainTool
+                    ? TerrainBrushStroke.Mode.SLOPE : tool instanceof com.jme3.gde.terraineditor.tools.PaintTerrainTool
+                    ? TerrainBrushStroke.Mode.PAINT : TerrainBrushStroke.Mode.RAISE;
+            tool = new AdvancedTerrainTool(mode, () -> brushSettings, editorController, () -> brushRoot);
+        }
         
         terrainTool = tool;
         if (terrainTool != null) {
+            terrainTool.setOutlineRoot(brushRoot instanceof com.jme3.scene.world.WorldNode ? brushRoot : null);
             terrainTool.radiusChanged(toolRadius);
             terrainTool.weightChanged(toolWeight);
             terrainTool.activate(manager, toolsNode);
@@ -206,7 +232,9 @@ public class TerrainToolController extends SceneToolController {
         if (terrainTool != null && primary && !alternate) {
             Vector3f point = getMarkerLocation();
             if (point != null) {
-                topComponent.getExtraToolParams();
+                if (!(terrainTool instanceof AdvancedTerrainTool)) {
+                    topComponent.getExtraToolParams();
+                }
                 terrainTool.actionPrimary(point, selectedTextureIndex, jmeRootNode, editorController.getCurrentDataObject());
             }
             
@@ -222,7 +250,9 @@ public class TerrainToolController extends SceneToolController {
             //Vector3f point = cameraController.getTerrainCollisionPoint();
             Vector3f point = getMarkerLocation();
             if (point != null) {
-                topComponent.getExtraToolParams();
+                if (!(terrainTool instanceof AdvancedTerrainTool)) {
+                    topComponent.getExtraToolParams();
+                }
                 terrainTool.actionSecondary(point, selectedTextureIndex, jmeRootNode, editorController.getCurrentDataObject());
             }
             

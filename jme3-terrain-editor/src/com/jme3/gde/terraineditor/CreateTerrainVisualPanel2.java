@@ -34,7 +34,7 @@ public final class CreateTerrainVisualPanel2 extends JPanel {
         heightmapTypeComboBox.addItem("Built-in template");
         add(source, java.awt.BorderLayout.NORTH);
         JPanel templateFields = new JPanel(new java.awt.GridLayout(0, 2, 12, 6));
-        templateFields.add(new javax.swing.JLabel("Template (four PBR layers)"));
+        templateFields.add(new javax.swing.JLabel("Template"));
         templateFields.add(templateChoice);
         templateFields.add(new javax.swing.JLabel("Height gain"));
         templateFields.add(templateGain);

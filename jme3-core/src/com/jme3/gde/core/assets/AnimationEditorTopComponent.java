@@ -1859,6 +1859,9 @@ public final class AnimationEditorTopComponent extends TopComponent {
             String expected = savedGraph;
             String preferred = preference.getSelectedItem().toString();
             Spatial target = owner;
+            Spatial preferenceOwner = root instanceof com.jme3.scene.world.WorldNode ? target : root;
+            var worldSave = new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<Void>>();
+            var previousWorldPreference = new java.util.concurrent.atomic.AtomicReference<String>();
             saving = true;
             setInputsEnabled(this, false);
             status.setText(text("Animation.Saving_J3O"));
@@ -1873,23 +1876,31 @@ public final class AnimationEditorTopComponent extends TopComponent {
                                 || !java.util.Objects.equals(expectedPorts, target.getUserData(PORTS_DATA))) {
                             throw new IllegalStateException(text("Animation.Animation_definition_changed_elsewhere_reopen_the_editor"));
                         }
-                        String previousPreference = root.getUserData(AnimationEditorSupport.PREFERENCE);
+                        String previousPreference = preferenceOwner.getUserData(AnimationEditorSupport.PREFERENCE);
+                        previousWorldPreference.set(previousPreference);
                         try {
                             target.setUserData(AnimationGraph.USER_DATA, text);
                             target.setUserData(AnimationGraphComments.USER_DATA, commentText);
                             target.setUserData(PORTS_DATA, portText);
-                            root.setUserData(AnimationEditorSupport.PREFERENCE, preferred);
+                            preferenceOwner.setUserData(AnimationEditorSupport.PREFERENCE, preferred);
                             data.setModified(true);
-                            AnimationEditorSupport.saveSnapshot(data, root);
+                            if (root instanceof com.jme3.scene.world.WorldNode) {
+                                worldSave.set(WorldEditorSupport.save(data));
+                            } else {
+                                AnimationEditorSupport.saveSnapshot(data, root);
+                            }
                         } catch (Exception exception) {
                             target.setUserData(AnimationGraph.USER_DATA, expected);
                             target.setUserData(AnimationGraphComments.USER_DATA, expectedComments);
                             target.setUserData(PORTS_DATA, expectedPorts);
-                            root.setUserData(AnimationEditorSupport.PREFERENCE, previousPreference);
+                            preferenceOwner.setUserData(AnimationEditorSupport.PREFERENCE, previousPreference);
                             throw exception;
                         }
                         return null;
                     }).get();
+                    if (worldSave.get() != null) {
+                        worldSave.get().get();
+                    }
                     EventQueue.invokeLater(() -> {
                         savedGraph = text;
                         savedComments = commentText;
@@ -1898,6 +1909,23 @@ public final class AnimationEditorTopComponent extends TopComponent {
                         status.setText(text("Animation.Saved") + data.getPrimaryFile().getNameExt());
                     });
                 } catch (Exception exception) {
+                    if (worldSave.get() != null) {
+                        try {
+                            com.jme3.gde.core.scene.SceneApplication.getApplication().enqueue(() -> {
+                                if (java.util.Objects.equals(text, target.getUserData(AnimationGraph.USER_DATA))
+                                        && java.util.Objects.equals(commentText, target.getUserData(AnimationGraphComments.USER_DATA))
+                                        && java.util.Objects.equals(portText, target.getUserData(PORTS_DATA))) {
+                                    target.setUserData(AnimationGraph.USER_DATA, expected);
+                                    target.setUserData(AnimationGraphComments.USER_DATA, expectedComments);
+                                    target.setUserData(PORTS_DATA, expectedPorts);
+                                    preferenceOwner.setUserData(AnimationEditorSupport.PREFERENCE, previousWorldPreference.get());
+                                }
+                                return null;
+                            }).get();
+                        } catch (Exception rollbackFailure) {
+                            exception.addSuppressed(rollbackFailure);
+                        }
+                    }
                     data.setModified(true);
                     AnimationEditorSupport.error(exception);
                 } finally {
@@ -2216,6 +2244,8 @@ public final class AnimationEditorTopComponent extends TopComponent {
 
     private void saveLinks(List<Link> expected, List<Link> revised) {
         Spatial target = owner;
+        var worldSave = new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<Void>>();
+        var oldLinked = new java.util.concurrent.atomic.AtomicReference<List<com.jme3.anim.AnimClip>>();
         beginLinkWork();
         RequestProcessor.getDefault().post(() -> {
             try {
@@ -2231,6 +2261,7 @@ public final class AnimationEditorTopComponent extends TopComponent {
                     AnimComposer composer = target.getControl(AnimComposer.class);
                     var old = new ArrayList<>(composer.getAnimClips());
                     old.removeAll(composer.getEmbeddedAnimClips());
+                    oldLinked.set(old);
                     var bound = AnimationLinkResolver.validate(manager, asset, target, revised);
                     composer.setLinkedAnimClips(bound);
                     try {
@@ -2239,7 +2270,12 @@ public final class AnimationEditorTopComponent extends TopComponent {
                             AnimationGraph.decode(existingGraph).validate(composer);
                         }
                         AnimationLinkResolver.writeLinks(target, revised);
-                        AnimationEditorSupport.saveSnapshot(data, root);
+                        if (root instanceof com.jme3.scene.world.WorldNode) {
+                            data.setModified(true);
+                            worldSave.set(WorldEditorSupport.save(data));
+                        } else {
+                            AnimationEditorSupport.saveSnapshot(data, root);
+                        }
                     } catch (Exception failure) {
                         composer.setLinkedAnimClips(old);
                         AnimationLinkResolver.writeLinks(target, expected);
@@ -2250,8 +2286,25 @@ public final class AnimationEditorTopComponent extends TopComponent {
                             .min(java.util.Comparator.comparing(AnimationEditorSupport::constantTransformClip))
                             .map(com.jme3.anim.AnimClip::getName).orElse(null);
                 }).get();
+                if (worldSave.get() != null) {
+                    worldSave.get().get();
+                }
                 EventQueue.invokeLater(() -> refreshLinks(added));
             } catch (Exception failure) {
+                if (worldSave.get() != null) {
+                    try {
+                        com.jme3.gde.core.scene.SceneApplication.getApplication().enqueue(() -> {
+                            if (AnimationLinkResolver.links(target).equals(revised)) {
+                                target.getControl(AnimComposer.class).setLinkedAnimClips(oldLinked.get());
+                                AnimationLinkResolver.writeLinks(target, expected);
+                            }
+                            data.setModified(true);
+                            return null;
+                        }).get();
+                    } catch (Exception rollbackFailure) {
+                        failure.addSuppressed(rollbackFailure);
+                    }
+                }
                 AnimationEditorSupport.error(failure);
                 EventQueue.invokeLater(this::finishLinkWork);
             }

@@ -475,7 +475,8 @@ public final class ExternalAssetImport {
             // Terrain tools own these editable RGBA weights. Compression can remove
             // their PNG keys and destroys the channel data needed for later painting.
             boolean terrainWeights = relative != null
-                    && relative.toLowerCase(Locale.ROOT).startsWith("textures/terrain-alpha/");
+                    && (relative.toLowerCase(Locale.ROOT).startsWith("textures/terrain-alpha/")
+                    || WorldAssetGuard.isManagedPath(event.getFile()));
             if (relative == null || terrainWeights || Arrays.stream(relative.split("/")).anyMatch(part ->
                     part.startsWith(".") || part.equals("dds") || part.endsWith(".textures"))) {
                 return;
@@ -506,7 +507,7 @@ public final class ExternalAssetImport {
             }
         }
         @Override public void fileFolderCreated(FileEvent event) {
-            if (closed) {
+            if (closed || WorldAssetGuard.isManagedPath(event.getFile())) {
                 return;
             }
             WORK.post(() -> {

@@ -147,6 +147,8 @@ public class JmeSpatial extends AbstractSceneExplorerNode {
                         new ControlsPopup(this),
                         Actions.alwaysEnabled(new AddUserDataAction(this), "Add User Data", "", false),
                         new ToolPopup(this),
+                        new com.jme3.gde.core.scene.instances.InstanceSceneAction(spatial),
+                        com.jme3.gde.core.scene.vegetation.VegetationEditorTopComponent.nodeAction(),
                         SystemAction.get(RenameAction.class),
                         SystemAction.get(CopyAction.class),
                         SystemAction.get(CutAction.class),
@@ -159,7 +161,8 @@ public class JmeSpatial extends AbstractSceneExplorerNode {
     @Override
     public boolean canCopy() {
         // @TODO: Is readOnly really relevant here?
-        return !((JmeSpatialChildren) jmeChildren).readOnly;
+        return !((JmeSpatialChildren) jmeChildren).readOnly
+                && !com.jme3.gde.core.assets.WorldEditorSupport.isManagedContainer(spatial);
     }
 
     @Override
@@ -169,7 +172,8 @@ public class JmeSpatial extends AbstractSceneExplorerNode {
 
     @Override
     public boolean canDestroy() {
-        return !((JmeSpatialChildren) jmeChildren).readOnly && getParentNode() instanceof JmeNode;
+        return !((JmeSpatialChildren) jmeChildren).readOnly && getParentNode() instanceof JmeNode
+                && !com.jme3.gde.core.assets.WorldEditorSupport.isManagedContainer(spatial);
     }
 
     @Override
@@ -269,6 +273,9 @@ public class JmeSpatial extends AbstractSceneExplorerNode {
 
     /** Capture once on the render thread; getTransferData must be side-effect free. */
     private Transferable captureClipboard(boolean cut) throws IOException {
+        if (!canCopy()) {
+            throw new IOException(com.jme3.gde.core.assets.WorldEditorMessages.text("internalData"));
+        }
         final ClipboardSpatial captured;
         try {
             captured = SceneApplication.getApplication().enqueue(() ->
@@ -330,9 +337,15 @@ public class JmeSpatial extends AbstractSceneExplorerNode {
         set.put(makeProperty(obj, Quaternion.class, "getWorldRotation", "World Rotation"));
         set.put(makeProperty(obj, Vector3f.class, "getWorldScale", "World Scale"));
 
-        set.put(makeProperty(obj, Vector3f.class, "getLocalTranslation", "setLocalTranslation", "Local Translation"));
-        set.put(makeProperty(obj, Quaternion.class, "getLocalRotation", "setLocalRotation", "Local Rotation"));
-        set.put(makeProperty(obj, Vector3f.class, "getLocalScale", "setLocalScale", "Local Scale"));
+        if (com.jme3.gde.core.assets.WorldEditorSupport.isManagedContainer(obj)) {
+            set.put(makeProperty(obj, Vector3f.class, "getLocalTranslation", "Local Translation"));
+            set.put(makeProperty(obj, Quaternion.class, "getLocalRotation", "Local Rotation"));
+            set.put(makeProperty(obj, Vector3f.class, "getLocalScale", "Local Scale"));
+        } else {
+            set.put(makeProperty(obj, Vector3f.class, "getLocalTranslation", "setLocalTranslation", "Local Translation"));
+            set.put(makeProperty(obj, Quaternion.class, "getLocalRotation", "setLocalRotation", "Local Rotation"));
+            set.put(makeProperty(obj, Vector3f.class, "getLocalScale", "setLocalScale", "Local Scale"));
+        }
 
         set.put(makeProperty(obj, BoundingVolume.class, "getWorldBound", "World Bound"));
 

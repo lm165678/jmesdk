@@ -129,6 +129,7 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
     private final JLabel paintTargetLabel = new JLabel("Paint target — select a layer below");
     private final JButton pbrSettingsButton = new JButton("PBR settings…");
     private boolean packedSurfaceSupported;
+    private volatile TerrainBrushSettings advancedBrushSettings = TerrainBrushSettings.defaults();
     
     //private InstanceContent content;
 
@@ -224,6 +225,23 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
         toolSettingsPanel.setMinimumSize(new java.awt.Dimension(0, 0));
         brush.add(toolSettingsPanel, java.awt.BorderLayout.CENTER);
         tabs.addTab("Brush", new JScrollPane(brush));
+        AdvancedTerrainBrushPanel advanced = new AdvancedTerrainBrushPanel(settings -> {
+            advancedBrushSettings = settings;
+            if (toolController != null) {
+                toolController.setBrushSettings(settings);
+            }
+        }, mode -> {
+            if (toolController != null) {
+                toolController.setBrushSettings(advancedBrushSettings);
+                toolController.selectAdvancedBrush(mode);
+            }
+        });
+        tabs.addTab(TerrainMessages.text("advancedBrush"), new JScrollPane(advanced));
+        tabs.addTab(TerrainMessages.text("diagnostics"), new TerrainDiagnosticsPanel(
+                () -> editorController != null && editorController.getTerrain(null) instanceof com.jme3.terrain.geomipmap.TerrainQuad terrain
+                        ? terrain : null,
+                () -> editorController == null ? null : (AssetDataObject) editorController.getCurrentDataObject(),
+                () -> textureTable.getSelectedRow()));
 
         paintingPanel.removeAll();
         paintingPanel.setBorder(null);
@@ -365,6 +383,9 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
                 patchSize.setSelectedItem(patch);
                 JTextField widthField = new JTextField(Float.toString(width));
                 JTextField depthField = new JTextField(Float.toString(depth));
+                boolean worldTerrain = request.getRootNode() instanceof com.jme3.scene.world.WorldNode;
+                widthField.setEnabled(!worldTerrain);
+                depthField.setEnabled(!worldTerrain);
                 JPanel form = new JPanel(new java.awt.BorderLayout(0, 12));
                 JPanel fields = new JPanel(new java.awt.GridLayout(0, 2, 12, 8));
                 fields.add(new JLabel(TerrainMessages.text("quads")));
@@ -376,7 +397,7 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
                 fields.add(new JLabel(TerrainMessages.text("depth")));
                 fields.add(depthField);
                 form.add(fields, java.awt.BorderLayout.NORTH);
-                JTextArea hint = new JTextArea(TerrainMessages.text("rebuildHint"));
+                JTextArea hint = new JTextArea(TerrainMessages.text(worldTerrain ? "worldRebuildHint" : "rebuildHint"));
                 hint.setLineWrap(true);
                 hint.setWrapStyleWord(true);
                 hint.setOpaque(false);
@@ -411,6 +432,10 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
                         if (toolController != null) {
                             toolController.doTerrainEditToolActionEnded();
                         }
+                        if (request.getRootNode() instanceof com.jme3.scene.world.WorldNode world) {
+                            rebuildWorldTerrain(world, terrain, newQuads, newPatch, controller, request, button);
+                            return null;
+                        }
                         var replacement = TerrainRebuildEdit.build(terrain, newQuads, newPatch,
                                 newWidth, newDepth, app.getCamera());
                         if (editorController != controller || currentRequest != request) {
@@ -435,15 +460,64 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
                             undo.addEdit(this, edit);
                         }
                     } catch (Exception exception) {
+                        SwingUtilities.invokeLater(() -> button.setEnabled(true));
                         DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(
                                 TerrainMessages.text("rebuildFailed") + exception.getMessage(), NotifyDescriptor.ERROR_MESSAGE));
                     } finally {
-                        SwingUtilities.invokeLater(() -> button.setEnabled(true));
+                        if (!(request.getRootNode() instanceof com.jme3.scene.world.WorldNode)) {
+                            SwingUtilities.invokeLater(() -> button.setEnabled(true));
+                        }
                     }
                     return null;
                 });
             });
             return null;
+        });
+    }
+
+
+    private void rebuildWorldTerrain(com.jme3.scene.world.WorldNode world,
+            com.jme3.terrain.geomipmap.TerrainQuad selected, int quads, int patch,
+            TerrainEditorController controller, SceneRequest request, JButton button) {
+        var data = (com.jme3.gde.core.assets.AssetDataObject) request.getDataObject();
+        long revision = data.getModificationRevision();
+        WorldTerrainRebuild plan = WorldTerrainRebuild.capture(world, selected, quads, patch);
+        java.util.concurrent.CompletableFuture.supplyAsync(plan::build).whenComplete((candidates, failure) -> {
+            SceneApplication.getApplication().enqueue(() -> {
+                try {
+                    if (failure != null) {
+                        throw new IllegalStateException(failure);
+                    }
+                    if (editorController != controller || currentRequest != request) {
+                        return null;
+                    }
+                    if (revision != data.getModificationRevision()) {
+                        throw new IllegalStateException(TerrainMessages.text("worldRebuildChanged"));
+                    }
+                    var edit = plan.edit(candidates, incoming -> {
+                        controller.setTerrainTarget(incoming);
+                        controller.setNeedsSave(true);
+                        SceneApplication.getApplication().resetPhysicsPreview();
+                        SwingUtilities.invokeLater(() -> {
+                            request.getJmeNode().refresh(true);
+                            if (editorController == controller && currentRequest == request) {
+                                reinitTextureTable();
+                            }
+                        });
+                    });
+                    edit.sceneRedo();
+                    var undo = Lookup.getDefault().lookup(com.jme3.gde.core.undoredo.SceneUndoRedoManager.class);
+                    if (undo != null) {
+                        undo.addEdit(this, edit);
+                    }
+                } catch (Exception exception) {
+                    DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(
+                            TerrainMessages.text("rebuildFailed") + exception.getMessage(), NotifyDescriptor.ERROR_MESSAGE));
+                } finally {
+                    SwingUtilities.invokeLater(() -> button.setEnabled(true));
+                }
+                return null;
+            });
         });
     }
 
@@ -1491,6 +1565,10 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
             return;
         }
         Collection<JmeSpatial> items = (Collection<JmeSpatial>) result.allInstances();
+        if (items.isEmpty()) {
+            selectedSpat = null;
+            editorController.setSelectedSpat(null);
+        }
         for (JmeSpatial spatial : items) {
             selectSpatial(spatial);
             return;
@@ -1621,6 +1699,14 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
 
     /** Opens on EDT, retaining the full scene for saving and targeting the selected terrain. */
     void openScene(Spatial spat, AssetDataObject file, ProjectAssetManager manager, Spatial terrain) {
+        if (spat instanceof com.jme3.scene.world.WorldNode world) {
+            try {
+                com.jme3.gde.core.assets.WorldEditorSupport.prepare(world, file, manager);
+            } catch (java.io.IOException failure) {
+                com.jme3.gde.core.assets.WorldEditorSupport.error(failure);
+                return;
+            }
+        }
         cleanupControllers();
         SceneApplication.getApplication().addSceneListener(this);
         result.addLookupListener(this);
@@ -1697,7 +1783,7 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
             }
 
             Node targetTerrain = editorController.getTerrain(null);
-            JmeNode toolRoot = targetTerrain == null ? request.getJmeNode()
+            JmeNode toolRoot = targetTerrain == null || request.getRootNode() instanceof com.jme3.scene.world.WorldNode ? request.getJmeNode()
                     : NodeUtility.createNode(targetTerrain, request.getDataObject(), false);
             toolController = new TerrainToolController(currentRequest.getToolNode(), currentRequest.getManager(), toolRoot);
             camController = new TerrainCameraController(SceneApplication.getApplication().getCamera());
@@ -1709,6 +1795,9 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
             toolController.setEditorController(editorController);
             toolController.setCameraController(camController);
             toolController.setTopComponent(this);
+            toolController.setBrushRoot(request.getRootNode() instanceof com.jme3.scene.world.WorldNode
+                    || targetTerrain == null ? request.getRootNode() : targetTerrain);
+            toolController.setBrushSettings(advancedBrushSettings);
 
             toolController.setHeightToolRadius((float) radiusSlider.getValue() / (float) radiusSlider.getMaximum());
             toolController.setHeightToolHeight((float) heightSlider.getValue() / (float) heightSlider.getMaximum());
@@ -1770,6 +1859,7 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
     }
 
     private void cleanupControllers() {
+        selectedSpat = null;
         if (camController != null) {
             camController.disable();
             camController = null;
@@ -1797,6 +1887,15 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
         SceneApplication.getApplication().enqueue(() -> {
             Terrain terrain = (Terrain) controller.getTerrain(null);
             if (terrain == null) {
+                SwingUtilities.invokeLater(() -> {
+                    if (editorController == controller) {
+                        colorTextures.clear();
+                        normalTextures.clear();
+                        packedSurfaceTextures.clear();
+                        heightTextures.clear();
+                        clearTextureTable();
+                    }
+                });
                 return null;
             }
             com.jme3.material.Material material = terrain.getMaterial();

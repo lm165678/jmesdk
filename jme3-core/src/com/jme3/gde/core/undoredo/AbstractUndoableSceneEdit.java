@@ -67,6 +67,7 @@ public abstract class AbstractUndoableSceneEdit extends AbstractUndoableEdit {
 
                 public Void call() throws Exception {
                     sceneUndo();
+                    com.jme3.gde.core.assets.WorldEditorSupport.undoRedoCompleted();
                     return null;
                 }
             }).get();
@@ -94,6 +95,7 @@ public abstract class AbstractUndoableSceneEdit extends AbstractUndoableEdit {
 
                 public Void call() throws Exception {
                     sceneRedo();
+                    com.jme3.gde.core.assets.WorldEditorSupport.undoRedoCompleted();
                     return null;
                 }
             }).get();

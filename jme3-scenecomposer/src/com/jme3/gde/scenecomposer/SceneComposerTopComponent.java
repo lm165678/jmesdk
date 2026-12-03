@@ -1558,6 +1558,14 @@ private void jToggleSelectGeomActionPerformed(java.awt.event.ActionEvent evt) {/
     }
 
     public void openScene(Spatial spatial, AssetDataObject file, ProjectAssetManager manager) {
+        if (spatial instanceof com.jme3.scene.world.WorldNode world) {
+            try {
+                com.jme3.gde.core.assets.WorldEditorSupport.prepare(world, file, manager);
+            } catch (java.io.IOException exception) {
+                com.jme3.gde.core.assets.WorldEditorSupport.error(exception);
+                return;
+            }
+        }
         cleanupControllers();
         SceneApplication.getApplication().addSceneListener(this);
         Node node;

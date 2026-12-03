@@ -53,6 +53,20 @@ final class TerrainTemplate {
             templates.add(new TerrainTemplate("forest-meadow", "Forest meadow (Poliigon local)", new String[]{
                 "poliigon_grass_4585", "poliigon_forest003_var1", "poliigon_forest003_var2", "poliigon_grass_4585"}));
         }
+        boolean marsPack = true;
+        for (String file : new String[]{"mars.r16", "mars.properties", "mars-preview.png", "mars-weights.png",
+            "mars-color-map.dds", "mars-normal-map.dds", "NOTICE.txt"}) {
+            marsPack &= TerrainTemplate.class.getResource(ROOT + "local-mars/" + file) != null;
+        }
+        for (String layer : new String[]{"mars_sand", "mars_cliff", "mars_stone"}) {
+            for (String channel : new String[]{"color", "normal", "surface", "height"}) {
+                marsPack &= TerrainTemplate.class.getResource(ROOT + "local-mars/" + layer + "-" + channel + ".dds") != null;
+            }
+        }
+        if (marsPack) {
+            templates.add(new TerrainTemplate("mars", "Mars environment (local)", new String[]{
+                "mars_sand", "mars_cliff", "mars_stone"}));
+        }
         return templates.toArray(new TerrainTemplate[0]);
     }
 
@@ -62,6 +76,7 @@ final class TerrainTemplate {
     private final float[] heights;
     private final float reliefRatio;
     private final String description;
+    private final BufferedImage initialWeights;
 
     private TerrainTemplate(String id, String label, String[] layers) {
         this.id = id;
@@ -74,6 +89,16 @@ final class TerrainTemplate {
             }
             reliefRatio = Float.parseFloat(metadata.getProperty("reliefRatio"));
             description = metadata.getProperty("description");
+            if (id.equals("mars")) {
+                try (InputStream stream = resource("mars-weights.png")) {
+                    initialWeights = ImageIO.read(stream);
+                    if (initialWeights == null) {
+                        throw new IOException("Invalid Mars coverage map");
+                    }
+                }
+            } else {
+                initialWeights = null;
+            }
             int size = Integer.parseInt(metadata.getProperty("size"));
             heights = new float[Math.multiplyExact(size, size)];
             try (DataInputStream input = new DataInputStream(resource(id + ".r16"))) {
@@ -92,6 +117,9 @@ final class TerrainTemplate {
     static InputStream resource(String name) throws IOException {
         String resourceName = name.startsWith("materials/poliigon_")
                 ? "local-materials/" + name.substring("materials/".length()) : name;
+        if (name.startsWith("mars") || name.startsWith("materials/mars_")) {
+            resourceName = "local-mars/" + name.substring(name.lastIndexOf('/') + 1);
+        }
         InputStream stream = TerrainTemplate.class.getResourceAsStream(ROOT + resourceName);
         if (stream == null) {
             throw new IOException("Missing bundled terrain resource " + name);
@@ -105,11 +133,16 @@ final class TerrainTemplate {
     }
 
     String description() {
-        return description + " Four PBR layers; 2K DDS. PBR material is applied. Size follows Terrain Size; height gain scales relief.";
+        return description + " " + layers.length + " paintable layers; 2K DDS. Size follows Terrain Size; height gain scales relief.";
+    }
+
+    int layerCount() {
+        return layers.length;
     }
 
     javax.swing.ImageIcon preview() {
-        return new javax.swing.ImageIcon(TerrainTemplate.class.getResource(ROOT + id + "-preview.png"));
+        return new javax.swing.ImageIcon(TerrainTemplate.class.getResource(ROOT
+                + (id.equals("mars") ? "local-mars/" : "") + id + "-preview.png"));
     }
 
     Heightmap heightmap(int size, float spacing, float gain) {
@@ -131,7 +164,7 @@ final class TerrainTemplate {
 
     /** Default surfaces are already DDS so the external-image watcher has nothing to convert. */
     static Texture defaultSurface(ProjectAssetManager assets) throws IOException {
-        Path root = Path.of(assets.getAssetFolderName());
+        Path root = assetRoot(assets);
         Path target = root.resolve("Textures/TerrainTemplates/v3/gravelly_sand-color.dds");
         Files.createDirectories(target.getParent());
         byte[] bytes;
@@ -147,16 +180,29 @@ final class TerrainTemplate {
         return texture;
     }
 
+    private static Path assetRoot(ProjectAssetManager assets) throws IOException {
+        // NetBeans FileObject.getPath() can be relative to its filesystem root.
+        java.io.File directory = org.openide.filesystems.FileUtil.toFile(assets.getAssetFolder());
+        if (directory == null) {
+            throw new IOException("Terrain templates require a local project asset folder");
+        }
+        return directory.toPath().toAbsolutePath().normalize();
+    }
+
     /** Copies project-local DDS, creates editable weight maps, and installs the PBR material. */
     void apply(TerrainQuad terrain, ProjectAssetManager assets, int weightSize, float gain) throws IOException {
-        Path assetsRoot = Path.of(assets.getAssetFolderName());
+        Path assetsRoot = assetRoot(assets);
         boolean forestMeadow = id.equals("forest-meadow");
+        boolean mars = id.equals("mars");
         Path library = assetsRoot.resolve(forestMeadow ? "Textures/TerrainTemplates/local-forest-meadow-v1"
-                : "Textures/TerrainTemplates/v3");
+                : mars ? "Textures/TerrainTemplates/local-mars-v1" : "Textures/TerrainTemplates/v3");
         Files.createDirectories(library);
         Material material = new Material(assets, "Common/MatDefs/Terrain/PBRTerrain.j3md");
         if (material.getMaterialDef().getMaterialParam("MetallicRoughnessMap_0") == null) {
             throw new IOException("Terrain templates require the updated engine PBRTerrain material");
+        }
+        if (mars && material.getMaterialDef().getMaterialParam("TerrainColorMap") == null) {
+            throw new IOException("Mars template requires the engine terrain macro-map update; refresh the engine export");
         }
         material.setBoolean("EnvironmentLighting", true);
         material.setFloat("NormalType", 1f);
@@ -170,6 +216,37 @@ final class TerrainTemplate {
         material.setBoolean("TerrainParallax", false);
         material.setBoolean("TerrainDetile", false);
         material.setBoolean("UseSpecularAA", true);
+        if (mars) {
+            // Preserve the source's unique large-scale maps alongside the paintable layers.
+            // 第一步：先运行 prepare-mars.py；第二步：选择本地模板并设置世界尺寸。
+            // 第三步：创建后可绘制三层；宏观贴图沿整块 UV，重建时随地形缩放。
+            // This is a PBR approximation, not a port of the original Blinn-Phong shader.
+            material.setBoolean("TerrainMacroVariation", false);
+            material.setBoolean("TerrainDualScale", false);
+            material.setBoolean("TerrainDetailNormals", false);
+            material.setInt("TerrainBlendMode", 1);
+            for (String channel : new String[]{"color", "normal"}) {
+                String file = "mars-" + channel + "-map.dds";
+                Path target = library.resolve(file);
+                byte[] bytes;
+                try (InputStream source = resource(file)) {
+                    bytes = source.readAllBytes();
+                }
+                if (Files.exists(target)) {
+                    if (!java.util.Arrays.equals(bytes, Files.readAllBytes(target))) {
+                        throw new IOException("Template texture has been modified: " + target);
+                    }
+                } else {
+                    Files.write(target, bytes, java.nio.file.StandardOpenOption.CREATE_NEW);
+                }
+                Texture texture = assets.loadTexture(new TextureKey(
+                        assetsRoot.relativize(target).toString().replace('\\', '/'), false));
+                texture.setWrap(Texture.WrapMode.EdgeClamp);
+                texture.setMinFilter(Texture.MinFilter.Trilinear);
+                texture.setAnisotropicFilter(8);
+                material.setTexture(channel.equals("color") ? "TerrainColorMap" : "TerrainNormalMap", texture);
+            }
+        }
         if (forestMeadow) {
             material.setBoolean("TerrainDetile", true);
             material.setBoolean("TerrainDetileFar", true);
@@ -188,7 +265,8 @@ final class TerrainTemplate {
         float span = (terrain.getTerrainSize() - 1) * terrain.getLocalScale().x;
         Path notice = library.resolve("NOTICE.txt");
         if (!Files.exists(notice)) {
-            try (InputStream source = resource(forestMeadow ? "forest-meadow-NOTICE.txt" : "NOTICE.txt")) {
+            try (InputStream source = mars ? TerrainTemplate.class.getResourceAsStream(ROOT + "local-mars/NOTICE.txt")
+                    : resource(forestMeadow ? "forest-meadow-NOTICE.txt" : "NOTICE.txt")) {
                 Files.copy(source, notice);
             }
         }
@@ -212,7 +290,7 @@ final class TerrainTemplate {
                 Texture texture = assets.loadTexture(new TextureKey(key, false));
                 texture.setWrap(Texture.WrapMode.Repeat);
                 texture.setMinFilter(Texture.MinFilter.Trilinear);
-                if (forestMeadow) {
+                if (forestMeadow || mars) {
                     texture.setAnisotropicFilter(8);
                 }
                 String parameter = channel == 0 ? "AlbedoMap_" : channel == 1 ? "NormalMap_" : channel == 2 ? "MetallicRoughnessMap_" : "HeightMap_";
@@ -222,6 +300,10 @@ final class TerrainTemplate {
             material.setFloat("AlbedoMap_" + layer + "_scale", (layer >= 2 ? 90f : 160f) / span);
             material.setFloat("WorldTileSize_" + layer, layers[layer].equals("aerial_grass_rock") ? 15f : 4f);
             material.setFloat("DetailNormalStrength_" + layer, 0.12f);
+            if (mars) {
+                material.setFloat("WorldTileSize_" + layer, layer == 1 ? 10f : 20f);
+                material.setFloat("DetailNormalStrength_" + layer, 0f);
+            }
             if (forestMeadow) {
                 material.setFloat("WorldTileSize_" + layer, layer == 0 ? 3f : layer == 3 ? 1.6f : 3.5f);
                 material.setFloat("NormalStrength_" + layer, layer == 0 || layer == 3 ? 1.15f : 1f);
@@ -260,6 +342,11 @@ final class TerrainTemplate {
     }
 
     private int weight(float u, float v, float gain) {
+        if (initialWeights != null) {
+            int x = Math.round(u * (initialWeights.getWidth() - 1));
+            int y = Math.round((1f - v) * (initialWeights.getHeight() - 1));
+            return initialWeights.getRGB(x, y);
+        }
         float step = 1f / ((int) Math.sqrt(heights.length) - 1);
         float dx = (sample(u + step, v) - sample(u - step, v)) / (2f * step) * reliefRatio * gain;
         float dz = (sample(u, v + step) - sample(u, v - step)) / (2f * step) * reliefRatio * gain;

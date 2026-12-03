@@ -57,6 +57,7 @@ final class GroupMoveGesture {
                 Spatial source = sources.get(i);
                 Spatial target = duplicate ? source.clone(true) : source;
                 if (duplicate) {
+                    com.jme3.gde.core.scene.SceneCopyIdentity.renew(target);
                     String base = (source.getName() == null ? "Object" : source.getName()) + " Copy";
                     String name = base;
                     int suffix = 2;

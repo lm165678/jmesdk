@@ -84,6 +84,7 @@ public abstract class TerrainTool {
     private Vector3f axis;
     private Meshes mesh = Meshes.Sphere;
     private Terrain outlineTerrain;
+    private Spatial outlineRoot;
     private final Map<Vector3f, Float> cachedMap = new HashMap<Vector3f, Float>(); // caching only
     private boolean primary = true;
     
@@ -230,8 +231,14 @@ public abstract class TerrainTool {
     public void updateOutline(Terrain terrain) {
         outlineTerrain = terrain;
         if (markerPrimary != null && markerPrimary.getMesh() instanceof TerrainBrushOutline outline) {
-            outline.update(radius, mesh == Meshes.Box, markerPrimary.getLocalTranslation(), terrain);
+            outline.update(radius, mesh == Meshes.Box, markerPrimary.getLocalTranslation(),
+                    outlineRoot == null ? (terrain instanceof Spatial spatial ? spatial : null) : outlineRoot);
         }
+    }
+
+    /** Scene-thread root for contours spanning loaded world tiles; null restores the selected tile. */
+    public void setOutlineRoot(Spatial root) {
+        outlineRoot = root;
     }
 
     public Meshes getMesh() {
@@ -294,6 +301,7 @@ public abstract class TerrainTool {
      */
     public void hideMarkers() {
         outlineTerrain = null;
+        outlineRoot = null;
         if (markerPrimary != null)
             markerPrimary.removeFromParent();
         if (markerSecondary != null)

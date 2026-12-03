@@ -155,6 +155,10 @@ public final class ExternalAssetImportSmoke {
             try (var stream = weights.getOutputStream()) {
                 stream.write(Files.readAllBytes(input));
             }
+            var worldWeights = FileUtil.createData(assetRoot, "Worlds/Test.j3o.world-data/terrain-weights/test/weights.png");
+            try (var stream = worldWeights.getOutputStream()) {
+                stream.write(Files.readAllBytes(input));
+            }
             // Wait for the same watcher to convert a genuine disk addition.
             var diskFile = assetRoot.createData("clipboard-control.png");
             try (var stream = diskFile.getOutputStream()) {
@@ -168,6 +172,9 @@ public final class ExternalAssetImportSmoke {
             check(Files.exists(root.resolve("Textures/terrain-alpha/template-test-0.png"))
                     && !Files.exists(root.resolve("Textures/terrain-alpha/template-test-0.png.dds")),
                     "Editable terrain weights were converted by watcher");
+            check(Files.exists(root.resolve("Worlds/Test.j3o.world-data/terrain-weights/test/weights.png"))
+                    && !Files.exists(root.resolve("Worlds/Test.j3o.world-data/terrain-weights/test/weights.png.dds")),
+                    "Private world weights were converted by watcher");
             check(Files.exists(root.resolve("copies/original.png"))
                     && !Files.exists(root.resolve("copies/original.png.dds")), "SDK copy was converted by watcher");
         } finally {

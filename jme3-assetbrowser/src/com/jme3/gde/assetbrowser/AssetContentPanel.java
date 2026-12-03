@@ -541,6 +541,9 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
             List<FileObject> files = new ArrayList<>();
             if (folder != null && inside(root, folder, null)) {
                 for (FileObject file : folder.getChildren()) {
+                    if (com.jme3.gde.core.assets.WorldAssetGuard.isManagedPath(file)) {
+                        continue;
+                    }
                     if (!current(assets, ticket)) {
                         return;
                     }
@@ -678,6 +681,9 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
             return;
         }
         for (FileObject file : folder.getChildren()) {
+            if (com.jme3.gde.core.assets.WorldAssetGuard.isManagedPath(file)) {
+                continue;
+            }
             if (!current(assets, ticket)) {
                 return;
             }
@@ -1242,6 +1248,13 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
         JPopupMenu menu = new JPopupMenu();
         JMenuItem createItem = menu.add(create);
         org.openide.awt.Mnemonics.setLocalizedText(createItem, createItem.getText());
+        Action createWorld = org.openide.awt.Actions.forID("World", "com.jme3.gde.terraineditor.CreateWorldAction");
+        if (createWorld instanceof org.openide.util.ContextAwareAction aware) {
+            createWorld = aware.createContextAwareInstance(org.openide.util.lookup.Lookups.fixed(context.toArray()));
+        }
+        if (createWorld != null) {
+            menu.add(createWorld);
+        }
         JMenuItem newFolder = new JMenuItem("New Folder");
         newFolder.setEnabled(folder.canWrite());
         newFolder.addActionListener(event -> createFolder(folder));
