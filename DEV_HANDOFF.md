@@ -27,6 +27,82 @@
 - Preserve unrelated pending World/Cinematics/foliage/shadow work below. Lemur/dual-GUI
   and Agent backlog remain plans and are not authorized by this terrain change.
 
+## 2026-12-04 Optional independent foliage library integration
+
+- Added `jme3-foliage-materials` to the local engine export list; corelibs includes
+  it only when the exported manifest advertises it, preserving old-export builds.
+  BuiltinShaderNodeAssets conditionally lists six Foliage J3SN assets only when
+  the optional resource bundle is available. Existing PBR/Probe GI/Lightmap files
+  are untouched. User must export the matching engine and rebuild SDK themselves.
+- Targeted javac plus FoliageNodeCatalogSmoke pass without/with the bundle:0/6
+  entries. No SDK product export/build/install/start was performed and no user
+  assets saved. Engine native tests cover standalone material rendering, not full
+  SDK editor interaction. Existing Lemur/dual-GUI and Agent backlog remains plans.
+- Engine tests3,18 auxiliary shader preloads,20 exact lighting comparisons and
+  actual motion/fade/cutout checks pass. Read-only TestScene6 has103 Lightmap
+  controls/205 complete references. Fullscreen four-path old/new images match;
+  FPS ±5 passes in that group for Forward/Deferred/GPU tiled, but CPU tiled is
+  still inconclusive because the same version fluctuates heavily. Do not claim
+  all performance acceptance passed. Details: sibling engine
+  `docs/FOLIAGE_MATERIALS.md`; isolated checks in `tools/verify-foliage.ps1`.
+- Source pairing: engine39b97778647cb146b8cfdd7381fa6ac9f3013e75 and
+  SDK2b480a634895b571f8c621154af21aa26deb2ded plus uncommitted foliage changes.
+  No feature commit/push. Preserve other concurrent SDK/engine edits.
+
+## 2026-12-03 Missing managed shadows investigation — reopen check pending
+
+- User reports missing terrain/vegetation shadows in TestTerrain2 after an error
+  or possible undo/redo. Read-only saved-scene inspection confirms root
+  CastAndReceive, both lights enabled, directional castShadow/independent shadow
+  enabled and strength1;1448 geometry entries inherit CastAndReceive and only Sky
+  has explicit Off. No user asset, light/GI implementation or shader was changed.
+- Actual SDK log build/testuserdir/var/log/messages.log records a SEVERE
+  ShadowAndPostQueue/ManagedShadows failure caused by IllegalStateException:
+  Managed shadows exceed the configured byte budget (ShadowManager.java:459).
+  Default managed viewport budget is128MiB. This proves the budget error occurred;
+  it does not yet prove undo caused it or explain the current live missing shadow.
+- Asked user to close/reopen the scene to distinguish live viewport state from
+  saved settings. User replied they will check; result pending. Do not claim a
+  fix, recovery, or native shadow regression pass. No SDK build/start was performed.
+
+## 2026-12-03 World map gestures, inline models and repeated terrain adds
+
+- SDK fixes: map right-click now opens save/load and save/unload actions, preserving
+  a rectangle selection. Middle drag or left+right chord pans; a chord cancels the
+  provisional left selection and never opens a release popup. Double-click moves
+  the camera to the cell center while preserving local altitude/orientation. Busy
+  saves disable map actions. Initial NxN extent is documented as extensible by
+  explicitly adding terrain cells; it is not a fixed world boundary.
+- Compatibility migration now externalizes ordinary inline render models as well
+  as terrain. Sky-bucket objects stay global. Root attachment notifications trigger
+  migration; unchanged frames do not rediscover the graph. New regression verifies
+  model placement, index-only disk save, actual scene detachment on unload and
+  joint model/terrain reload. Existing content must be saved before unload.
+- Repeated add/remove of occupied/absent cells now produces an empty plan and no
+  undo edit instead of an operation error. Other validation failures are preserved,
+  including per-operation area/memory limits and incompatible neighbour grids.
+  The user's unspecified Add Tile Terrain exception is not fully diagnosed without
+  its message; this fix covers the reproduced occupied-selection case.
+- Targeted javac and four isolated suites pass: ui (including actual native Swing
+  popup visibility and transformed-world camera coordinates), terrain-ownership,
+  edit (75 vegetation placements and 16-region bounded save), world-regions
+  (negative expansion, independent coverage, undo/redo, disk reopen and limits).
+  SDK product build/install/launch remains user-owned and was not performed.
+- Read-only inspection of local TestGame Scenes/TestTerrain2.j3o finds two
+  VegetationInstancedNode collections, both named SheenChair, with118 and238
+  placements;8 generated InstancedGeometry groups (four parts per collection).
+  Names in Scene Explorer are not Java class labels. This is saved-scene group
+  inspection, not a live SDK draw-call capture or a whole-scene draw-count promise.
+- No protected lighting or engine runtime implementation was changed. No feature
+  commit/push in this follow-up. Preserve concurrent Cinematics changes and local
+  generated SDK files. Earlier full-workflow acceptance limits still apply.
+
+## 2026-12-03 Cinematics Project API dependency fix
+
+- User's full SDK build failed at MovieEditorPanel.java:201: SceneApplication implements org.netbeans.spi.project.LookupProvider, but jme3-cinematics did not declare org.netbeans.modules.projectapi. Added its build/compile/runtime dependency (release 1, specification 1.60.2, matching sibling modules). Earlier Nifty Observer/Observable and framebuffer deprecations in the attached output are warnings, not this compilation failure. No Cinematics rendering, export or document behavior changed.
+- Reproduced the exact missing-LookupProvider error by compiling against the module's declared dependencies without Project API; adding the dependency compiled all Cinematics sources and generated context-action registration successfully on JDK25. Added tools/tests/CinematicsModuleDependencies.ps1 to tools/verify-cinematics.ps1 so broad diagnostic runtime classpaths can no longer conceal missing direct compile dependencies. The durable check resolves declared module JARs and the two directly declared library modules' class-path extensions and passes CINEMATICS_MODULE_DEPENDENCIES_PASS. Evidence: SDK ignored build/cinematics-dependency-check/{before,after}.args/log and engine ignored build/cinematics-check/module-dependencies.
+- Source baseline SDK 2b480a634 plus these changes. No SDK build/export/install/launch, native rendering retest, user asset modification, commit or push. Preserve generated nbproject/project.properties and untracked terrain Textures. User should rerun their SDK build; no engine export requirement added.
+
 ## 2026-12-03 Cross-machine pull and merge
 
 - Pulled engine `origin/dev_feature_rgi` to `6c19515ac` by fast-forward and merged

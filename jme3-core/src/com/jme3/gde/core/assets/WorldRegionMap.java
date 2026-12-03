@@ -55,6 +55,22 @@ final class WorldRegionMap extends JPanel {
     private Region selection = new Region(0, 0, 0, 0);
     private WorldCell anchor;
     private Point pan;
+    private Region gestureSelection;
+    private boolean panning;
+    private javax.swing.JPopupMenu contextMenu;
+
+    void contextMenu(javax.swing.JPopupMenu popup) {
+        contextMenu = popup;
+    }
+
+    javax.swing.JPopupMenu contextMenu() {
+        return contextMenu;
+    }
+    private java.util.function.Consumer<Region> navigate = region -> { };
+
+    void onNavigate(java.util.function.Consumer<Region> listener) {
+        navigate = listener;
+    }
 
     WorldRegionMap() {
         setOpaque(true);
@@ -66,40 +82,82 @@ final class WorldRegionMap extends JPanel {
         MouseAdapter mouse = new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent event) {
+                if (!isEnabled()) {
+                    return;
+                }
                 requestFocusInWindow();
-                if (SwingUtilities.isLeftMouseButton(event)) {
+                boolean both = (event.getModifiersEx() & MouseEvent.BUTTON1_DOWN_MASK) != 0
+                        && (event.getModifiersEx() & MouseEvent.BUTTON3_DOWN_MASK) != 0;
+                if (SwingUtilities.isMiddleMouseButton(event) || both) {
+                    if (anchor != null && gestureSelection != null) {
+                        selection = gestureSelection;
+                        selectionChanged.accept(selection);
+                    }
+                    anchor = null;
+                    pan = event.getPoint();
+                    panning = true;
+                    repaint();
+                } else if (SwingUtilities.isLeftMouseButton(event)) {
+                    gestureSelection = selection;
                     anchor = cell(event.getPoint());
                     selection = new Region(anchor.getX(), anchor.getZ(), anchor.getX(), anchor.getZ());
                     selectionChanged.accept(selection);
                     repaint();
-                } else {
-                    pan = event.getPoint();
                 }
             }
 
             @Override
             public void mouseDragged(MouseEvent event) {
-                if (anchor != null) {
+                if (!isEnabled()) {
+                    return;
+                }
+                if (pan != null) {
+                    centerX -= (event.getX() - pan.x) / pixels;
+                    centerZ -= (event.getY() - pan.y) / pixels;
+                    pan = event.getPoint();
+                } else if (anchor != null) {
                     WorldCell end = cell(event.getPoint());
                     long x = Math.max(anchor.getX() - 63, Math.min(anchor.getX() + 63, end.getX()));
                     long z = Math.max(anchor.getZ() - 63, Math.min(anchor.getZ() + 63, end.getZ()));
                     selection = new Region(Math.min(anchor.getX(), x), Math.min(anchor.getZ(), z),
                             Math.max(anchor.getX(), x), Math.max(anchor.getZ(), z));
-                } else if (pan != null) {
-                    centerX -= (event.getX() - pan.x) / pixels;
-                    centerZ -= (event.getY() - pan.y) / pixels;
-                    pan = event.getPoint();
                 }
                 repaint();
             }
 
             @Override
             public void mouseReleased(MouseEvent event) {
+                if (panning) {
+                    int buttons = MouseEvent.BUTTON1_DOWN_MASK | MouseEvent.BUTTON2_DOWN_MASK | MouseEvent.BUTTON3_DOWN_MASK;
+                    if ((event.getModifiersEx() & buttons) == 0) {
+                        panning = false;
+                        pan = null;
+                    }
+                    return;
+                }
                 if (anchor != null) {
                     selectionChanged.accept(selection);
                 }
                 anchor = null;
-                pan = null;
+                if (isEnabled() && SwingUtilities.isRightMouseButton(event)) {
+                    WorldCell target = cell(event.getPoint());
+                    if (target.getX() < selection.x0 || target.getX() > selection.x1
+                            || target.getZ() < selection.z0 || target.getZ() > selection.z1) {
+                        selection = new Region(target.getX(), target.getZ(), target.getX(), target.getZ());
+                        selectionChanged.accept(selection);
+                        repaint();
+                    }
+                    if (contextMenu != null && isShowing()) {
+                        contextMenu.show(WorldRegionMap.this, event.getX(), event.getY());
+                    }
+                }
+            }
+
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                if (isEnabled() && SwingUtilities.isLeftMouseButton(event) && event.getClickCount() == 2) {
+                    navigate.accept(selection);
+                }
             }
 
             @Override

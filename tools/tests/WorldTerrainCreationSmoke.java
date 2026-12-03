@@ -72,7 +72,57 @@ public final class WorldTerrainCreationSmoke {
         Texture freshWeights = (Texture) freshTile.getMaterial().getParamValue("AlphaMap");
         check(freshWeights.getImage().getColorSpace() == ColorSpace.Linear, "Fresh manager decoded coverage as sRGB");
         check(reopened.getFromCache(freshWeights.getKey()) == null, "Private decoded weights remained pinned by shared asset cache");
+        verifyRegions(freshEntry, reopened, project);
         System.out.println("WORLD_TERRAIN_CREATION_PASS tiles=4 resolution=65 spacing=2 private-linear-weights");
+    }
+
+    private static void verifyRegions(WorldNode world, ProjectAssetManager assets, Path project) throws Exception {
+        var streaming = new com.jme3.scene.world.WorldStreamingState(world);
+        var revision = new AtomicInteger();
+        var context = new com.jme3.gde.core.assets.WorldRegionAuthoring.Context() {
+            public WorldNode world() { return world; }
+            public com.jme3.asset.AssetManager assets() { return assets; }
+            public com.jme3.scene.world.WorldStreamingState streaming() { return streaming; }
+            public long editRevision() { return revision.get(); }
+            public boolean isCurrent() { return true; }
+            public void modified() { revision.incrementAndGet(); }
+            public void addUndo(com.jme3.gde.core.undoredo.AbstractUndoableSceneEdit edit) { }
+        };
+        check(WorldTerrainRegionEdit.build((WorldNode) world.clone(), assets, 0, 0, 1, 1, true).isEmpty(),
+                "Adding occupied cells should not fail or duplicate terrain");
+        var plan = WorldTerrainRegionEdit.build((WorldNode) world.clone(), assets, -1, 0, -1, 1, true);
+        check(world.getObjects().size() == 4, "Worker plan changed the live index");
+        var edit = plan.edit(context);
+        edit.sceneRedo();
+        check(world.getObjects().size() == 6, "Explicit negative-coordinate expansion failed");
+        var contents = streaming.getPreparedContents();
+        check(contents.size() == 2, "Created tiles not registered with streaming");
+        TerrainQuad a = (TerrainQuad) contents.get(0).getChild(0);
+        TerrainQuad b = (TerrainQuad) contents.get(1).getChild(0);
+        check(a.getMaterial().getParamValue("AlphaMap") != b.getMaterial().getParamValue("AlphaMap"),
+                "New tiles share mutable coverage maps");
+        check(a.getLocalTranslation().x == -64 && b.getLocalTranslation().x == -64,
+                "Negative cell placement failed");
+        edit.sceneUndo();
+        check(world.getObjects().size() == 4, "Expansion undo lost original tiles");
+        edit.sceneRedo();
+        var changes = new java.util.HashMap<String, WorldContent>();
+        for (WorldContent content : contents) {
+            changes.put(content.getObjectId(), content);
+        }
+        new com.jme3.scene.world.WorldFileStore(assets, project).commit("Worlds/Test.j3o", world, changes);
+        WorldNode saved = WorldNode.load(assets, "Worlds/Test.j3o");
+        check(saved.getObjects().size() == 6 && saved.getQuantity() == 0, "Expanded world did not persist as an index");
+        for (WorldObject object : saved.getObjects()) {
+            WorldContent.load(assets, object.getAsset(), saved.getWorldId(), object.getId());
+        }
+        try {
+            WorldTerrainRegionEdit.build((WorldNode) saved.clone(), assets, 0, 0, 64, 0, true);
+            throw new AssertionError("Unbounded region transaction accepted");
+        } catch (java.io.IOException expected) {
+            check(saved.getObjects().size() == 6, "Rejected expansion changed the index");
+        }
+        System.out.println("WORLD_REGIONS_PASS occupied-noop negative-expansion independent-weights undo redo save reload budget-rejection");
     }
 
     private static void check(boolean value, String message) {

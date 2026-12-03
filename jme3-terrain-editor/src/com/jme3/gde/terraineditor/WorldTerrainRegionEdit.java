@@ -91,9 +91,6 @@ public final class WorldTerrainRegionEdit {
                 }
             }
         }
-        if (selected.isEmpty()) {
-            throw new IOException(TerrainMessages.text("regionNothingToChange"));
-        }
         if (add && estimate * selected.size() > 256L * 1024 * 1024) {
             throw new IOException(TerrainMessages.text("regionMemoryLimit"));
         }
@@ -306,6 +303,11 @@ public final class WorldTerrainRegionEdit {
         private final Map<String, WorldContent> created;
         private final Blueprint blueprint;
         private final boolean add;
+
+        /** Existing tiles are skipped; repeating the same operation is a harmless no-op. */
+        public boolean isEmpty() {
+            return objects.isEmpty();
+        }
 
         private Plan(String owner, List<WorldObject> objects, Map<String, WorldContent> created, Blueprint blueprint, boolean add) {
             this.owner = owner;

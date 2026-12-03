@@ -74,6 +74,13 @@ public final class WorldTerrainOwnershipSmoke {
                 WorldEditorSupport.attachObject(world, new TerrainQuad("Duplicate", 17, 33, new float[33 * 33]));
                 throw new AssertionError("Duplicate cell was accepted");
             } catch (IllegalArgumentException expected) { }
+            var model = new com.jme3.scene.Geometry("Legacy inline model", new com.jme3.scene.shape.Box(1, 1, 1));
+            model.setLocalTranslation(320, 8, -320);
+            world.attachChild(model);
+            tick(manager, world);
+            check(model.getParent() instanceof com.jme3.scene.world.WorldContent,
+                    "Inline model bypassed indexed streaming");
+            check(model.getLocalTranslation().equals(new Vector3f(320, 8, -320)), "Model migration changed placement");
             var save = session.requestSave();
             long deadline = System.nanoTime() + 15_000_000_000L;
             while (!save.isDone() && System.nanoTime() < deadline) {
@@ -84,17 +91,18 @@ public final class WorldTerrainOwnershipSmoke {
             BinaryImporter importer = new BinaryImporter();
             importer.setAssetManager(assets);
             WorldNode entry = (WorldNode) importer.load(root.resolve("World.j3o").toFile());
-            check(entry.getObjects().size() == 2 && entry.getQuantity() == 0, "Saved entry embeds terrain instead of index");
+            check(entry.getObjects().size() == 3 && entry.getQuantity() == 0, "Saved entry embeds models or terrain instead of index");
             session.deselectRegions();
             for (int i = 0; i < 8; i++) { tick(manager, world); }
             check(session.getStreaming().getActiveCount() == 0, "Unload retained visible content");
+            check(!model.hasAncestor(world), "Unloaded model remained under the rendered world");
             session.selectRegion(2, -3, 2, -3);
             deadline = System.nanoTime() + 15_000_000_000L;
-            while (session.getStreaming().getActiveCount() == 0 && System.nanoTime() < deadline) {
+            while (session.getStreaming().getActiveCount() < 2 && System.nanoTime() < deadline) {
                 tick(manager, world);
                 Thread.sleep(2);
             }
-            check(session.getStreaming().getActiveCount() == 1, "Selected saved tile did not reload");
+            check(session.getStreaming().getActiveCount() == 2, "Selected saved tile and model did not reload together");
             System.out.println("WORLD_TERRAIN_OWNERSHIP_PASS migrate preserve place reject-duplicate index-only-save unload reload ordinary-add-save-reopen");
         } finally {
             manager.detach(session);

@@ -32,6 +32,19 @@ final class WorldEditorTopComponent extends TopComponent {
             }
 
             @Override
+            public void navigate(WorldRegionMap.Region region) {
+                SceneApplication.getApplication().enqueue(() -> {
+                    var world = session.getWorld();
+                    var camera = SceneApplication.getApplication().getCamera();
+                    var request = SceneApplication.getApplication().getCurrentSceneRequest();
+                    if (request != null && request.getRootNode() == world && session.isEnabled()) {
+                        WorldEditorSupport.navigate(world, camera, region.x0(), region.z0());
+                    }
+                    return null;
+                });
+            }
+
+            @Override
             public void region(WorldRegionMap.Region region, boolean load) {
                 afterSave(() -> session.changeRegion(region.x0(), region.z0(), region.x1(), region.z1(), load));
             }

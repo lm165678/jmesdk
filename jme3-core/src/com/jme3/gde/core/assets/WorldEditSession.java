@@ -65,6 +65,14 @@ final class WorldEditSession extends BaseAppState {
     private volatile boolean closed;
     private long targetCellX;
     private long targetCellZ;
+    private boolean inspectInlineContent = true;
+    private final com.jme3.scene.SceneChangeListener inlineListener = this::inlineChanged;
+
+    private void inlineChanged(Spatial spatial, com.jme3.scene.SceneChangeListener.Change change) {
+        if (change == com.jme3.scene.SceneChangeListener.Change.ATTACHED && spatial.getParent() == world) {
+            inspectInlineContent = true;
+        }
+    }
 
     void targetCell(long x, long z) {
         targetCellX = x;
@@ -79,14 +87,34 @@ final class WorldEditSession extends BaseAppState {
         return targetCellZ;
     }
 
-    /** Scene-thread compatibility repair: preserve placement, externalize inline terrain on next save. */
+    /** Preserve placement while externalizing legacy inline render objects on the next save. */
     private void adoptInlineTerrain() {
         for (com.jme3.scene.Spatial child : new ArrayList<>(world.getChildren())) {
             if (child instanceof com.jme3.terrain.geomipmap.TerrainQuad) {
                 adopt(child, "terrain-object-" + java.util.UUID.randomUUID());
                 document.modified();
+            } else if (!world.isRuntimeChild(child) && hasStreamedGeometry(child)) {
+                adopt(child, java.util.UUID.randomUUID().toString());
+                document.modified();
             }
         }
+    }
+
+    private static boolean hasStreamedGeometry(Spatial spatial) {
+        if (spatial.getQueueBucket() == com.jme3.renderer.queue.RenderQueue.Bucket.Sky) {
+            return false;
+        }
+        if (spatial instanceof com.jme3.scene.Geometry) {
+            return true;
+        }
+        if (spatial instanceof Node node) {
+            for (Spatial child : node.getChildren()) {
+                if (hasStreamedGeometry(child)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     com.jme3.scene.Node adopt(com.jme3.scene.Spatial child, String id) {
@@ -204,6 +232,7 @@ final class WorldEditSession extends BaseAppState {
             throw new IllegalStateException("A world already has an active editing session");
         }
         ACTIVE.put(world, this);
+        world.addSceneChangeListener(inlineListener);
         writer = Executors.newSingleThreadExecutor(runnable -> {
             Thread thread = new Thread(runnable, "jME-world-save");
             thread.setDaemon(true);
@@ -235,6 +264,7 @@ final class WorldEditSession extends BaseAppState {
 
     private synchronized void endSession() {
         ACTIVE.remove(world, this);
+        world.removeSceneChangeListener(inlineListener);
         closed = true;
         requested = false;
         if (capture != null) {
@@ -250,7 +280,8 @@ final class WorldEditSession extends BaseAppState {
 
     @Override
     public void update(float tpf) {
-        if (streaming.isInitialized()) {
+        if (streaming.isInitialized() && inspectInlineContent) {
+            inspectInlineContent = false;
             adoptInlineTerrain();
         }
         Written completed = written.poll();

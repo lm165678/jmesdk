@@ -26,9 +26,11 @@ public final class WorldTerrainRegionAuthoring implements WorldRegionAuthoring {
                                 || indexRevision != context.world().getRevision()) {
                             throw new IllegalStateException(TerrainMessages.text("regionChanged"));
                         }
-                        var edit = plan.edit(context);
-                        edit.sceneRedo();
-                        context.addUndo(edit);
+                        if (!plan.isEmpty()) {
+                            var edit = plan.edit(context);
+                            edit.sceneRedo();
+                            context.addUndo(edit);
+                        }
                         result.complete(null);
                     } catch (Throwable failure) {
                         result.completeExceptionally(failure);

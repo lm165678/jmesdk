@@ -99,11 +99,24 @@ public final class BuiltinShaderNodeAssets {
      * arithmetic nodes. No engine resource is modified or shadowed.
      * <p>第一步：将这些描述加入节点选择列表。第二步：选中后调用 prepare，
      * 将可移植的片元定义写入项目；VS 专属的蒙皮和顶点输出不会转换。</p>
+     * <p>可选植被库：先导出匹配的 jme3-foliage-materials 并构建 SDK，
+     * 再从节点列表选择 Foliage 节点；未安装该库时保留原列表。</p>
      */
     public static List<String> additionalDefinitions() {
         return java.util.stream.Stream.of(FRAGMENT_VARIANTS.keySet().stream(),
-                ShaderNodeConstants.definitions().stream(), ShaderNodeMathAssets.definitions().stream())
+                ShaderNodeConstants.definitions().stream(), ShaderNodeMathAssets.definitions().stream(),
+                foliageDefinitions().stream())
                 .flatMap(java.util.function.Function.identity()).sorted().toList();
+    }
+
+    /** Optional engine foliage nodes; absent bundles do not create broken picker entries. */
+    private static List<String> foliageDefinitions() {
+        String root = "Common/MatDefs/ShaderNodes/Foliage/";
+        if (BuiltinShaderNodeAssets.class.getResource("/" + root + "Wind.j3sn") == null) {
+            return List.of();
+        }
+        return List.of("Wind", "LeafNormal", "Transmission", "DistanceFade", "Variation", "AlphaClip")
+                .stream().map(name -> root + name + ".j3sn").toList();
     }
 
     private static String definitionSource(AssetManager manager, String path) throws IOException {

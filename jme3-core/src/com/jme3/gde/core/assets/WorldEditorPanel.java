@@ -20,6 +20,7 @@ import javax.swing.JTextArea;
 final class WorldEditorPanel extends JPanel {
     interface Commands {
         default void target(WorldRegionMap.Region region) { }
+        default void navigate(WorldRegionMap.Region region) { }
         void region(WorldRegionMap.Region region, boolean load);
         void unloadAll();
         void save();
@@ -31,6 +32,7 @@ final class WorldEditorPanel extends JPanel {
     final WorldRegionMap map = new WorldRegionMap();
     private final JTextArea status = new JTextArea(3, 0);
     private final List<JButton> actions = new ArrayList<>();
+    private final List<javax.swing.JMenuItem> regionActions = new ArrayList<>();
 
     WorldEditorPanel(Commands commands) {
         this(commands, false);
@@ -50,6 +52,17 @@ final class WorldEditorPanel extends JPanel {
         button(toolbar, "retry", "retry", commands::retry);
         button(toolbar, "world", "locateCamera", map::locateCamera);
         map.onSelection(commands::target);
+        map.onNavigate(commands::navigate);
+        javax.swing.JPopupMenu popup = new javax.swing.JPopupMenu();
+        for (boolean load : new boolean[]{true, false}) {
+            javax.swing.JMenuItem item = new javax.swing.JMenuItem(
+                    WorldEditorMessages.text(load ? "saveLoad" : "saveUnload"),
+                    new EditorToolIcon(load ? "load" : "unload"));
+            item.addActionListener(event -> commands.region(map.selection(), load));
+            popup.add(item);
+            regionActions.add(item);
+        }
+        map.contextMenu(popup);
         button(toolbar, "zoom-in", "zoomIn", () -> map.zoom(1.25));
         button(toolbar, "zoom-out", "zoomOut", () -> map.zoom(.8));
         toolbar.add(new JLabel(WorldEditorMessages.text("budgetMiB")));
@@ -67,7 +80,8 @@ final class WorldEditorPanel extends JPanel {
         add(toolbar, BorderLayout.NORTH);
         JPanel center = new JPanel(new BorderLayout(4, 4));
         center.add(map, BorderLayout.CENTER);
-        JTextArea hint = new JTextArea(WorldEditorMessages.text("legend"));
+        JTextArea hint = new JTextArea(WorldEditorMessages.text("legend") + "\n"
+                + WorldEditorMessages.text("initialExtentHint"));
         hint.setEditable(false);
         hint.setFocusable(false);
         hint.setLineWrap(true);
@@ -109,6 +123,10 @@ final class WorldEditorPanel extends JPanel {
     }
 
     void busy(boolean busy) {
+        map.setEnabled(!busy);
+        for (var action : regionActions) {
+            action.setEnabled(!busy);
+        }
         for (JButton action : actions) {
             action.setEnabled(!busy);
         }

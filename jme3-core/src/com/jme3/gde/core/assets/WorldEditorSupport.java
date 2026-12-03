@@ -54,6 +54,14 @@ public final class WorldEditorSupport {
     private WorldEditorSupport() {
     }
 
+    /** Scene-thread teleport to a cell center, retaining local altitude and viewing direction. */
+    static void navigate(WorldNode world, com.jme3.renderer.Camera camera, long x, long z) {
+        var local = world.worldToLocal(camera.getLocation(), null);
+        local.x = (float) ((x + .5) * world.getCellSize());
+        local.z = (float) ((z + .5) * world.getCellSize());
+        camera.setLocation(world.localToWorld(local, null));
+    }
+
     /** EDT before SceneApplication.openScene. Returns immediately without loading any region. */
     public static void prepare(WorldNode world, AssetDataObject data, ProjectAssetManager assets) throws IOException {
         if (WorldAssetDeletion.isDeleting(data.getPrimaryFile())) {

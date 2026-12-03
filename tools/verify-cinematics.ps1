@@ -14,6 +14,8 @@ if (-not $JdkHome) {
 $outDir = Join-Path $EngineRoot 'build/cinematics-check'
 $classes = Join-Path $outDir 'verified-classes'
 New-Item $classes -ItemType Directory -Force | Out-Null
+& "$PSScriptRoot/tests/CinematicsModuleDependencies.ps1" -JdkHome $JdkHome `
+    -OutputDirectory (Join-Path $outDir 'module-dependencies')
 $jars = @(Get-ChildItem "$sdkRoot/build/cluster", "$sdkRoot/netbeans" -Recurse -Filter '*.jar' |
     Where-Object { $_.Name -notmatch 'sources|javadoc' } | ForEach-Object { $_.FullName })
 $classpath = (@($classes, "$sdkRoot/jme3-core/src") + $jars) -join ';'

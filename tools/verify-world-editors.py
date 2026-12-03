@@ -19,6 +19,8 @@ if hasattr(sys.stdout, "reconfigure"):
 
 SDK = Path(__file__).resolve().parent.parent
 SUITES = {
+    'world-regions': ('com.jme3.gde.terraineditor.WorldTerrainCreationSmoke', True),
+    'world-regions': ('com.jme3.gde.terraineditor.WorldTerrainCreationSmoke', True),
     'world-location': ('com.jme3.gde.terraineditor.WorldCreationLocationSmoke', True),
     'vegetation-collision': ('com.jme3.gde.core.scene.vegetation.VegetationCollisionSmoke', False),
     'world-delete': ('com.jme3.gde.core.assets.WorldAssetDeletionSmoke', True),
