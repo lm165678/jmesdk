@@ -19,6 +19,7 @@ import javax.swing.JTextArea;
 /** Pure Swing world controls; callbacks marshal all scene access to its owner. */
 final class WorldEditorPanel extends JPanel {
     interface Commands {
+        default void target(WorldRegionMap.Region region) { }
         void region(WorldRegionMap.Region region, boolean load);
         void unloadAll();
         void save();
@@ -47,6 +48,8 @@ final class WorldEditorPanel extends JPanel {
             button(toolbar, "remove", "removeTerrainRegions", () -> commands.terrain(map.selection(), false));
         }
         button(toolbar, "retry", "retry", commands::retry);
+        button(toolbar, "world", "locateCamera", map::locateCamera);
+        map.onSelection(commands::target);
         button(toolbar, "zoom-in", "zoomIn", () -> map.zoom(1.25));
         button(toolbar, "zoom-out", "zoomOut", () -> map.zoom(.8));
         toolbar.add(new JLabel(WorldEditorMessages.text("budgetMiB")));

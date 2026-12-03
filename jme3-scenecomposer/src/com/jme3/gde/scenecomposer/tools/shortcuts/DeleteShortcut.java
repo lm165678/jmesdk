@@ -53,6 +53,10 @@ public class DeleteShortcut extends ShortcutTool {
     private void delete() {
         Spatial selected = toolController.getSelectedSpatial();
 
+        if (toolController.getRootNode().isReadOnly()
+                || !canDelete(selected, toolController.getRootNode().getLookup().lookup(Spatial.class))) {
+            return;
+        }
         Node parent = selected.getParent();
         selected.removeFromParent();
         actionPerformed(new DeleteUndo(selected, parent));
@@ -64,12 +68,21 @@ public class DeleteShortcut extends ShortcutTool {
         refreshSelected(rootNode, parent);
     }
 
+    /** Roots and world service containers keep ownership of their indexed payloads. */
+    static boolean canDelete(Spatial selected, Spatial sceneRoot) {
+        return selected != null && selected != sceneRoot && selected.getParent() != null
+                && !com.jme3.gde.core.assets.WorldEditorSupport.isManagedContainer(selected);
+    }
+
     private void refreshSelected(final JmeNode jmeRootNode, final Node parent) {
         java.awt.EventQueue.invokeLater(new Runnable() {
 
             @Override
             public void run() {
-                jmeRootNode.getChild(parent).refresh(false);
+                var node = jmeRootNode.getChild(parent);
+                if (node != null) {
+                    node.refresh(false);
+                }
             }
         });
     }

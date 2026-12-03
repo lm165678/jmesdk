@@ -371,6 +371,11 @@ public class AssetDataObject extends MultiDataObject {
         logger.log(Level.INFO, "File {0} saved successfully", getPrimaryFile().getNameExt());
     }
 
+    @Override
+    protected void handleDelete() throws IOException {
+        WorldAssetDeletion.delete(this, () -> super.handleDelete());
+    }
+
     /**
      * Closes this asset so that loadAsset will cause it to be loaded
      */

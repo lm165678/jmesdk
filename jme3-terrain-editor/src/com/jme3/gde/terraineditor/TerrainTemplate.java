@@ -50,7 +50,7 @@ final class TerrainTemplate {
             }
         }
         if (localPack) {
-            templates.add(new TerrainTemplate("forest-meadow", "Forest meadow (Poliigon local)", new String[]{
+            templates.add(new TerrainTemplate("forest-meadow", "Forest meadow (Poliigon)", new String[]{
                 "poliigon_grass_4585", "poliigon_forest003_var1", "poliigon_forest003_var2", "poliigon_grass_4585"}));
         }
         boolean marsPack = true;

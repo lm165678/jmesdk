@@ -56,6 +56,9 @@ public final class WorldEditorSupport {
 
     /** EDT before SceneApplication.openScene. Returns immediately without loading any region. */
     public static void prepare(WorldNode world, AssetDataObject data, ProjectAssetManager assets) throws IOException {
+        if (WorldAssetDeletion.isDeleting(data.getPrimaryFile())) {
+            throw new IOException("World deletion is in progress");
+        }
         Workspace existing = OPEN.get(data);
         if (existing != null && existing.session.getWorld() == world) {
             return;
@@ -95,6 +98,19 @@ public final class WorldEditorSupport {
         }
     }
 
+    static boolean isOpenForDeletion(AssetDataObject data) throws IOException {
+        if (EventQueue.isDispatchThread()) {
+            return OPEN.containsKey(data);
+        }
+        java.util.concurrent.atomic.AtomicBoolean open = new java.util.concurrent.atomic.AtomicBoolean();
+        try {
+            EventQueue.invokeAndWait(() -> open.set(OPEN.containsKey(data)));
+        } catch (Exception failure) {
+            throw new IOException("Cannot check world editor ownership", failure);
+        }
+        return open.get();
+    }
+
     public static boolean isWorld(AssetDataObject data) {
         return data != null && (data.savable instanceof WorldNode || OPEN.containsKey(data));
     }
@@ -119,16 +135,49 @@ public final class WorldEditorSupport {
             throw new IllegalStateException(WorldEditorMessages.text("openFailed"));
         }
         String id = java.util.UUID.randomUUID().toString();
-        var content = new com.jme3.scene.world.WorldContent(world.getWorldId(), id);
-        content.setName(child.getName());
-        content.setUserData("jme.world.bounds.auto", true);
-        content.attachChild(child);
-        var previous = new com.jme3.scene.world.WorldObject(id, "pending/" + id + ".j3o", 0, 0, 0, 0);
-        var descriptor = WorldEditSession.bounds(content, previous);
-        world.addObject(descriptor);
-        session.getStreaming().registerPrepared(descriptor, content);
-        session.getStreaming().pinContent(id);
-        return content;
+        if (child instanceof com.jme3.terrain.geomipmap.TerrainQuad tile) {
+            placeTerrain(world, tile);
+            id = "terrain-" + session.targetCellX() + "-" + session.targetCellZ();
+        }
+        return session.adopt(child, id);
+    }
+
+    /**
+     * Fits new terrain to the selected world cell; normal scenes retain wizard sizing.
+     * Must run before cooking collision on the owning scene thread.
+     * 第一步：在世界区域图选择目标格；第二步：创建 Terrain，跨度和位置自动匹配。
+     * 第三步：保存世界后使用区域加载/卸载；已有内嵌地形迁移保留原始位置和大小。
+     */
+    public static void placeTerrain(WorldNode world, com.jme3.terrain.geomipmap.TerrainQuad tile) {
+        WorldEditSession session = WorldEditSession.find(world);
+        if (session == null) {
+            throw new IllegalStateException(WorldEditorMessages.text("openFailed"));
+        }
+        validateTerrainTarget(world);
+        float span = (float) world.getCellSize();
+        float spacing = span / (tile.getTerrainSize() - 1);
+        tile.setLocalScale(spacing, tile.getLocalScale().y, spacing);
+        tile.setLocalTranslation((float) ((session.targetCellX() + .5) * span), tile.getLocalTranslation().y,
+                (float) ((session.targetCellZ() + .5) * span));
+        tile.setUserData("jme.world.terrain.span", span);
+    }
+
+    /** Scene-thread preflight before terrain image/collision generation; ordinary scenes do not call this. */
+    public static void validateTerrainTarget(WorldNode world) {
+        WorldEditSession session = WorldEditSession.find(world);
+        if (session == null) {
+            throw new IllegalStateException(WorldEditorMessages.text("openFailed"));
+        }
+        double minX = session.targetCellX() * world.getCellSize();
+        double minZ = session.targetCellZ() * world.getCellSize();
+        double maxX = minX + world.getCellSize();
+        double maxZ = minZ + world.getCellSize();
+        for (var object : world.getObjects()) {
+            if (object.getId().startsWith("terrain-") && object.getMaxX() > minX && object.getMinX() < maxX
+                    && object.getMaxZ() > minZ && object.getMinZ() < maxZ) {
+                throw new IllegalArgumentException(WorldEditorMessages.text("terrainCellOccupied"));
+            }
+        }
     }
 
     /** Metadata containers must not be copied, deleted or transformed independently. Children remain editable. */

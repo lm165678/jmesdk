@@ -223,6 +223,7 @@ public class JmeNode extends JmeSpatial {
             return new Action[]{
                         com.jme3.gde.core.assets.AnimationEditorSupport.nodeAction(spatial),
                         com.jme3.gde.core.scene.TerrainEditorOpener.nodeAction(spatial),
+                        com.jme3.gde.core.scene.vegetation.VegetationEditorTopComponent.nodeAction(),
                         new NewSpatialPopup(this),
                         new NewControlPopup(this),
                         new NewLightPopup(this),

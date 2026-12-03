@@ -218,6 +218,7 @@ public final class VegetationEditorTopComponent extends TopComponent implements 
                     throw new IOException(WorldEditorMessages.text("vegetationProjectOnly"));
                 }
                 Spatial model = scene.getManager().loadModel(key);
+                VegetationCollisionSupport.validateModel(model);
                 EventQueue.invokeLater(() -> {
                     if (request != scene) {
                         typeBusy.set(false);

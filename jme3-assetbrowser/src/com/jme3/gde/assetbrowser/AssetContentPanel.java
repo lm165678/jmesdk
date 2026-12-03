@@ -1248,13 +1248,6 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
         JPopupMenu menu = new JPopupMenu();
         JMenuItem createItem = menu.add(create);
         org.openide.awt.Mnemonics.setLocalizedText(createItem, createItem.getText());
-        Action createWorld = org.openide.awt.Actions.forID("World", "com.jme3.gde.terraineditor.CreateWorldAction");
-        if (createWorld instanceof org.openide.util.ContextAwareAction aware) {
-            createWorld = aware.createContextAwareInstance(org.openide.util.lookup.Lookups.fixed(context.toArray()));
-        }
-        if (createWorld != null) {
-            menu.add(createWorld);
-        }
         JMenuItem newFolder = new JMenuItem("New Folder");
         newFolder.setEnabled(folder.canWrite());
         newFolder.addActionListener(event -> createFolder(folder));

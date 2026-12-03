@@ -1,4 +1,4 @@
-"""Prepare licensed, local-only forest meadow assets. Never builds SDK.
+"""Prepare the licensed forest meadow DDS pack; preserve the original material license. Never builds SDK.
 
 第一步：安装 requirements-forest-meadow.txt 中的 Python 图片处理依赖。
 第二步：传入包含 GroundForest003 和 GrassPatchyGround 的 --source-root。
@@ -83,7 +83,7 @@ for name,variant in [('poliigon_grass_4585',None),('poliigon_forest003_var1','VA
             offset+=count
         assert offset==len(data)
         output.write_bytes(data)
-        manifest[output.name]={'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest(),'codec':codec,'license':'User-provided Poliigon licensed material; local use, not CC0, do not redistribute','normalConvention':'OpenGL +Y','heightEncoding':'linear R8 source height in BC4 single-channel'}
+        manifest[output.name]={'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest(),'codec':codec,'license':'User-provided Poliigon proprietary material; not CC0. Preserve original material license; SDK inclusion requested by the user on 2026-12-03','normalConvention':'OpenGL +Y','heightEncoding':'linear R8 source height in BC4 single-channel'}
         print(output.name,flush=True)
 (out/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
 # Broad meadow, shallow drainage and gently raised outer slopes. No hard central disk.

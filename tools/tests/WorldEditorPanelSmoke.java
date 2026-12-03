@@ -64,8 +64,55 @@ public final class WorldEditorPanelSmoke {
                     check(!child.isEnabled(), "Mutation available while save pending");
                 }
             }
+            verifyTerrainAndCamera(panel, args);
             System.out.println("WORLD_EDITOR_PANEL_PASS widths=360/720/1280 drag paint actions busy");
         });
+    }
+
+    private static void verifyTerrainAndCamera(WorldEditorPanel panel, String[] args) {
+        WorldNode world = new WorldNode("Preview world", 32);
+        world.addObject(new WorldObject("tile", "tile.j3o", 0, 0, 31.999, 31.999));
+        var content = new com.jme3.scene.world.WorldContent(world.getWorldId(), "tile");
+        float[] heights = new float[33 * 33];
+        for (int z = 0; z < 33; z++) {
+            for (int x = 0; x < 33; x++) {
+                heights[z * 33 + x] = (float) (Math.sin(x * .13) * Math.cos(z * .11) * 5);
+            }
+        }
+        var terrain = new com.jme3.terrain.geomipmap.TerrainQuad("Preview tile", 17, 33, heights);
+        terrain.setLocalTranslation(16, 0, 16);
+        content.attachChild(terrain);
+        world.attachChild(content);
+        world.updateGeometricState();
+        WorldMapPreview previews = new WorldMapPreview();
+        var tiles = previews.capture(world, 1);
+        check(tiles.size() == 1, "Loaded terrain did not produce a map preview");
+        check(tiles.get(0).x0() == 0 && tiles.get(0).x1() == 1, "Terrain preview does not fit its cell");
+        BufferedImage thumb = tiles.get(0).image();
+        check(thumb.getRGB(3, 3) != thumb.getRGB(25, 25), "Preview lost terrain relief");
+        content.removeFromParent();
+        check(previews.capture(world, 2).size() == 1, "Unload lost the cached map image");
+        panel.map.setSize(400, 300);
+        panel.map.snapshot(new WorldSpatialIndex(world), Set.of());
+        panel.map.visual(tiles, .5, .5, 1, 0);
+        panel.map.locateCamera();
+        BufferedImage image = new BufferedImage(400, 300, BufferedImage.TYPE_INT_ARGB);
+        var graphics = image.createGraphics();
+        panel.map.paint(graphics);
+        graphics.dispose();
+        check((image.getRGB(200, 150) & 0xffffff) == 0x37ebf0, "Camera marker is not at the displayed camera position");
+        if (args.length > 0) {
+            try {
+                javax.imageio.ImageIO.write(image, "png", java.nio.file.Path.of(args[0], "world-region-map.png").toFile());
+            } catch (java.io.IOException failure) {
+                throw new AssertionError(failure);
+            }
+        }
+        panel.map.visual(tiles, -.5, -1.5, 0, -1);
+        panel.map.locateCamera();
+        world.removeObject("tile");
+        check(previews.capture(world, 3).isEmpty(), "Deleted terrain remained in the map cache");
+        System.out.println("WORLD_MAP_PREVIEW_PASS terrain footprint relief unload-cache delete camera orientation negative-cells");
     }
 
     private static void layout(Container parent) {

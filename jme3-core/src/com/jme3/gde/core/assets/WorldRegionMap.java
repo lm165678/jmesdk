@@ -21,6 +21,33 @@ import javax.swing.UIManager;
 final class WorldRegionMap extends JPanel {
     record Region(long x0, long z0, long x1, long z1) { }
     private WorldSpatialIndex index;
+    private java.util.List<WorldMapPreview.Tile> terrain = java.util.List.of();
+    private double cameraX = Double.NaN;
+    private double cameraZ = Double.NaN;
+    private double directionX;
+    private double directionZ;
+    private java.util.function.Consumer<Region> selectionChanged = region -> { };
+
+    void onSelection(java.util.function.Consumer<Region> listener) {
+        selectionChanged = listener;
+    }
+
+    void visual(java.util.List<WorldMapPreview.Tile> terrain, double x, double z, double dx, double dz) {
+        this.terrain = java.util.List.copyOf(terrain);
+        cameraX = x;
+        cameraZ = z;
+        directionX = dx;
+        directionZ = dz;
+        repaint();
+    }
+
+    void locateCamera() {
+        if (Double.isFinite(cameraX) && Double.isFinite(cameraZ)) {
+            centerX = cameraX;
+            centerZ = cameraZ;
+            repaint();
+        }
+    }
     private Set<WorldCell> requested = Collections.emptySet();
     private double centerX = 1.5;
     private double centerZ = 1.5;
@@ -43,6 +70,7 @@ final class WorldRegionMap extends JPanel {
                 if (SwingUtilities.isLeftMouseButton(event)) {
                     anchor = cell(event.getPoint());
                     selection = new Region(anchor.getX(), anchor.getZ(), anchor.getX(), anchor.getZ());
+                    selectionChanged.accept(selection);
                     repaint();
                 } else {
                     pan = event.getPoint();
@@ -67,6 +95,9 @@ final class WorldRegionMap extends JPanel {
 
             @Override
             public void mouseReleased(MouseEvent event) {
+                if (anchor != null) {
+                    selectionChanged.accept(selection);
+                }
                 anchor = null;
                 pan = null;
             }
@@ -109,6 +140,13 @@ final class WorldRegionMap extends JPanel {
             Color foreground = UIManager.getColor("Label.foreground");
             g.setColor(background == null ? Color.DARK_GRAY : background.darker());
             g.fillRect(0, 0, getWidth(), getHeight());
+            for (WorldMapPreview.Tile tile : terrain) {
+                int tx = (int) Math.round((tile.x0() - centerX) * pixels + getWidth() * .5);
+                int tz = (int) Math.round((tile.z0() - centerZ) * pixels + getHeight() * .5);
+                int tw = (int) Math.ceil((tile.x1() - tile.x0()) * pixels);
+                int th = (int) Math.ceil((tile.z1() - tile.z0()) * pixels);
+                g.drawImage(tile.image(), tx, tz, tw, th, null);
+            }
             WorldCell first = cell(new Point(0, 0));
             WorldCell last = cell(new Point(getWidth(), getHeight()));
             for (long z = first.getZ(); z <= last.getZ(); z++) {
@@ -119,7 +157,7 @@ final class WorldRegionMap extends JPanel {
                     int count = index == null ? 0 : index.countCell(x, z);
                     boolean selected = requested.contains(new WorldCell(x, z));
                     if (selected || count > 0) {
-                        g.setColor(selected ? new Color(50, 105, 155) : new Color(75, 86, 88));
+                        g.setColor(selected ? new Color(50, 105, 155, 110) : new Color(75, 86, 88, 55));
                         g.fillRect(px + 1, pz + 1, size - 1, size - 1);
                     }
                     g.setColor(new Color(120, 130, 140, 100));
@@ -139,6 +177,24 @@ final class WorldRegionMap extends JPanel {
             g.setStroke(new BasicStroke(2));
             g.drawRect(x + 1, z + 1, (int) ((selection.x1 - selection.x0 + 1) * pixels) - 2,
                     (int) ((selection.z1 - selection.z0 + 1) * pixels) - 2);
+            if (Double.isFinite(cameraX) && Double.isFinite(cameraZ)) {
+                int cx = (int) Math.round((cameraX - centerX) * pixels + getWidth() * .5);
+                int cz = (int) Math.round((cameraZ - centerZ) * pixels + getHeight() * .5);
+                int bx = (int) Math.round((Math.floor(cameraX) - centerX) * pixels + getWidth() * .5);
+                int bz = (int) Math.round((Math.floor(cameraZ) - centerZ) * pixels + getHeight() * .5);
+                g.setColor(new Color(55, 235, 240));
+                g.drawRect(bx + 3, bz + 3, (int) pixels - 6, (int) pixels - 6);
+                double length = Math.hypot(directionX, directionZ);
+                double dx = length < .00001 ? 0 : directionX / length;
+                double dz = length < .00001 ? -1 : directionZ / length;
+                g.fillPolygon(new int[]{(int) (cx + dx * 12), (int) (cx - dx * 7 - dz * 6), (int) (cx - dx * 7 + dz * 6)},
+                        new int[]{(int) (cz + dz * 12), (int) (cz - dz * 7 + dx * 6), (int) (cz - dz * 7 - dx * 6)}, 3);
+                g.setColor(new Color(0, 0, 0, 180));
+                g.fillRect(0, getHeight() - 23, getWidth(), 23);
+                g.setColor(new Color(55, 235, 240));
+                g.drawString(WorldEditorMessages.text("cameraCell") + " " + (long) Math.floor(cameraX) + ","
+                        + (long) Math.floor(cameraZ), 6, getHeight() - 7);
+            }
         } finally {
             g.dispose();
         }

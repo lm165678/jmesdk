@@ -35,7 +35,7 @@ public final class VegetationStroke extends AbstractUndoableSceneEdit {
     public record BrushType(VegetationType type, String asset, Spatial prototype) {
         /** Worker-side preparation; returned prototypes are read-only after publication. */
         public static BrushType prepare(VegetationType type, String asset, Spatial loadedModel) {
-            Spatial prototype = loadedModel.clone(true);
+            Spatial prototype = VegetationCollisionSupport.prepare(loadedModel, type.isCollisionEnabled());
             prototype.depthFirstTraversal(spatial -> {
                 if (spatial instanceof Geometry geometry && !(geometry instanceof InstancedGeometry)) {
                     if (geometry.getMaterial() == null || geometry.getMaterial().getMaterialDef().getMaterialParam("UseInstancing") == null) {
@@ -129,7 +129,7 @@ public final class VegetationStroke extends AbstractUndoableSceneEdit {
                 float yaw = (float) random.nextDouble(Math.PI * 2);
                 float scale = type.getMinimumScale() + random.nextFloat() * (type.getMaximumScale() - type.getMinimumScale());
                 Node placement = new Node(type.getName());
-                placement.attachChild(brush.prototype().clone(false));
+                placement.attachChild(VegetationCollisionSupport.copyInstance(brush.prototype()));
                 placement.setUserData("jme.vegetation.yaw", yaw);
                 planned.add(new Planned(brush, hit, yaw, scale, placement, UUID.randomUUID().toString()));
                 pending.add(hit.position());
@@ -161,6 +161,9 @@ public final class VegetationStroke extends AbstractUndoableSceneEdit {
         }
         if (!installed.isEmpty()) {
             com.jme3.gde.core.scene.SceneGraphUpdates.update(root);
+            for (Placement placement : installed) {
+                VegetationCollisionSupport.synchronize(placement.root());
+            }
             changed.run();
         }
     }

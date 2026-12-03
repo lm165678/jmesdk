@@ -1,3 +1,18 @@
+## 2026-12-03 SDK resource inclusion
+
+The user explicitly requested the processed Forest meadow DDS pack be bundled
+with SDK and included in the fork. The narrow local-materials Git exclusion is
+removed; local-mars remains excluded. Twelve 2K DDS files (41,944,776 bytes),
+their checksum manifest and NOTICE are prepared for source delivery. Original
+large source images are not included. The wizard label is now Forest meadow
+(Poliigon). Another machine needs only the matching source/resources and a user
+SDK rebuild; no local conversion step is required for this bundled preset.
+
+Original Poliigon rights/license remain unchanged; this is not CC0 or a source
+license conversion. The historical local-only instructions below describe the
+earlier delivery state. No upload or push is performed now: the user's latest
+instruction is to wait for a later consolidated submission.
+
 # Forest meadow, normal-frame and distant tiling work
 
 ## What is installed in source

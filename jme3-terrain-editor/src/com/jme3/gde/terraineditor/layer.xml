@@ -24,6 +24,14 @@
         </folder>
     </folder>
     <folder name="Loaders">
+        <folder name="folder">
+            <folder name="any">
+                <folder name="Actions">
+                    <!-- Mask stale annotation output from older incremental builds. -->
+                    <file name="com-jme3-gde-terraineditor-CreateWorldAction.shadow_hidden"/>
+                </folder>
+            </folder>
+        </folder>
         <folder name="application">
             <folder name="jme3model">
                 <folder name="Actions">

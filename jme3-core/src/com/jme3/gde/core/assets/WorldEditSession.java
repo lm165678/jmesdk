@@ -63,6 +63,46 @@ final class WorldEditSession extends BaseAppState {
     private boolean requested;
     private Capture capture;
     private volatile boolean closed;
+    private long targetCellX;
+    private long targetCellZ;
+
+    void targetCell(long x, long z) {
+        targetCellX = x;
+        targetCellZ = z;
+    }
+
+    long targetCellX() {
+        return targetCellX;
+    }
+
+    long targetCellZ() {
+        return targetCellZ;
+    }
+
+    /** Scene-thread compatibility repair: preserve placement, externalize inline terrain on next save. */
+    private void adoptInlineTerrain() {
+        for (com.jme3.scene.Spatial child : new ArrayList<>(world.getChildren())) {
+            if (child instanceof com.jme3.terrain.geomipmap.TerrainQuad) {
+                adopt(child, "terrain-object-" + java.util.UUID.randomUUID());
+                document.modified();
+            }
+        }
+    }
+
+    com.jme3.scene.Node adopt(com.jme3.scene.Spatial child, String id) {
+        WorldContent content = new WorldContent(world.getWorldId(), id);
+        content.setName(child.getName());
+        content.setUserData("jme.world.bounds.auto", true);
+        content.attachChild(child);
+        // Preserve the live hierarchy while obtaining bounds. Runtime attachment is
+        // transient and filtered from entry saves by WorldNode.
+        streaming.getRuntimeRoot().attachChild(content);
+        WorldObject descriptor = bounds(content, new WorldObject(id, "pending/" + id + ".j3o", 0, 0, 0, 0));
+        world.addObject(descriptor);
+        streaming.registerPrepared(descriptor, content);
+        streaming.pinContent(id);
+        return content;
+    }
     private long maxCaptureNanos;
     private final java.util.concurrent.atomic.AtomicInteger retainedSnapshots = new java.util.concurrent.atomic.AtomicInteger();
     private int maxRetainedSnapshots;
@@ -210,6 +250,9 @@ final class WorldEditSession extends BaseAppState {
 
     @Override
     public void update(float tpf) {
+        if (streaming.isInitialized()) {
+            adoptInlineTerrain();
+        }
         Written completed = written.poll();
         if (completed != null) {
             publish(completed);

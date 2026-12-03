@@ -10,7 +10,11 @@ import javax.swing.JSpinner;
 import javax.swing.JTextField;
 import javax.swing.SpinnerNumberModel;
 
-/** Shared create/edit form, using SDK defaults and explicit units. */
+/**
+ * Shared create/edit form with explicit units; collision defaults to off for old
+ * assets. 第一步：添加或拖入干净的 J3O；第二步：选择独立碰撞；第三步：确认并刷实例。
+ * Editing this policy affects subsequent strokes, never silently changes old instances.
+ */
 final class VegetationTypePanel extends JPanel {
     private final VegetationType source;
     private final JTextField name;
@@ -26,6 +30,7 @@ final class VegetationTypePanel extends JPanel {
     private final JCheckBox align;
     private final JCheckBox terrain;
     private final JCheckBox meshes;
+    private final JCheckBox collisions;
 
     VegetationTypePanel(VegetationType source) {
         super(new GridLayout(0, 2, 12, 10));
@@ -43,6 +48,8 @@ final class VegetationTypePanel extends JPanel {
         align = new JCheckBox("", source.isAlignToNormal());
         terrain = new JCheckBox("", source.isTerrainSurfaces());
         meshes = new JCheckBox("", source.isMeshSurfaces());
+        collisions = new JCheckBox("", source.isCollisionEnabled());
+        collisions.setToolTipText(WorldEditorMessages.text("vegetationCollisionHint"));
         add("vegetationTypeName", name);
         JLabel model = new JLabel(source.getModel());
         model.setToolTipText(source.getModel());
@@ -55,6 +62,7 @@ final class VegetationTypePanel extends JPanel {
         add("vegetationMaxSlope", maxSlope);
         add("vegetationMinHeight", minHeight);
         add("vegetationMaxHeight", maxHeight);
+        add("vegetationCollisions", collisions);
         add("vegetationAlign", align);
         add("vegetationTerrainSurfaces", terrain);
         add("vegetationMeshSurfaces", meshes);
@@ -66,7 +74,7 @@ final class VegetationTypePanel extends JPanel {
             spinner.commitEdit();
         }
         return source.withName(name.getText().strip()).withSettings(value(density), value(spacing), value(minScale), value(maxScale),
-                value(minSlope), value(maxSlope), value(minHeight), value(maxHeight), align.isSelected(), terrain.isSelected(), meshes.isSelected(), tag.getText().strip());
+                value(minSlope), value(maxSlope), value(minHeight), value(maxHeight), align.isSelected(), terrain.isSelected(), meshes.isSelected(), tag.getText().strip()).withCollisionEnabled(collisions.isSelected());
     }
 
     private void add(String key, javax.swing.JComponent component) {
