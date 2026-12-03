@@ -13,6 +13,7 @@ final class WorldEditorTopComponent extends TopComponent {
     private final WorldEditorPanel panel;
     private final WorldEditSession session;
     private final AssetDataObject data;
+    private final WorldMapPreview previews = new WorldMapPreview();
     private final AtomicBoolean refreshPending = new AtomicBoolean();
     private final Timer refresh;
 
@@ -22,6 +23,14 @@ final class WorldEditorTopComponent extends TopComponent {
         setLayout(new BorderLayout());
         setDisplayName(WorldEditorMessages.text("title") + " — " + data.getPrimaryFile().getNameExt());
         panel = new WorldEditorPanel(new WorldEditorPanel.Commands() {
+            @Override
+            public void target(WorldRegionMap.Region region) {
+                SceneApplication.getApplication().enqueue(() -> {
+                    session.targetCell(region.x0(), region.z0());
+                    return null;
+                });
+            }
+
             @Override
             public void region(WorldRegionMap.Region region, boolean load) {
                 afterSave(() -> session.changeRegion(region.x0(), region.z0(), region.x1(), region.z1(), load));
@@ -161,9 +170,17 @@ final class WorldEditorTopComponent extends TopComponent {
             int queued = streaming.getQueuedLoadCount();
             long bytes = streaming.getReservedBytes();
             long budget = streaming.getResidencyBudget();
+            var world = session.getWorld();
+            var thumbnails = previews.capture(world, data.getModificationRevision());
+            var camera = SceneApplication.getApplication().getCamera();
+            var location = world.worldToLocal(camera.getLocation(), null);
+            var direction = world.getWorldRotation().inverse().mult(camera.getDirection());
+            double cellX = location.x / world.getCellSize();
+            double cellZ = location.z / world.getCellSize();
             EventQueue.invokeLater(() -> {
                 try {
                     panel.snapshot(index, selected, active, resident, pending, failed, limited, queued, bytes, budget);
+                    panel.map.visual(thumbnails, cellX, cellZ, direction.x, direction.z);
                 } finally {
                     refreshPending.set(false);
                 }

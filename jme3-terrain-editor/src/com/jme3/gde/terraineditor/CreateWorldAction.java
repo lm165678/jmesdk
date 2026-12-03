@@ -37,7 +37,6 @@ import org.openide.util.RequestProcessor;
 /** Creates only a world entry/index; tiles are generated serially on a worker. */
 @ActionID(category = "World", id = "com.jme3.gde.terraineditor.CreateWorldAction")
 @ActionRegistration(displayName = "#CTL_CreateWorld", lazy = false)
-@ActionReference(path = "Loaders/folder/any/Actions", position = 110)
 public final class CreateWorldAction extends AbstractAction implements ContextAwareAction {
     private final DataFolder folder;
     private final ProjectAssetManager assets;

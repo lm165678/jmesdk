@@ -19,6 +19,12 @@ if hasattr(sys.stdout, "reconfigure"):
 
 SDK = Path(__file__).resolve().parent.parent
 SUITES = {
+    'world-location': ('com.jme3.gde.terraineditor.WorldCreationLocationSmoke', True),
+    'vegetation-collision': ('com.jme3.gde.core.scene.vegetation.VegetationCollisionSmoke', False),
+    'world-delete': ('com.jme3.gde.core.assets.WorldAssetDeletionSmoke', True),
+    'world-root': ('com.jme3.gde.scenecomposer.tools.shortcuts.WorldRootGuardSmoke', False),
+    'terrain-ownership': ('com.jme3.gde.core.assets.WorldTerrainOwnershipSmoke', True),
+    'terrain-cursor': ('com.jme3.gde.terraineditor.TerrainCursorInputSmoke', False),
     'edit': ('com.jme3.gde.core.assets.WorldEditSessionSmoke', True),
     'rebuild': ('com.jme3.gde.terraineditor.WorldTerrainRebuildSmoke', False),
     'snapshot': ('com.jme3.gde.core.assets.WorldSaveSnapshotSmoke', True),
@@ -80,7 +86,12 @@ def main():
     empty.mkdir(exist_ok=True)
     temporary = output / 'temp'
     temporary.mkdir(exist_ok=True)
-    entries = [output]
+    # The installed SDK uses patched Minie; do not accidentally prefer engine JBullet
+    # or an older native Bullet JAR when compiling/running SDK diagnostics.
+    minie = SDK / 'build/minie-fix/lib/Minie-9.0.3.jar'
+    if not minie.is_file():
+        minie = next(options.dependencies.glob('Minie-*.jar'), None)
+    entries = [output] + ([minie] if minie else [])
     entries += sorted(engine.glob('*/build/classes/java/main'))
     entries += sorted(engine.glob('*/build/resources/main'))
     entries += sorted(SDK.glob('*/build/classes'))
@@ -105,6 +116,8 @@ def main():
     # Use platform APIs in standalone diagnostics; loading the IDE startup modules
     # would select MainLookup without a running NetBeans module system.
     runtime_entries = [path for path in entries if path.is_dir()]
+    if minie:
+        runtime_entries.insert(1, minie)
     runtime_entries += sorted(path for path in options.dependencies.glob('*.jar')
                               if not path.name.startswith('jme3-') and not path.name.endswith('-sources.jar'))
     runtime_entries += sorted((SDK / 'build/cluster/modules/ext').rglob('*.jar'))
@@ -125,6 +138,8 @@ def main():
     for name in options.suite or SUITES:
         main_class, needs_output = SUITES[name]
         suite_classpath = classpath if name == "watcher" else animation_classpath if name in ("animation", "vegetation-input") else runtime_classpath
+        if name == 'world-location':
+            suite_classpath += os.pathsep + str(SDK / 'netbeans/ide/modules/org-netbeans-modules-projectui.jar')
         command = [java, '-ea', '-Xshare:off', '-Dfile.encoding=UTF-8', '-Djava.io.tmpdir=' + str(temporary),
                    '--enable-native-access=ALL-UNNAMED', '-cp', suite_classpath, main_class]
         if needs_output:

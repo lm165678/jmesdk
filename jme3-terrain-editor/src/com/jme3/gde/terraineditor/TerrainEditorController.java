@@ -896,8 +896,24 @@ public class TerrainEditorController implements NodeListener {
                     = SceneApplication.getApplication().enqueue(() -> {
                         //return doCreateTerrain(parent, totalSize, patchSize, alphaTextureSize, heightmapData, sceneName, jmeNodeParent);
                         AddTerrainAction a = new AddTerrainAction();
-                        return (Terrain) a.doCreateTerrain(parent, totalSize, patchSize, alphaTextureSize,
+                        Terrain created = (Terrain) a.doCreateTerrain(parent, totalSize, patchSize, alphaTextureSize,
                                 heightmapData, sceneName, jmeRootNode, vertexSpacing, legacyMaterial, template, advancedMaterial);
+                        if (parent instanceof com.jme3.scene.world.WorldNode) {
+                            Spatial spatial = (Spatial) created;
+                            Node destination = com.jme3.gde.core.assets.WorldEditorSupport.attachObject(parent, spatial);
+                            var history = org.openide.util.Lookup.getDefault().lookup(com.jme3.gde.core.undoredo.SceneUndoRedoManager.class);
+                            if (history != null) {
+                                history.addEdit(this, new com.jme3.gde.core.undoredo.AbstractUndoableSceneEdit() {
+                                    @Override public void sceneUndo() { spatial.removeFromParent(); }
+                                    @Override public void sceneRedo() { destination.attachChild(spatial); }
+                                    @Override public void awtUndo() { currentFileObject.setModified(true); jmeRootNode.refresh(true); }
+                                    @Override public void awtRedo() { currentFileObject.setModified(true); jmeRootNode.refresh(true); }
+                                });
+                            }
+                            currentFileObject.setModified(true);
+                            java.awt.EventQueue.invokeLater(() -> jmeRootNode.refresh(true));
+                        }
+                        return created;
                     }).get();
             return terrain;
         } catch (InterruptedException | ExecutionException ex) {

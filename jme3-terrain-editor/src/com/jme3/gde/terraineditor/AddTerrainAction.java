@@ -145,6 +145,30 @@ public class AddTerrainAction extends AbstractNewSpatialWizardAction {
                 selectedNode, vertexSpacing, legacyMaterial, template, true);
     }
 
+    /** Fits imported/template samples to an existing world's grid without changing its physical span. */
+    private static float[] resampleWorldHeightmap(float[] source, int size, int target) {
+        if (source == null) {
+            return null;
+        }
+        float[] result = new float[target * target];
+        for (int z = 0; z < target; z++) {
+            float pz = (float) z * (size - 1) / (target - 1);
+            int z0 = (int) pz;
+            int z1 = Math.min(size - 1, z0 + 1);
+            float wz = pz - z0;
+            for (int x = 0; x < target; x++) {
+                float px = (float) x * (size - 1) / (target - 1);
+                int x0 = (int) px;
+                int x1 = Math.min(size - 1, x0 + 1);
+                float wx = px - x0;
+                float a = source[z0 * size + x0] * (1 - wx) + source[z0 * size + x1] * wx;
+                float b = source[z1 * size + x0] * (1 - wx) + source[z1 * size + x1] * wx;
+                result[z * target + x] = a * (1 - wz) + b * wz;
+            }
+        }
+        return result;
+    }
+
     /**
      * 第一步：向导默认选中 Advanced；取消后使用普通 PBR，legacy 仍有优先权。
      * 第二步：DDS 图层保留源 key，数组随 J3O 重建，不重复保存纹理像素。
@@ -154,6 +178,18 @@ public class AddTerrainAction extends AbstractNewSpatialWizardAction {
             int alphaTextureSize, float[] heightmapData, String sceneName,
             org.openide.nodes.Node selectedNode, float vertexSpacing, boolean legacyMaterial,
             TerrainTemplate.Heightmap template, boolean advancedMaterial) throws IOException {
+        if (parent instanceof com.jme3.scene.world.WorldNode world) {
+            com.jme3.gde.core.assets.WorldEditorSupport.validateTerrainTarget(world);
+            Number quads = world.getUserData("jme.world.terrain.quads");
+            Number patch = world.getUserData("jme.world.terrain.patchQuads");
+            if (quads != null && quads.intValue() + 1 != totalSize) {
+                heightmapData = resampleWorldHeightmap(heightmapData, totalSize, quads.intValue() + 1);
+                totalSize = quads.intValue() + 1;
+            }
+            if (patch != null) {
+                patchSize = patch.intValue() + 1;
+            }
+        }
         if (template != null) {
             legacyMaterial = false;
         }
@@ -238,6 +274,10 @@ public class AddTerrainAction extends AbstractNewSpatialWizardAction {
             ((TerrainQuad) terrain).setMaterial(TerrainMaterialSupport.advanced(terrain.getMaterial(), manager));
         }
 
+        if (parent instanceof com.jme3.scene.world.WorldNode world) {
+            com.jme3.gde.core.assets.WorldEditorSupport.placeTerrain(world, (TerrainQuad) terrain);
+        }
+
         // add the lod control
         TerrainLodControl control = new TerrainLodControl(terrain, SceneApplication.getApplication().getCamera());
         control.setLodCalculator(new DistanceLodCalculator(patchSize, 2.7f));
@@ -246,7 +286,9 @@ public class AddTerrainAction extends AbstractNewSpatialWizardAction {
         // Terrain uses the same static collision and edit lifecycle as primitives.
         Node terrainNode = (Node) terrain;
         terrainNode.addControl(new RigidBodyControl(CollisionShapeFactory.createMeshShape(terrainNode), 0f));
-        parent.attachChild(terrainNode);
+        if (!(parent instanceof com.jme3.scene.world.WorldNode)) {
+            parent.attachChild(terrainNode);
+        }
 
         //setNeedsSave(true);
         //addSpatialUndo(parent, (Node)terrain, jmeNodeParent);

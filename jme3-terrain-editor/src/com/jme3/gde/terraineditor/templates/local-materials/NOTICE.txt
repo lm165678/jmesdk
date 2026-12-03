@@ -1,0 +1,13 @@
+Forest meadow terrain surface assets
+
+Source: user-provided Poliigon GroundForest003 and GrassPatchyGround4585.
+Copyright and the original Poliigon material license remain with their owners.
+These assets are not CC0 and are not relicensed under the SDK source-code license.
+On 2026-12-03 the user explicitly instructed inclusion of the converted DDS assets
+with SDK distributions and the fork. This records the distribution instruction;
+it does not grant additional rights beyond the original material license.
+
+Only the twelve processed 2K DDS files and their provenance/checksum manifest
+are included. Original source images are not bundled. Four paint layers reuse
+three material sets. Conversion and source locations are documented in
+docs/TERRAIN_FOREST_MEADOW.md and tools/terrain/prepare-forest-meadow.py.

@@ -54,8 +54,7 @@ installers/linux-aarch64/jdk-aarch64_linux.tar.gz
 /JME3TestsTemplate/src/
 /JME3TestsTemplateAndroid/src/
 
-# User-licensed Poliigon material pack; never redistribute through the fork.
-/jme3-terrain-editor/src/com/jme3/gde/terraineditor/templates/local-materials/
+# Forest meadow DDS pack is included by explicit user instruction (2026-12-03).
 
 # User-provided Mars Environment pack and all derived pixels stay machine-local.
 /jme3-terrain-editor/src/com/jme3/gde/terraineditor/templates/local-mars/

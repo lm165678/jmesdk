@@ -40,7 +40,17 @@ public final class WorldAssetGuard {
         if (!file.hasExt("j3o")) {
             return false;
         }
-        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new MetadataInput(file.getInputStream())))) {
+        return containsClass(file.getInputStream(), className);
+    }
+
+    /** Filesystem worker variant used before destructive asset operations. */
+    static boolean isWorldEntry(java.nio.file.Path file) throws IOException {
+        return file.getFileName().toString().endsWith(".j3o")
+                && containsClass(java.nio.file.Files.newInputStream(file), "com.jme3.scene.world.WorldNode");
+    }
+
+    private static boolean containsClass(InputStream stream, String className) throws IOException {
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new MetadataInput(stream)))) {
             int first = in.readInt();
             int version = 0;
             int count = first;

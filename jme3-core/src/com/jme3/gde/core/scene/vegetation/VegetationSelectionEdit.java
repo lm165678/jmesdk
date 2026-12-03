@@ -209,6 +209,12 @@ public final class VegetationSelectionEdit extends AbstractUndoableSceneEdit {
         for (Node parent : parents) {
             com.jme3.gde.core.scene.SceneGraphUpdates.update(parent);
         }
+        for (Change change : changes) {
+            VegetationCollisionSupport.synchronize(change.source());
+            if (change.interactive() != null) {
+                VegetationCollisionSupport.synchronize(change.interactive());
+            }
+        }
     }
 
     private record Change(VegetationInstancedNode collection, Spatial source, String id, Transform before,

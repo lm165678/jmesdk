@@ -54,6 +54,7 @@ import com.jme3.renderer.Camera;
  */
 public class TerrainCameraController extends AbstractCameraController {
 
+    private final TerrainCursorGesture cursorGesture = new TerrainCursorGesture();
     private TerrainToolController toolController;
     private TerrainEditorController editorController;
     private boolean forceCameraControls = false; // when user holds shift, this is true
@@ -78,6 +79,10 @@ public class TerrainCameraController extends AbstractCameraController {
 
     @Override
     public void onMouseMotionEvent(MouseMotionEvent mme) {
+        if ((buttonDownL || buttonDownR || buttonDownM)
+                && (mme.getDX() != 0 || mme.getDY() != 0)) {
+            cursorGesture.cancel();
+        }
         super.onMouseMotionEvent(mme);
 
 
@@ -128,13 +133,7 @@ public class TerrainCameraController extends AbstractCameraController {
             if (isTerrainEditButtonEnabled() && !forceCameraControls) {
                 toolController.setPrimary(pressed);
                 //System.out.println("primary "+pressed);
-            } else if (!isTerrainEditButtonEnabled() && !forceCameraControls) {
-                if (!pressed) {
-                    Vector3f pick = getTerrainCollisionPoint();
-                    if (Vector3f.isValidVector(pick)) {
-                        toolController.setCursorLocation(pick);
-                    }
-                }
+
             }
         }
         
@@ -146,12 +145,49 @@ public class TerrainCameraController extends AbstractCameraController {
         }
     }
 
-    /*@Override
-    protected void checkDragged(int button, boolean pressed) {
-        if ( (button == 0 || button == 1) && !forceCameraControls) {
-            terrainEditToolActivated = true;
+    /**
+     * Camera mode: double-click a terrain surface to move the green cursor and
+     * orbit pivot. Single releases and camera drags never pick a new pivot.
+     * Brush input keeps its existing press/hold/release behavior.
+     * 第一步：退出画刷或选择相机模式；第二步：双击地表定位绿色箭头。
+     * 第三步：拖动旋转镜头，松手后定位点保持不变。
+     */
+    @Override
+    public void onAction(String name, boolean pressed, float tpf) {
+        if ("MouseButtonLeft".equals(name)) {
+            if (!isTerrainEditButtonEnabled() && !forceCameraControls) {
+                if (pressed) {
+                    cursorGesture.press(System.nanoTime(), mouseX, mouseY);
+                } else if (cursorGesture.release(System.nanoTime(), mouseX, mouseY, 5f)) {
+                    Vector3f pick = getTerrainCollisionPoint();
+                    if (Vector3f.isValidVector(pick)) {
+                        toolController.setCursorLocation(pick);
+                    }
+                }
+            } else {
+                cursorGesture.cancel();
+            }
+        } else if (pressed) {
+            cursorGesture.cancel();
         }
-    }*/
+        super.onAction(name, pressed, tpf);
+    }
+
+    @Override
+    public void onAnalog(String name, float value, float tpf) {
+        if ((name.startsWith("MouseAxis") && (buttonDownL || buttonDownR || buttonDownM))
+                || name.startsWith("MouseWheel")) {
+            // Record the gesture even if no motion occurs in the release frame.
+            cursorGesture.cancel();
+        }
+        super.onAnalog(name, value, tpf);
+    }
+
+    @Override
+    public void resetInputState() {
+        super.resetInputState();
+        cursorGesture.cancel();
+    }
 
     @Override
     protected void checkMoved() {
@@ -178,6 +214,7 @@ public class TerrainCameraController extends AbstractCameraController {
 
     @Override
     public void onKeyEvent(KeyInputEvent kie) {
+        cursorGesture.cancel();
         super.onKeyEvent(kie);
         if (kie.isPressed()) {
             if (KeyInput.KEY_LSHIFT == kie.getKeyCode()) {

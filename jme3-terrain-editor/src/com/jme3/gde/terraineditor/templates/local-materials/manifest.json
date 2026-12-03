@@ -1,0 +1,98 @@
+{
+  "poliigon_grass_4585-color.dds": {
+    "bytes": 2796344,
+    "sha256": "9ab8f471acdf0ce9194dc56dcd5f5113297259a97396eb01da446c3deb9aebc5",
+    "codec": "BC1",
+    "license": "Poliigon proprietary material; not CC0. User explicitly requested inclusion with the SDK and fork on 2026-12-03; original rights and license terms are retained.",
+    "normalConvention": "OpenGL +Y",
+    "heightEncoding": "normalized linear R; 8-bit RGB in BC3"
+  },
+  "poliigon_grass_4585-normal.dds": {
+    "bytes": 5592560,
+    "sha256": "56cee8c7c5091882459e366e1dfafc2be5f234733d7e922cb3d0400bbe297bb2",
+    "codec": "BC3",
+    "license": "Poliigon proprietary material; not CC0. User explicitly requested inclusion with the SDK and fork on 2026-12-03; original rights and license terms are retained.",
+    "normalConvention": "OpenGL +Y",
+    "heightEncoding": "normalized linear R; 8-bit RGB in BC3"
+  },
+  "poliigon_grass_4585-surface.dds": {
+    "bytes": 2796344,
+    "sha256": "ddfaa4813c822a74939c890f297c7c2b7b6a01271ab519c427f92f93309faee9",
+    "codec": "BC1",
+    "license": "Poliigon proprietary material; not CC0. User explicitly requested inclusion with the SDK and fork on 2026-12-03; original rights and license terms are retained.",
+    "normalConvention": "OpenGL +Y",
+    "heightEncoding": "normalized linear R; 8-bit RGB in BC3"
+  },
+  "poliigon_grass_4585-height.dds": {
+    "bytes": 2796344,
+    "sha256": "acd31cd05580a58f1ca967be406713a28293d8ea545e4384f50ce4cdaa7714c7",
+    "codec": "BC4",
+    "license": "Poliigon proprietary material; not CC0. User explicitly requested inclusion with the SDK and fork on 2026-12-03; original rights and license terms are retained.",
+    "normalConvention": "OpenGL +Y",
+    "heightEncoding": "linear R 8-bit normalized height; BC4 single-channel"
+  },
+  "poliigon_forest003_var1-color.dds": {
+    "bytes": 2796344,
+    "sha256": "0deb111420e093ff9accd2c3d7acaecb0b63ba9c35ffc0c2cd78d83648f7199f",
+    "codec": "BC1",
+    "license": "Poliigon proprietary material; not CC0. User explicitly requested inclusion with the SDK and fork on 2026-12-03; original rights and license terms are retained.",
+    "normalConvention": "OpenGL +Y",
+    "heightEncoding": "normalized linear R; 8-bit RGB in BC3"
+  },
+  "poliigon_forest003_var1-normal.dds": {
+    "bytes": 5592560,
+    "sha256": "63d70c4c7285d4da8146cf136e3b1963af6ba2f83972fdc9352fa04c5bdb1010",
+    "codec": "BC3",
+    "license": "Poliigon proprietary material; not CC0. User explicitly requested inclusion with the SDK and fork on 2026-12-03; original rights and license terms are retained.",
+    "normalConvention": "OpenGL +Y",
+    "heightEncoding": "normalized linear R; 8-bit RGB in BC3"
+  },
+  "poliigon_forest003_var1-surface.dds": {
+    "bytes": 2796344,
+    "sha256": "335f39443c1b0f75e32794247f23b5c73e4b713298a92a3b08daa9e49d78bf4f",
+    "codec": "BC1",
+    "license": "Poliigon proprietary material; not CC0. User explicitly requested inclusion with the SDK and fork on 2026-12-03; original rights and license terms are retained.",
+    "normalConvention": "OpenGL +Y",
+    "heightEncoding": "normalized linear R; 8-bit RGB in BC3"
+  },
+  "poliigon_forest003_var1-height.dds": {
+    "bytes": 2796344,
+    "sha256": "22fbf9ddd518fe9af3a73ba84c8ac0a5f1bb18f1ffdacae3b6f593789972686c",
+    "codec": "BC4",
+    "license": "Poliigon proprietary material; not CC0. User explicitly requested inclusion with the SDK and fork on 2026-12-03; original rights and license terms are retained.",
+    "normalConvention": "OpenGL +Y",
+    "heightEncoding": "linear R 8-bit normalized height; BC4 single-channel"
+  },
+  "poliigon_forest003_var2-color.dds": {
+    "bytes": 2796344,
+    "sha256": "e0c09dbe8b17851ce6bffdd3b5d989746d86b5681cb53f17f787f9a400bfcb61",
+    "codec": "BC1",
+    "license": "Poliigon proprietary material; not CC0. User explicitly requested inclusion with the SDK and fork on 2026-12-03; original rights and license terms are retained.",
+    "normalConvention": "OpenGL +Y",
+    "heightEncoding": "normalized linear R; 8-bit RGB in BC3"
+  },
+  "poliigon_forest003_var2-normal.dds": {
+    "bytes": 5592560,
+    "sha256": "63d70c4c7285d4da8146cf136e3b1963af6ba2f83972fdc9352fa04c5bdb1010",
+    "codec": "BC3",
+    "license": "Poliigon proprietary material; not CC0. User explicitly requested inclusion with the SDK and fork on 2026-12-03; original rights and license terms are retained.",
+    "normalConvention": "OpenGL +Y",
+    "heightEncoding": "normalized linear R; 8-bit RGB in BC3"
+  },
+  "poliigon_forest003_var2-surface.dds": {
+    "bytes": 2796344,
+    "sha256": "335f39443c1b0f75e32794247f23b5c73e4b713298a92a3b08daa9e49d78bf4f",
+    "codec": "BC1",
+    "license": "Poliigon proprietary material; not CC0. User explicitly requested inclusion with the SDK and fork on 2026-12-03; original rights and license terms are retained.",
+    "normalConvention": "OpenGL +Y",
+    "heightEncoding": "normalized linear R; 8-bit RGB in BC3"
+  },
+  "poliigon_forest003_var2-height.dds": {
+    "bytes": 2796344,
+    "sha256": "22fbf9ddd518fe9af3a73ba84c8ac0a5f1bb18f1ffdacae3b6f593789972686c",
+    "codec": "BC4",
+    "license": "Poliigon proprietary material; not CC0. User explicitly requested inclusion with the SDK and fork on 2026-12-03; original rights and license terms are retained.",
+    "normalConvention": "OpenGL +Y",
+    "heightEncoding": "linear R 8-bit normalized height; BC4 single-channel"
+  }
+}
