@@ -50,6 +50,9 @@ final class TerrainMaterialSupport {
     }
 
     private static String array(String parameter) {
+        if (parameter.startsWith("DetailMap_")) {
+            return "DetailTextureArray";
+        }
         if (parameter.startsWith("HeightMap_")) {
             return "HeightTextureArray";
         }
@@ -123,6 +126,9 @@ final class TerrainMaterialSupport {
             if (rebuilt != null) {
                 int anisotropy = sources.stream().mapToInt(Texture::getAnisotropicFilter).max().orElse(0);
                 rebuilt.setAnisotropicFilter(anisotropy);
+                if (parameter.startsWith("DetailMap_")) {
+                    rebuilt.setMinFilter(Texture.MinFilter.Trilinear);
+                }
             }
         } catch (IllegalArgumentException failure) {
             throw new IllegalArgumentException("Advanced terrain layers in each texture array must share dimensions, "
@@ -149,7 +155,7 @@ final class TerrainMaterialSupport {
             }
         }
         for (int layer = 0; layer < 12; layer++) {
-            for (String prefix : new String[]{"AlbedoMap_", "NormalMap_", "MetallicRoughnessMap_", "HeightMap_"}) {
+            for (String prefix : new String[]{"AlbedoMap_", "NormalMap_", "MetallicRoughnessMap_", "HeightMap_", "DetailMap_"}) {
                 Texture source = texture(original, prefix + layer);
                 if (source != null) {
                     setTexture(result, prefix + layer, source);

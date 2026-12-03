@@ -21,8 +21,13 @@ import org.openide.NotifyDescriptor;
  * 第三步：Surface layers 配置 Height；Height blend 使用其线性 R 通道。
  * 第四步：按需启用远近双尺度、宏观色差、去平铺或近处 POM。
  * Disabling Surface features restores the legacy ordered-alpha sampling path.
- * Missing height maps use 0.5; detail normals reuse each layer's normal map.
+ * Missing height maps use 0.5. Legacy detail normals reuse the layer normal; optional
+ * generated microdetail uses an independent RGB normal / A roughness-variation map.
  * POM changes only shading, not silhouettes, terrain heights or collision.
+ * 第五步：Detail preservation 使用更窄的去重复过渡和重定向法线混合。
+ * 每层 Roughness floor 限制干燥地面的最低粗糙度；0 不限制。
+ * 关闭 Detail preservation 恢复原着色分支；不增加渲染 pass。
+ * 独立 DetailMap 仅开启时在近处额外采样；基础改进不需要额外贴图。
  */
 final class TerrainSurfaceSettings {
     private final Map<String, JCheckBox> toggles = new LinkedHashMap<>();
@@ -47,8 +52,17 @@ final class TerrainSurfaceSettings {
             form.number(source, "NormalStrength" + suffix, "Normal strength", 1f, 0f, 8f);
             form.number(source, "DetailNormalStrength" + suffix, "Detail normal strength", 0f, 0f, 4f);
             form.number(source, "DetailNormalTiling" + suffix, "Detail tiling multiplier", 4f, 0.001f, 128f);
+            if (source.getMaterialDef().getMaterialParam("DetailRoughnessStrength" + suffix) != null) {
+                form.number(source, "DetailRoughnessStrength" + suffix, "Detail roughness variation", 0.15f, 0f, 1f);
+                form.number(source, "MicroNormalStrength" + suffix, "Independent micro normal strength", 1f, 0f, 4f);
+                form.number(source, "MicroDetailTiling" + suffix, "Independent micro tiling", 8f, .001f, 1024f);
+                form.number(source, "HeightMapTiling" + suffix, "Height map tiling multiplier", 1f, .001f, 1024f);
+            }
             form.number(source, "RoughnessContrast" + suffix, "Roughness contrast", 1f, 0f, 8f);
             form.number(source, "RoughnessBias" + suffix, "Roughness bias", 0f, -1f, 1f);
+            if (source.getMaterialDef().getMaterialParam("RoughnessFloor" + suffix) != null) {
+                form.number(source, "RoughnessFloor" + suffix, "Roughness floor (detail preservation)", 0f, 0f, 1f);
+            }
             form.number(source, "AoStrength" + suffix, "AO strength", 1f, 0f, 1f);
             form.number(source, "HeightScale" + suffix, "Height contrast", 1f, 0f, 8f);
             form.number(source, "HeightBias" + suffix, "Height bias", 0f, -1f, 1f);
@@ -56,6 +70,9 @@ final class TerrainSurfaceSettings {
             return form;
         }
         form.toggle(source, "TerrainSurfaceFeatures", "Enable terrain surface features", false);
+        if (source.getMaterialDef().getMaterialParam("TerrainDetailPreservation") != null) {
+            form.toggle(source, "TerrainDetailPreservation", "Detail preservation (sharper blends / normals)", false);
+        }
         form.toggle(source, "TerrainWorldMapping", "World mapping (tile size in world units)", false);
         form.blend = new JComboBox<>(new String[]{"Ordered alpha (legacy)", "Normalized weights", "Height blend"});
         int mode = source.getParamValue("TerrainBlendMode") instanceof Number number ? number.intValue() : 0;
@@ -73,6 +90,9 @@ final class TerrainSurfaceSettings {
         form.number(source, "TerrainFarScale", "Far UV scale multiplier", 0.25f, 0.001f, 8f);
         form.number(source, "TerrainFarNormalStrength", "Far normal strength", 0.65f, 0f, 4f);
         form.toggle(source, "TerrainDetailNormals", "Enable layer detail normals", false);
+        if (source.getMaterialDef().getMaterialParam("TerrainMicroDetailDistance") != null) {
+            form.number(source, "TerrainMicroDetailDistance", "Independent detail end distance", 12f, 0.01f, 1000f);
+        }
         form.toggle(source, "TerrainDetile", "Stochastic tiling (extra texture reads)", false);
         if (source.getMaterialDef().getMaterialParam("TerrainDetileFar") != null) {
             form.toggle(source, "TerrainDetileFar", "Keep stochastic tiling at far distances", false);

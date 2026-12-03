@@ -236,6 +236,7 @@ public final class SceneComposerTopComponent extends TopComponent implements
         for (javax.swing.JPanel section : new javax.swing.JPanel[]{tools, cameraPanel,
                 foldSection("Spawn", spawnPanel, true),
                 foldSection(ui("GiStreamingWorldSettings"), new EditorGiStreamingPanel()),
+                foldSection(ui("TerrainDetailWorldSettings"), new EditorTerrainDetailPanel()),
                 foldSection("Baked Lightmaps", new EditorLightmapPanel(this::clearSceneLightmaps, this::regenerateSceneLightmaps)),
                 foldSection("GPU Scene LOD", new EditorGpuLodPanel()),
                 foldSection("Volumetric Fog", new EditorVolumetricFogPanel()),

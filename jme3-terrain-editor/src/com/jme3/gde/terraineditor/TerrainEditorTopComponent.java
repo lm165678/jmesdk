@@ -126,6 +126,7 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
     private final Map<Integer, Texture> packedSurfaceTextures = new HashMap<>();
     private final Map<Integer, Texture> heightTextures = new HashMap<>();
     private final JButton layerSettingsButton = new JButton("Layer settings…");
+    private final JButton generateDetailButton = new JButton("Generate detail maps…");
     private final JLabel paintTargetLabel = new JLabel("Paint target — select a layer below");
     private final JButton pbrSettingsButton = new JButton("PBR settings…");
     private boolean packedSurfaceSupported;
@@ -256,6 +257,9 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
         layerSettingsButton.setEnabled(false);
         layerSettingsButton.addActionListener(event -> editPbrSettings(true));
         layerActions.add(layerSettingsButton);
+        generateDetailButton.setEnabled(false);
+        generateDetailButton.addActionListener(event -> generateDetailMaps());
+        layerActions.add(generateDetailButton);
         layerActions.add(remainingTexturesLabel);
         JScrollPane layerActionScroll = new JScrollPane(layerActions, JScrollPane.VERTICAL_SCROLLBAR_NEVER,
                 JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED) {
@@ -1933,6 +1937,7 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
                 packedSurfaceSupported = supportsPacked;
                 pbrSettingsButton.setEnabled(pbr);
                 layerSettingsButton.setEnabled(pbr && !rows.isEmpty());
+                generateDetailButton.setEnabled(pbr && !rows.isEmpty());
                 colorTextures.clear();
                 colorTextures.putAll(colors);
                 normalTextures.clear();
@@ -1988,6 +1993,7 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
         buttons.clear();
         packedSurfaceSupported = false;
         layerSettingsButton.setEnabled(false);
+        generateDetailButton.setEnabled(false);
         pbrSettingsButton.setEnabled(false);
         clearTextureRenderers();
 
@@ -2155,6 +2161,64 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
      * 第二步：在 Layer settings 调整自发光与三平面投影，在 Material / help 修改公共 PBR 设置。
      * Shared material changes are applied to the same terrain on the scene thread.
      */
+    private void generateDetailMaps() {
+        int row = textureTable.getSelectedRow();
+        TerrainEditorController controller = editorController;
+        SceneRequest request = currentRequest;
+        if (row < 0 || controller == null || request == null) {
+            return;
+        }
+        int layer = ((Number) textureTable.getValueAt(row, 1)).intValue();
+        java.io.File directory = org.openide.filesystems.FileUtil.toFile(request.getManager().getAssetFolder());
+        if (directory == null) {
+            return;
+        }
+        java.nio.file.Path assetRoot = directory.toPath().toAbsolutePath().normalize();
+        SceneApplication.getApplication().enqueue(() -> {
+            if (editorController != controller || currentRequest != request
+                    || !(controller.getTerrain(null) instanceof Terrain terrain)) {
+                return null;
+            }
+            var material = terrain.getMaterial();
+            if (!TerrainMaterialSupport.isPbr(material)
+                    || material.getMaterialDef().getMaterialParam("DetailMap_" + layer) == null) {
+                return null;
+            }
+            var snapshot = material.clone();
+            SwingUtilities.invokeLater(() -> {
+                if (editorController != controller || currentRequest != request) {
+                    return;
+                }
+                java.util.function.Consumer<java.util.function.Consumer<com.jme3.material.Material>> update = change -> {
+                    if (editorController != controller || currentRequest != request) {
+                        return;
+                    }
+                    mutateTerrain(active -> {
+                        if (active == controller && currentRequest == request
+                                && active.getTerrain(null) == terrain && terrain.getMaterial() == material
+                                && material.getParam(TerrainMaterialSupport.color(material, layer)) != null) {
+                            TerrainMaterialSettingsEdit edit = new TerrainMaterialSettingsEdit(material,
+                                    change, () -> {
+                                        active.setNeedsSave(true);
+                                        SwingUtilities.invokeLater(() -> reinitTextureTable());
+                                    });
+                            edit.sceneRedo();
+                            var undo = Lookup.getDefault().lookup(com.jme3.gde.core.undoredo.SceneUndoRedoManager.class);
+                            if (undo != null) {
+                                undo.addEdit(TerrainEditorTopComponent.this, edit);
+                            }
+                        }
+                    });
+                };
+                TerrainMicroDetailTool.show(snapshot, layer, assetRoot, request.getManager(),
+                        saved -> update.accept(candidate -> TerrainMicroDetailTool.configure(candidate, layer,
+                                request.getManager(), assetRoot, saved)),
+                        () -> update.accept(candidate -> TerrainMaterialSupport.setTexture(candidate, "DetailMap_" + layer, null)));
+            });
+            return null;
+        });
+    }
+
     private void editPbrSettings(boolean perLayer) {
         int row = textureTable.getSelectedRow();
         if (perLayer && row < 0) {

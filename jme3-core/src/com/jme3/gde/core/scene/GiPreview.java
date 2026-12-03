@@ -60,6 +60,10 @@ final class GiPreview implements AutoCloseable {
     }
 
     void render(SceneApplication app, SceneRequest request, Spatial root, WorldSettings previewWorld, Runnable draw) {
+        app.getViewPort().setTerrainDetailSettings(previewWorld == null ? null
+                : Boolean.valueOf(previewWorld.isEnabled() && previewWorld.isTerrainDetailPreservationEnabled()),
+                previewWorld == null ? 1f : previewWorld.getTerrainDetailTileScale(),
+                previewWorld == null ? 0f : previewWorld.getTerrainDetailRoughnessFloor());
         app.getViewPort().setHalfResolutionProbeGi(previewWorld != null && previewWorld.isHalfResolutionProbeGi());
         app.getViewPort().setProbeGiFullFallback(previewWorld == null || previewWorld.isProbeGiFullFallback());
         app.getViewPort().setGiSpecularOcclusionEnabled(previewWorld != null && previewWorld.isEnabled()

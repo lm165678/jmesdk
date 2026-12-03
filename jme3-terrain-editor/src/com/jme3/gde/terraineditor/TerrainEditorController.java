@@ -618,6 +618,13 @@ public class TerrainEditorController implements NodeListener {
             setHeightMap(layer, null);
             Terrain terrain = (Terrain) getTerrain(null);
             if (terrain != null && TerrainMaterialSupport.isPbr(terrain.getMaterial())) {
+                if (terrain.getMaterial().getMaterialDef().getMaterialParam("DetailMap_" + layer) != null) {
+                    TerrainMaterialSupport.setTexture(terrain.getMaterial(), "DetailMap_" + layer, null);
+                    terrain.getMaterial().clearParam("MicroDetailTiling_" + layer);
+                    terrain.getMaterial().clearParam("MicroNormalStrength_" + layer);
+                    terrain.getMaterial().clearParam("DetailRoughnessStrength_" + layer);
+                    terrain.getMaterial().clearParam("HeightMapTiling_" + layer);
+                }
                 terrain.getMaterial().clearParam("EmissiveColor_" + layer);
                 terrain.getMaterial().clearParam("UseTriPlanarMapping_" + layer);
             }
