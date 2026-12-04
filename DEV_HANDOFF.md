@@ -1,3 +1,11 @@
+## 2026-12-04 Foliage engine update compatibility checkpoint
+
+- Engine implementation revision: b718db1a9acacd3fd489bc6d8f508e18c6b538a2 on dev_feature_rgi. SDK functional source baseline: 6017346185e8fb0365ec388dcb82fad4dd419095, with generated nbm.revision now2907. No SDK functional code edits were required for the foliage repairs.
+- Engine changes include scale-safe/Z-up wind, two-mesh spatial tree wind and deferred GI integration, associated tests and the SDFGI reference archive/reminder. Full usage, limitations and validation are in engine jme3-foliage-materials/DEV_HANDOFF.md; configureTreeWind operates on distinct foliage LEAF/BARK materials with a shared local height frame. User game scenes/materials were not edited.
+- Engine module4 unit tests,11 existing native foliage cases,24 deferred GI parity cases and the new spatial-wind GPU regression passed. Actual Linden two-mesh motion/freeze passed. These are engine diagnostics, not SDK UI or cross-platform acceptance. Existing SDK/Lemur/Agent backlogs below remain plans and are not implemented by this checkpoint.
+- After pulling both repositories on another machine, close SDK and run build-local-engine-sdk.bat to export current engine dependencies and build SDK. A SDK-only build against an older export will retain the old foliage JAR. This publication did not export/build/package/install/start SDK or ship generated JARs/logs/game assets.
+- User requested pushing current engine and SDK modifications to their forks. This checkpoint accompanies nbproject/project.properties revision/timestamp changes. Exact publication pair is recorded in the engine handoff after commits; remote verification pending. Existing local stash for the earlier generated revision remains untouched.
+
 ## 2026-12-04 Fork publication checkpoint
 
 - Compatible complete source pair: engine `6f933c376` / SDK `1d98ae420`.
