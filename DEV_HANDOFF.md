@@ -1,3 +1,9 @@
+## 2026-12-11 NetBeans editor migration discussion archive
+
+- Correct repository for the SDK editor migration discussion is this SDK fork. docs/NETBEANS_EDITOR_MIGRATION_DISCUSSION.md contains both complete responses verbatim, including toolkit comparison and effort estimates. Copied byte-for-byte from the mistakenly published engine archive and verified matching SHA256 before removing that misplaced copy in a separate engine correction commit.
+- Future standalone-editor/NetBeans migration discussions should first revisit this archive and the existing unimplemented Lemur/dual-GUI/Agent backlog. Estimates are not completed features or authorization to begin migration. Introductory metadata and section labels are separate from the original responses.
+- Documentation only; runtime compatibility revisions unchanged. No source-code edits, dependency migration, SDK build/export/install/start or user asset edits. User requested publication to the SDK fork; verify remote SHA before reporting success.
+
 ## 2026-12-04 Foliage engine update compatibility checkpoint
 
 - Engine implementation revision: b718db1a9acacd3fd489bc6d8f508e18c6b538a2 on dev_feature_rgi. SDK functional source baseline: 6017346185e8fb0365ec388dcb82fad4dd419095, with generated nbm.revision2907 at the initial checkpoint. A subsequent local build regenerated revision2908 during publication; that metadata increment is included in the follow-up commit. No SDK functional code edits were required for the foliage repairs.
