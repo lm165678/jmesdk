@@ -1,3 +1,10 @@
+## 2026-12-14 Paired Vulkan viewer revisions
+
+SDK `ed2974a04` uses engine `08e1194c8` for native Vulkan presentation,
+viewer device lifetime and RenderDoc capture. Use that engine revision
+for the SDK build. Git diff checks passed. No SDK build or launch was
+performed for this pairing. Windows viewer checks below remain pending.
+
 ## 2026-12-14 Local specular gain in the ReflectionProbe inspector
 
 SDK `7d3e64d30` pairs with engine `6be6575ed`. ReflectionProbe now exposes
