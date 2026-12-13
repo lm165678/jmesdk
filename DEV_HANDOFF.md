@@ -1,3 +1,45 @@
+## 2026-12-13 J2SE project PSO settings
+
+- The PSO category, controls, hints and messages now use the same installed
+  window-system language lookup as the world editor. With an English SDK on
+  Chinese Windows the category stays "Pipeline State Objects (PSO)". A
+  localized Simplified Chinese SDK uses "管线状态对象 (PSO)". No changes
+  to project data, engine settings or the JVM locale. Source only, pending
+  user verification in the SDK.
+- SDK base `e1c9a590e` and engine base `98c430581` plus the local PSO
+  implementation. These are source bases. Keep the matching engine
+  `RGIPSOSettings` classpath and unpacked-development configuration support.
+- In a J2SE project with `assets.folder.name`, open Properties → Build →
+  Pipeline State Objects (PSO) next to Assets. Both options default off.
+  With collection enabled, run the Vulkan game and exit normally to write
+  the selected list. Local collection takes precedence over project startup
+  preloading. Disable collection and enable loading to use the startup lists.
+  Leave that field blank for loading from game code. Relaunch the game to
+  apply changes. Existing list and object files survive disabling both options.
+- The SDK writes UTF-8 `PSO/project.properties` under the configured asset
+  folder, including `load=false` for a collection-only run. The optional
+  `preload` value uses comma-separated list IDs. Development `collect` lives
+  only in `.jme-pso.dev.properties` beside the asset folder. Keep this local
+  file out of releases. The page leaves JVM arguments, scene files, preview
+  rendering and tile-loading logic unchanged.
+- Source changes only. No SDK compilation, tests, export, build or launch.
+  User verification remains open for the localized page, save/reopen,
+  collection, disabling and packaged startup. Use a writable local asset
+  folder inside the project. Each file requires atomic replacement. A
+  failure on the second file can leave the first updated. Reopen properties
+  to inspect both settings after a reported save error.
+
+## 2026-12-13 Viewer3D RGI selector visibility
+
+- SDK base `e1c9a590e`, engine `df5c7424c`. The final overflow toolbar now
+  groups the RGI label and selector between Render and View. Previously the
+  temporary toolbar contained the selector but the final grouping dropped it.
+  Selecting the active backend cancels a pending change. Other selections
+  still take effect on SDK restart.
+- Targeted javac passed before the user took over SDK verification. No SDK
+  export, build or launch. The user will build and verify the toolbar and
+  preference after restart. No engine or PSO changes.
+
 ## 2026-12-13 RGI implementation pair
 
 - Engine `dev_feature_rgi` at `132fd9fc57cbf644c16be66f1ec13876415fda15`

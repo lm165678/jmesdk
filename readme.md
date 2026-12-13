@@ -28,7 +28,9 @@ After the SDK is up and running. A good starting point is to look at the jME exa
 
 ## Preview graphics backend (this fork)
 
-Viewer3D has an **RGI** selector beside **Render**. It saves **OpenGL** or
+In SceneComposer, the Viewer3D toolbar groups **RGI** between **Render** and
+**View**. If the panel is narrow, open the rightmost **⋯** menu to reach
+the hidden controls. The selector saves **OpenGL** or
 **Vulkan** for the next SDK start; open editors keep their current renderer until
 restart. Scene assets and game project settings are not rewritten. OpenGL remains
 the default and retains the existing version selection: 4.3 on Windows/Linux,

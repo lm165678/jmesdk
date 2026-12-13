@@ -33,6 +33,7 @@ import com.jme3.gde.core.sceneexplorer.nodes.actions.SceneSpawnEvent;
 import com.jme3.gde.core.sceneexplorer.nodes.actions.SceneSpawnTransfer;
 import com.jme3.gde.core.filters.FilterExplorerTopComponent;
 import com.jme3.gde.core.icons.IconList;
+import com.jme3.gde.core.scene.PreviewRgi;
 import com.jme3.gde.core.scene.SceneApplication;
 import com.jme3.gde.core.scene.SceneRequest;
 import com.jme3.input.awt.AwtKeyInput;
@@ -517,21 +518,20 @@ public final class SceneViewerTopComponent extends TopComponent {
                 ui("HelpText"), ui("HelpTitle"), javax.swing.JOptionPane.INFORMATION_MESSAGE));
         controls.add(new javax.swing.JLabel(ui("Render") + "  "));
         controls.add(paths);
-        javax.swing.JComboBox<com.jme3.gde.core.scene.PreviewRgi.Backend> rgis =
-                new javax.swing.JComboBox<>(com.jme3.gde.core.scene.PreviewRgi.Backend.values());
-        rgis.setSelectedItem(com.jme3.gde.core.scene.PreviewRgi.preferred());
-        rgis.setMaximumSize(new java.awt.Dimension(110, 32));
-        rgis.setToolTipText(java.text.MessageFormat.format(ui("RgiTip"),
-                com.jme3.gde.core.scene.PreviewRgi.active()));
-        rgis.setEnabled(!com.jme3.gde.core.scene.PreviewRgi.isForcedByProperty());
+        javax.swing.JLabel rgiLabel = new javax.swing.JLabel("RGI ");
+        javax.swing.JComboBox<PreviewRgi.Backend> rgis = new javax.swing.JComboBox<>(PreviewRgi.Backend.values());
+        rgiLabel.setLabelFor(rgis);
+        rgis.setSelectedItem(PreviewRgi.preferred());
+        rgis.setMaximumSize(new java.awt.Dimension(110, 26));
+        rgis.setToolTipText(java.text.MessageFormat.format(ui("RgiTip"), PreviewRgi.active()));
+        rgis.setEnabled(!PreviewRgi.isForcedByProperty());
         rgis.addActionListener(event -> {
-            com.jme3.gde.core.scene.PreviewRgi.Backend backend =
-                    (com.jme3.gde.core.scene.PreviewRgi.Backend) rgis.getSelectedItem();
-            com.jme3.gde.core.scene.PreviewRgi.setPreferred(backend);
+            PreviewRgi.Backend backend = (PreviewRgi.Backend) rgis.getSelectedItem();
+            PreviewRgi.setPreferred(backend);
             org.openide.awt.StatusDisplayer.getDefault().setStatusText(
-                    java.text.MessageFormat.format(ui("RgiRestart"), backend));
+                    java.text.MessageFormat.format(ui(backend == PreviewRgi.active() ? "RgiActive" : "RgiRestart"), backend));
         });
-        controls.add(new javax.swing.JLabel("  RGI  "));
+        controls.add(rgiLabel);
         controls.add(rgis);
         controls.addSeparator();
         controls.add(new javax.swing.JLabel(ui("View") + "  "));
@@ -690,6 +690,7 @@ public final class SceneViewerTopComponent extends TopComponent {
         com.jme3.gde.core.util.OverflowToolbar.install(jToolBar1,
                 new java.awt.Component[]{enableCamLight, jToggleButton1, enablePBRSky, renderDocCapture},
                 new java.awt.Component[]{new javax.swing.JLabel(ui("Render") + " "), paths},
+                new java.awt.Component[]{rgiLabel, rgis},
                 new java.awt.Component[]{new javax.swing.JLabel(ui("View") + " "), modes},
                 new java.awt.Component[]{gi},
                 new java.awt.Component[]{cascades},
