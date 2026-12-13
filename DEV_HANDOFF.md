@@ -1,5 +1,8 @@
 ## 2026-12-13 J2SE project PSO settings
 
+- Matching implementation revisions are SDK `388e64df6c29185bcabf8f63046e5dc2e2554c1c`
+  on `master` (nbm.revision 2912) and engine `656af0a3c1c62ed7320fe50eedbe11b9c920368d`
+  on `dev_feature_rgi`. Documentation commits follow this pair.
 - The PSO category, controls, hints and messages now use the same installed
   window-system language lookup as the world editor. With an English SDK on
   Chinese Windows the category stays "Pipeline State Objects (PSO)". A
