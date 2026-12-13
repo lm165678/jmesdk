@@ -42,7 +42,7 @@ public final class RenderDocOptions extends OptionsPanelController {
         pathRow.add(browse, BorderLayout.EAST);
         fields.add(pathRow);
         fields.add(new JLabel("Press Enter to save and choose whether to restart SDK."));
-        fields.add(new JLabel("Windows OpenGL; renderdoc.dll must be in the same folder."));
+        fields.add(new JLabel("Windows OpenGL / Vulkan. Keep renderdoc.dll beside qrenderdoc.exe."));
         status = new JLabel();
         fields.add(status);
         panel.add(fields, BorderLayout.NORTH);

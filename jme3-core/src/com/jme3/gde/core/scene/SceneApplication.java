@@ -54,6 +54,7 @@ import com.jme3.post.WorldSettings;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.Spatial.CullHint;
@@ -143,11 +144,12 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     private String lastError = "";
     private boolean started = false;
     private boolean initFailed = false;
-    private AwtPanel panel;
+    private volatile AwtPanel panel;
     private ViewPort overlayView;
     private ViewPort editorToolsView;
     private EditorToolDepth editorToolDepth;
     boolean useCanvas = false;
+    private final boolean renderDocEnabled;
     private BulletAppState physicsState;
     private PhysicsPreview physicsPreview;
     private volatile DataObject physicsPreviewAsset;
@@ -424,6 +426,42 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         });
     }
 
+    // Keep independent previews (including OffScenePanel) alive while the
+    // Viewer3D tab is hidden. FPP can give the main view its own non-null target.
+    private void renderBackgroundPreviews(float tpf) {
+        if (!hasBackgroundTarget(renderManager.getPreViews())
+                && !hasBackgroundTarget(renderManager.getMainViews())
+                && !hasBackgroundTarget(renderManager.getPostViews())) {
+            return;
+        }
+        boolean main = viewPort.isEnabled();
+        boolean tools = editorToolsView.isEnabled();
+        boolean overlay = overlayView.isEnabled();
+        boolean gui = guiViewPort.isEnabled();
+        try {
+            viewPort.setEnabled(false);
+            editorToolsView.setEnabled(false);
+            overlayView.setEnabled(false);
+            guiViewPort.setEnabled(false);
+            renderManager.render(tpf, false);
+        } finally {
+            viewPort.setEnabled(main);
+            editorToolsView.setEnabled(tools);
+            overlayView.setEnabled(overlay);
+            guiViewPort.setEnabled(gui);
+        }
+    }
+
+    private boolean hasBackgroundTarget(java.util.List<ViewPort> views) {
+        for (ViewPort view : views) {
+            if (view != viewPort && view != editorToolsView && view != overlayView && view != guiViewPort
+                    && view.isEnabled() && view.getOutputFrameBuffer() != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void renderPreviewFrame(float tpf) {
         // Editor helpers must stay out of the shadow caster queue.
         // Check descendants too: an imported mesh can set Cast explicitly.
@@ -569,11 +607,11 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     private int fpsSampleFrames;
 
     /**
-     * Changes the preview frame limit without recreating its GL context. The
+     * Changes the preview frame limit without recreating the graphics device. The
      * default is 60 FPS. Use -1 to remove this cap. Driver overrides and AWT
-     * can still limit FPS even though renderer VSync starts disabled. Hidden
-     * previews still throttle.
-     * FPS includes editor rendering and AWT transfer, not isolated GPU throughput.
+     * can still limit FPS even though renderer VSync starts disabled. Vulkan
+     * applies a changed limit at the next offscreen frame boundary.
+     * FPS includes editor rendering and native presentation or AWT transfer.
      * Safe from Swing: settings changes are queued on the render thread.
      * <pre>{@code
      * // 第一步：工具栏帧率按钮选择 30 / 60 / 120 / Unlimited。
@@ -591,6 +629,9 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         enqueue(() -> {
             settings.setFrameRate(limit);
             context.setSettings(settings);
+            if (limit != previewFrameLimit && context instanceof PreviewPanelsContext panels) {
+                panels.applyVulkanFrameLimit();
+            }
             previewFrameLimit = limit;
             fpsSampleFrames = 0;
             fpsSampleStart = System.nanoTime();
@@ -642,6 +683,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                     configuration.getDefaultTransform());
         }
         com.jme3.gde.core.renderdoc.RenderDocSupport.initializeBeforeGraphics();
+        renderDocEnabled = com.jme3.gde.core.renderdoc.RenderDocSupport.available();
         Logger.getLogger("com.jme3").addHandler(logHandler);
         useCanvas = "true".equals(NbPreferences.forModule(Installer.class).get("use_lwjgl_canvas", "false"));
         if (PreviewRgi.active() == PreviewRgi.Backend.Vulkan) {
@@ -663,7 +705,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             newSetting.setGammaCorrection(true);
             // RenderDoc injection does not implicitly enable engine debug markers.
             // Enable FrameGraph groups for active captures.
-            newSetting.setGraphicsDebug(com.jme3.gde.core.renderdoc.RenderDocSupport.available());
+            newSetting.setGraphicsDebug(renderDocEnabled);
             newSetting.setRenderer(com.jme3.gde.core.scene.PreviewPanelsContext.previewRenderer());
             if (!useCanvas) {
                 newSetting.setCustomRenderer(PreviewPanelsContext.class);
@@ -690,8 +732,8 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
 
     /**
      * Returns the main preview component. Select the AWT paint mode before the
-     * panel is first created. Repaint mode draws the same readback image on the
-     * EDT, bypassing the accelerated path's BufferStrategy.
+     * panel is first created. Vulkan normally presents directly to the Canvas.
+     * Repaint mode instead requests the AWT readback image on the EDT.
      *
      * <pre>
      * 第一步：保留 Windows HDR，退出 SDK。
@@ -750,6 +792,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
 
     @Override
     public void initialize() {
+        com.jme3.gde.core.renderdoc.RenderDocSupport.graphicsInitialized();
         if (!initFailed) {
             try {
                 super.initialize();
@@ -843,13 +886,27 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                 if (fakap != null) {
                     fakap.runQueuedFake();
                 }
+                boolean hidden = !useCanvas && (panel == null || !panel.isShowing());
+                if (!hidden && context instanceof PreviewPanelsContext panels
+                        && PreviewRgi.active() == PreviewRgi.Backend.Vulkan) {
+                    hidden = currentSceneRequest == null;
+                    if (!hidden && panels.openViewer(panel, renderManager, renderDocEnabled)) {
+                        restorePreviewDeviceState();
+                    }
+                }
                 long sampleNow = System.nanoTime();
                 if (fpsSampleStart == 0) {
                     fpsSampleStart = sampleNow;
                 }
-                fpsSampleFrames++;
+                if (hidden) {
+                    fpsSampleStart = 0;
+                    fpsSampleFrames = 0;
+                    measuredPreviewFps = 0;
+                } else {
+                    fpsSampleFrames++;
+                }
                 long elapsed = sampleNow - fpsSampleStart;
-                if (elapsed >= 500_000_000L) {
+                if (!hidden && elapsed >= 500_000_000L) {
                     measuredPreviewFps = fpsSampleFrames * 1_000_000_000.0 / elapsed;
                     fpsSampleFrames = 0;
                     fpsSampleStart = sampleNow;
@@ -898,16 +955,23 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                         overlayRoot.updateGeometricState();
                     }
                 }
+                previewProcessor.prepareFrame();
+                if (hidden) {
+                    renderBackgroundPreviews(tpf);
+                    getStateManager().postRender();
+                    return;
+                }
                 SceneOpenPresentation opening = openingScene;
-                boolean capture = com.jme3.gde.core.renderdoc.RenderDocSupport.beginFrame();
-                boolean rendered = false;
-                try {
-                    renderPreviewFrame(tpf);
-                    rendered = true;
-                } finally {
-                    if (capture) {
+                if (renderDocEnabled && com.jme3.gde.core.renderdoc.RenderDocSupport.beginFrame(renderer)) {
+                    boolean rendered = false;
+                    try {
+                        renderPreviewFrame(tpf);
+                        rendered = true;
+                    } finally {
                         com.jme3.gde.core.renderdoc.RenderDocSupport.endFrame(rendered);
                     }
+                } else {
+                    renderPreviewFrame(tpf);
                 }
                 getStateManager().postRender();
                 if (opening != null && opening == openingScene
@@ -1070,9 +1134,17 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     }
 
     /**
-     * method to close a scene displayed by a scene request (threadsafe)
-     *
-     * @param request
+     * Requests a close on the EDT. Hiding an AWT tab pauses viewer drawing
+     * while keeping the scene attached. After a confirmed final close the
+     * render thread also releases reusable Vulkan imports with CPU copies.
+     * <pre>{@code
+     * // 第一步：仅切换标签页时保留场景，重新显示后自动恢复绘制。
+     * // 第二步：关闭当前场景，取消保存对话框时保留预览。
+     * app.closeScene(request);
+     * // 第三步：需要再次查看时，使用新的场景请求打开。
+     * app.openScene(nextRequest);
+     * }</pre>
+     * @param request displayed scene to close
      */
     public void closeScene(final SceneRequest request) {
         closeScene(request, null);
@@ -1140,9 +1212,28 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             // resetCam();
             lastError = "";
             oldRequest.setDisplayed(false);
+            // Close and a rapid reopen are queued in order. The EDT may already
+            // have published the next request before this old close is consumed.
+            if (newRequest == null && PreviewRgi.active() == PreviewRgi.Backend.Vulkan) {
+                viewPort.setVolumetricFog(null, null);
+                if (context instanceof PreviewPanelsContext panels && panels.closeViewer(panel, renderManager)) {
+                    restorePreviewDeviceState();
+                }
+            }
             return null;
         });
         return true;
+    }
+
+    // The long-lived manager and HUD outlive the viewer's Vulkan device.
+    private void restorePreviewDeviceState() {
+        renderManager.getShadowManager(editorToolsView).setEnabled(false);
+        renderManager.getShadowManager(overlayView).setEnabled(false);
+        renderManager.getShadowManager(viewPort).setEnabled(true);
+        statsView.removeFromParent();
+        loadStatsView();
+        fpsSampleStart = 0;
+        fpsSampleFrames = 0;
     }
 
     private boolean checkSave(SceneRequest request, SceneRequest next) {
@@ -1466,6 +1557,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     }
 
     public static void showStartupErrorMessage(Throwable exception) {
+        com.jme3.gde.core.renderdoc.RenderDocSupport.graphicsInitialized();
         if (failMessageShown) {
             logger.log(Level.INFO, exception.getMessage(), exception);
             return;

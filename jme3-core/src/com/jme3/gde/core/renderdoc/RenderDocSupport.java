@@ -1,5 +1,8 @@
 package com.jme3.gde.core.renderdoc;
 
+import com.jme3.gde.core.scene.PreviewRgi;
+import com.jme3.renderer.Renderer;
+import com.jme3.renderer.vulkan.VulkanOffscreenContext;
 import com.sun.jna.*;
 import com.sun.jna.ptr.*;
 import java.io.File;
@@ -13,19 +16,21 @@ import org.openide.modules.Places;
 import org.openide.util.*;
 
 /**
- * Built-in Windows/WGL RenderDoc integration. Automatic injection defaults to
+ * Built-in Windows OpenGL and Vulkan RenderDoc integration. Automatic injection defaults to
  * enabled, but does nothing until qrenderdoc.exe and adjacent renderdoc.dll exist.
  * The library is loaded once before graphics initialization and never unloaded.
  * Disabling injection hides capture immediately; restart removes the hooks.
  * Captures persist in the SDK user directory under renderdoc-captures.
  * <pre>
  * 第一步：打开 Tools > Options > RenderDoc，保留自动注入勾选。
- * 第二步：选择 qrenderdoc.exe，按回车保存并确认重启 SDK。
+ * 第二步：选择 qrenderdoc.exe，按回车保存并确认重启 SDK。Vulkan 需要安装并注册对应的 RenderDoc Layer。
  * 第三步：打开场景，点击 3D Viewer 顶部相机按钮；捕获后自动打开 .rdc。
- * 第四步：集成可用时预览自动开启 GraphicsDebug，使 FrameGraph 的 ViewPort/Pass 分组显示在 RenderDoc 中。
+ * 第四步：确认事件列表包含当前预览的绘制。调试分组取决于后端的标记支持。
  * 第五步：取消自动注入并应用可隐藏按钮；重启后恢复无注入、无调试分组的运行。
  * </pre>
- * UI belongs to EDT; begin/end belong to the render thread with current HGLRC.
+ * UI belongs to EDT. Begin/end stay on the render thread with the current
+ * HGLRC or the active Vulkan renderer. The DLL must be loaded before Vulkan
+ * instance creation so the loader can enable the installed capture layer.
  * GraphicsDebug is enabled before preview context creation only when this
  * integration is available; injection alone does not emit engine markers.
  */
@@ -41,7 +46,11 @@ public final class RenderDocSupport {
     private static volatile String loadedPath;
     private static volatile String status = "Restart SDK to apply RenderDoc settings.";
     private static Pointer device;
+    private static Renderer capturedVulkanRenderer;
     private static int previousCount;
+    private static final String LAYER_PATH = "VK_ADD_IMPLICIT_LAYER_PATH";
+    private static String previousLayerPath;
+    private static boolean layerPathChanged;
 
     private RenderDocSupport() {
     }
@@ -56,7 +65,7 @@ public final class RenderDocSupport {
 
     static String validate(String value) {
         if (!Platform.isWindows()) {
-            return "Automatic injection currently supports Windows OpenGL only.";
+            return "Automatic injection requires Windows.";
         }
         if (value.trim().isEmpty()) {
             return "Select qrenderdoc.exe to enable capture.";
@@ -98,16 +107,63 @@ public final class RenderDocSupport {
             api = result.getValue();
             // Leave the JVM's crash handler installed.
             function(10).invokeVoid(new Object[]{});
-            gl = NativeLibrary.getInstance("opengl32");
+            if (PreviewRgi.active() == PreviewRgi.Backend.OpenGL) {
+                gl = NativeLibrary.getInstance("opengl32");
+            }
             // SDK capture requests share one slot with the global hotkey.
             function(5).invokeVoid(new Object[]{null, 0});
             function(6).invokeVoid(new Object[]{null, 0});
+            if (PreviewRgi.active() == PreviewRgi.Backend.Vulkan) {
+                preferVulkanLayer(new File(executable).getAbsoluteFile().getParentFile());
+            }
             loadedPath = executable;
             status = "RenderDoc connected. Captures open automatically.";
         } catch (RuntimeException | LinkageError ex) {
             api = null;
             status = "RenderDoc could not load: " + ex.getMessage();
             LOG.log(Level.WARNING, status, ex);
+        }
+    }
+
+    // Some profilers register a different DLL as VK_LAYER_RENDERDOC_Capture.
+    // The loader keeps the first manifest. Prepend only for instance creation.
+    private static void preferVulkanLayer(File directory) {
+        if (!new File(directory, "renderdoc.json").isFile() || System.getenv("VK_IMPLICIT_LAYER_PATH") != null) {
+            return;
+        }
+        previousLayerPath = System.getenv(LAYER_PATH);
+        String path = directory.getPath();
+        if (previousLayerPath != null && !previousLayerPath.isEmpty()) {
+            path += File.pathSeparator + previousLayerPath;
+        }
+        setLayerPath(path);
+        layerPathChanged = true;
+    }
+
+    private static void setLayerPath(String path) {
+        Function set = NativeLibrary.getInstance("kernel32")
+                .getFunction("SetEnvironmentVariableW", Function.ALT_CONVENTION);
+        if (set.invokeInt(new Object[]{new WString(LAYER_PATH), path == null ? null : new WString(path)}) == 0) {
+            throw new IllegalStateException("Cannot set the process Vulkan layer search path.");
+        }
+    }
+
+    /** Repeat the startup layer selection only for a new, capture-enabled viewer device. */
+    public static synchronized void beforeViewerDevice() {
+        if (api != null && loadedPath != null && !layerPathChanged) {
+            preferVulkanLayer(new File(loadedPath).getAbsoluteFile().getParentFile());
+        }
+    }
+
+    /** Restore the process search path once the preview device exists or startup has failed. */
+    public static synchronized void graphicsInitialized() {
+        if (layerPathChanged) {
+            try {
+                setLayerPath(previousLayerPath);
+                layerPathChanged = false;
+            } catch (RuntimeException | LinkageError ex) {
+                LOG.log(Level.WARNING, "Cannot restore the Vulkan layer search path", ex);
+            }
         }
     }
 
@@ -147,6 +203,11 @@ public final class RenderDocSupport {
             }
         });
         toolbar.add(button);
+        // Enabling injection after a disabled startup requires a restart.
+        if (api == null && !automatic()) {
+            button.setVisible(false);
+            return button;
+        }
         Runnable refresh = () -> {
             button.setVisible(available());
             button.setEnabled(!BUSY.get());
@@ -164,9 +225,32 @@ public final class RenderDocSupport {
         return button;
     }
 
-    /** Call on the render thread. Returns {@code true} if this call started the capture. */
+    /** Compatibility entry point for callers with a current WGL context. */
     public static boolean beginFrame() {
-        if (!REQUEST.getAndSet(false)) {
+        return beginFrame(null);
+    }
+
+    /**
+     * Consumes one toolbar request on the owning preview thread.
+     * <pre>{@code
+     * // 第一步：在启动时记录是否已启用注入，关闭时直接绘制。
+     * boolean capture = enabled && RenderDocSupport.beginFrame(renderer);
+     * boolean rendered = false;
+     * try {
+     *     renderPreviewFrame(tpf);
+     *     rendered = true;
+     * } finally {
+     *     // 第二步：只结束本次启动的抓帧，预览出错时丢弃。
+     *     if (capture) {
+     *         RenderDocSupport.endFrame(rendered);
+     *     }
+     * }
+     * }</pre>
+     * @param renderer current preview renderer, required for Vulkan
+     * @return true if the caller must pair this call with endFrame
+     */
+    public static boolean beginFrame(Renderer renderer) {
+        if (!REQUEST.get() || !REQUEST.getAndSet(false)) {
             return false;
         }
         try {
@@ -176,10 +260,20 @@ public final class RenderDocSupport {
             if (function(20).invokeInt(new Object[]{}) != 0) {
                 throw new IllegalStateException("Another RenderDoc capture is already running.");
             }
-            device = gl.getFunction("wglGetCurrentContext", Function.ALT_CONVENTION)
-                    .invokePointer(new Object[]{});
-            if (device == null) {
-                throw new IllegalStateException("No current WGL context in 3D Viewer.");
+            boolean vulkan = PreviewRgi.active() == PreviewRgi.Backend.Vulkan;
+            if (vulkan) {
+                long instance = VulkanOffscreenContext.synchronizeForCapture(renderer);
+                // RENDERDOC_DEVICEPOINTER_FROM_VKINSTANCE dereferences the dispatch table once.
+                device = new Pointer(instance).getPointer(0);
+                if (device == null) {
+                    throw new IllegalStateException("No Vulkan instance dispatch table in 3D Viewer.");
+                }
+            } else {
+                device = gl.getFunction("wglGetCurrentContext", Function.ALT_CONVENTION)
+                        .invokePointer(new Object[]{});
+                if (device == null) {
+                    throw new IllegalStateException("No current WGL context in 3D Viewer.");
+                }
             }
             File directory = new File(Places.getUserDirectory(), "renderdoc-captures");
             function(11).invokeVoid(new Object[]{new File(directory,
@@ -187,10 +281,14 @@ public final class RenderDocSupport {
             previousCount = function(13).invokeInt(new Object[]{});
             function(19).invokeVoid(new Object[]{device, null});
             if (function(20).invokeInt(new Object[]{}) == 0) {
-                throw new IllegalStateException("RenderDoc did not start capturing this GL context.");
+                throw new IllegalStateException(vulkan
+                        ? "RenderDoc could not capture Vulkan. Check Vulkan layer registration in RenderDoc and restart the SDK."
+                        : "RenderDoc did not start capturing this GL context.");
             }
+            capturedVulkanRenderer = vulkan ? renderer : null;
             return true;
         } catch (RuntimeException | LinkageError ex) {
+            device = null;
             BUSY.set(false);
             report(ex);
             return false;
@@ -200,6 +298,15 @@ public final class RenderDocSupport {
     /** Pair with capture start in a finally block. Failed frames are discarded. */
     public static void endFrame(boolean success) {
         try {
+            if (success && capturedVulkanRenderer != null) {
+                // AWT readback and renderer.postFrame() normally run after the preview callback.
+                try {
+                    VulkanOffscreenContext.synchronizeForCapture(capturedVulkanRenderer);
+                } catch (RuntimeException | LinkageError ex) {
+                    function(24).invokeInt(new Object[]{device, null});
+                    throw ex;
+                }
+            }
             if (!success) {
                 function(24).invokeInt(new Object[]{device, null});
                 report(new IllegalStateException("Capture discarded because preview rendering failed. Check the first rendering error in the SDK log."));
@@ -242,6 +349,7 @@ public final class RenderDocSupport {
         } catch (RuntimeException | LinkageError ex) {
             report(ex);
         } finally {
+            capturedVulkanRenderer = null;
             device = null;
             BUSY.set(false);
         }

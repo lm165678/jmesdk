@@ -32,6 +32,7 @@
 package com.jme3.gde.core;
 
 import com.jme3.gde.core.scene.SceneApplication;
+import com.jme3.gde.core.scene.PreviewRgi;
 import java.awt.Component;
 import java.awt.Frame;
 import java.io.File;
@@ -64,6 +65,12 @@ public class Installer extends ModuleInstall {
 
     @Override
     public void restored() {
+        // Only the editor JVM needs this fallback when the JDK hides the
+        // direct-buffer cleaner. Never add allocator options to game launches.
+        if (PreviewRgi.active() == PreviewRgi.Backend.Vulkan
+                && !Object.class.getModule().isExported("sun.nio.ch", com.jme3.util.BufferUtils.class.getModule())) {
+            com.jme3.renderer.vulkan.VulkanOffscreenContext.configureBufferAllocator();
+        }
         com.jme3.gde.core.renderdoc.RenderDocSupport.initializeBeforeGraphics();
         com.jme3.gde.core.util.EditorUiStyle.install();
         //start scene app

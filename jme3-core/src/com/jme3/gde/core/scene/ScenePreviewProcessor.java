@@ -113,6 +113,11 @@ public class ScenePreviewProcessor implements SceneProcessor {
         previewQueue.add(request);
     }
 
+    // Called on the render thread. Requests arriving later run on the next tick.
+    void prepareFrame() {
+        offView.setEnabled(!previewQueue.isEmpty());
+    }
+
     private void update(float tpf) {
         previewNode.updateLogicalState(tpf);
         previewNode.updateGeometricState();

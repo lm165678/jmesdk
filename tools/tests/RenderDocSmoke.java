@@ -73,6 +73,7 @@ public final class RenderDocSmoke extends SimpleApplication {
 
     @Override
     public void simpleInitApp() {
+        RenderDocSupport.graphicsInitialized();
         flyCam.setEnabled(false);
         Geometry cube = new Geometry("RenderDoc verification cube", new Box(1, 1, 1));
         Material material = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
@@ -84,7 +85,7 @@ public final class RenderDocSmoke extends SimpleApplication {
 
     @Override
     public void update() {
-        boolean capture = RenderDocSupport.beginFrame();
+        boolean capture = RenderDocSupport.beginFrame(renderer);
         boolean success = false;
         try {
             super.update();

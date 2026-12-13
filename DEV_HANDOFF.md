@@ -13,6 +13,88 @@ Engine J3O round trips passed for default, zero and 20. No SDK build, export,
 installation or launch. The owner can verify live editing and undo after
 rebuilding with the matching engine.
 
+## 2026-12-13 Viewer3D native Vulkan presentation and final close
+
+- SDK `03749fdfa` plus local changes pairs with engine `e92035658` plus
+  VulkanPanelContext, AwtPanel and RGIRenderer changes. The owner builds and
+  launches the SDK. Engine compilation and 41 focused engine tests passed.
+  SDK integration and actual presentation have not been exercised yet.
+- Supersedes the partial release below. The main Vulkan panel now requests
+  native presentation on its AWT peer. It uses the existing SDR composition.
+  A transient resize or surface loss retries. Unsupported native presentation
+  and explicit `-J-Djme.sdk.preview.repaint=true` retain the AWT transfer.
+  Remove the flag and restart to restore native presentation.
+- Hiding a tab retires its swapchain and surface, preserving the scene.
+  Confirming a final close releases the viewer device, including its cached
+  resources and workers. A clean offscreen device serves editor tasks and
+  thumbnails. The editor process can therefore retain some GPU memory.
+  Close and reopen tasks run in order even if the EDT has published a new
+  request. A direct scene switch keeps the active device.
+- Before this change 12 of 25 samples in the visible Scene6 viewer at Cap
+  120 without injection were in VulkanDrv.readTarget at output.put(pixels).
+  The user also reported stutter at Cap 60 and growth on repeated opens.
+  Do not equate stack frequency with GPU duration.
+- Pending Windows verification with the user's build. Compare identical
+  TestScene6 views and SDR output at 60/120, dock and resize, then close
+  and reopen at least five times. Record dedicated memory, process private
+  bytes and worker counts after each close. Check thumbnails, canceled
+  saves, capture after reopening, and TestGame Main.java before and after
+  with and without injection. Separate CPU submission, GPU work and
+  presentation under P0. No performance or memory result claimed yet.
+
+## 2026-12-13 Viewer3D idle rendering and Vulkan release (earlier build)
+
+- SDK `03749fdfa` plus local changes pairs with engine `e92035658` plus
+  the capture changes below. No VulkanDrv or game startup changes in this fix.
+- Hidden AWT viewers skip main drawing on GL and Vulkan. Queued tasks,
+  thumbnail requests and independent offscreen views can still run. Showing
+  the panel resumes drawing. Vulkan applies toolbar cap changes at the next
+  offscreen restart boundary. The default is 60. A cap is not a measured FPS.
+- A confirmed final Vulkan close releases the main pipeline, shadows, sky,
+  fog, static mesh buffers and asset textures with CPU data. Keep the device,
+  shared caches and panel alive. The editor alone requests the LWJGL allocator
+  when the JDK hides the direct-buffer cleaner, respecting an explicit setting.
+- User rebuilt and ran SDK and TestGame Main.java on RTX 5080. Verified
+  the SDK jar contains the idle and release methods. With automatic injection
+  on, a fresh SDK before Viewer3D used 25 MiB dedicated and the game ran fast.
+  After opening and closing TestScene6.j3o in the injected Vulkan viewer, the
+  SDK retained 2262 MiB and the user saw ~100 FPS. SDK 3D time did not advance
+  in the sample. The game saturated 3D and whole-card PCIe RX/TX rose from
+  ~200/15 to ~10000/4300 MB/s. After disabling injection and restarting,
+  repeating open/close retained 2026 MiB in the SDK but the user saw 600+ FPS
+  with RX/TX ~203–271/14–16 MB/s. Leave injection off for ordinary profiling.
+- Only the injected SDK loaded renderdoc.dll. No sampled game did. The
+  non-injected run also loaded Tencent CrossVulkanLayer64.dll in both processes.
+  PCIe traffic is adapter-wide. These observations do not isolate a particular
+  transfer, memory spill or driver fault. Retained allocation ownership,
+  repeated close/reopen, thumbnails, Cap 60/120 and P0 CPU/GPU/present
+  breakdown remain to be checked. SDK builds and launches remain user-owned.
+
+## 2026-12-13 Windows Viewer3D Vulkan capture
+
+- Pair the SDK changes based on `03749fdfa` with the engine changes based
+  on `e92035658`. The SDK needs the matching VulkanOffscreenContext methods.
+  Build and verification of the actual SDK remain with the user.
+- Select Vulkan in Viewer3D, configure qrenderdoc.exe in Tools → Options →
+  RenderDoc, enable automatic injection and restart. Click the camera in the
+  viewer. A successful capture opens the new .rdc from renderdoc-captures in
+  the SDK user directory. To restore normal operation disable injection and
+  restart. The active preview backend stays fixed until restart.
+- WGL lookup runs only on OpenGL. The Vulkan button uses the
+  instance dispatch pointer and synchronizes the offscreen work at explicit
+  capture boundaries. With injection off at startup the preview skips the
+  request check. No independent game loads the SDK integration.
+- On this machine another profiler registered the same Vulkan layer name.
+  The loader discarded RenderDoc's manifest. For Vulkan injection the SDK
+  temporarily prepends the selected RenderDoc directory to the process
+  VK_ADD_IMPLICIT_LAYER_PATH, restoring it on initialization or startup error.
+  An explicit VK_IMPLICIT_LAYER_PATH takes precedence. No registry changes.
+- An isolated engine process with RenderDoc 1.42 and JNA 5.19.1 verified
+  layer selection, environment restoration, save/discard/save and clean exit.
+  The SDK was not compiled, launched or tested. After rebuilding both parts,
+  verify the actual toolbar, automatic replay, closing the SDK and switching
+  back to OpenGL. Earlier SDK shutdown caveats still require that check.
+
 ## 2026-12-13 J2SE project PSO settings
 
 - Matching implementation revisions are SDK `388e64df6c29185bcabf8f63046e5dc2e2554c1c`
