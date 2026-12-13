@@ -517,6 +517,22 @@ public final class SceneViewerTopComponent extends TopComponent {
                 ui("HelpText"), ui("HelpTitle"), javax.swing.JOptionPane.INFORMATION_MESSAGE));
         controls.add(new javax.swing.JLabel(ui("Render") + "  "));
         controls.add(paths);
+        javax.swing.JComboBox<com.jme3.gde.core.scene.PreviewRgi.Backend> rgis =
+                new javax.swing.JComboBox<>(com.jme3.gde.core.scene.PreviewRgi.Backend.values());
+        rgis.setSelectedItem(com.jme3.gde.core.scene.PreviewRgi.preferred());
+        rgis.setMaximumSize(new java.awt.Dimension(110, 32));
+        rgis.setToolTipText(java.text.MessageFormat.format(ui("RgiTip"),
+                com.jme3.gde.core.scene.PreviewRgi.active()));
+        rgis.setEnabled(!com.jme3.gde.core.scene.PreviewRgi.isForcedByProperty());
+        rgis.addActionListener(event -> {
+            com.jme3.gde.core.scene.PreviewRgi.Backend backend =
+                    (com.jme3.gde.core.scene.PreviewRgi.Backend) rgis.getSelectedItem();
+            com.jme3.gde.core.scene.PreviewRgi.setPreferred(backend);
+            org.openide.awt.StatusDisplayer.getDefault().setStatusText(
+                    java.text.MessageFormat.format(ui("RgiRestart"), backend));
+        });
+        controls.add(new javax.swing.JLabel("  RGI  "));
+        controls.add(rgis);
         controls.addSeparator();
         controls.add(new javax.swing.JLabel(ui("View") + "  "));
         controls.add(modes);

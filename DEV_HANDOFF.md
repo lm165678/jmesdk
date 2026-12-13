@@ -1,3 +1,74 @@
+## 2026-12-13 Scene output documentation
+
+- SDK base `1173df65a` and sibling engine base `a9ad63029` with local changes.
+  EditorPostProcessing comments now describe the engine's consumption of
+  saved ShaderSrgbOutput and SrgbOutputDithering. No SDK behavior changed.
+  The engine's isolated TestScene6 comparison matched SrgbPresentation on
+  identical linear input. Full Viewer3D verification remains pending.
+  No SDK export, build, installation or launch was performed.
+
+## 2026-12-12 Fork sync and local engine preflight
+
+- SDK `master` fast-forwarded to `1173df65a` (nbm.revision 2908), paired
+  with engine `dev_feature_rgi` at `a9ad63029`. Both worktrees retain local
+  RGI edits. The SDK migration archive is in docs/NETBEANS_EDITOR_MIGRATION_DISCUSSION.md.
+- The build-local-engine-sdk.bat check mode detected JDK 25 and the sibling
+  jmonkeyengine. The user can close any SDK instance and run
+  `build-local-engine-sdk.bat run` to export current engine libraries,
+  build the SDK and start it. No SDK export, build or launch was performed.
+  The Viewer3D backend preference takes effect after restarting the SDK.
+
+## 2026-12-12 RGI preview targeted compilation and native AWT verification
+
+- Five edited integration source files compile with the current engine, using
+  tools/rgi/compile-sdk-preview-check.py in the sibling engine (output
+  build/rgi-sdk-preview-durable-check). This is targeted javac, not an SDK build.
+- Actual PreviewPanelsContext ran inside an isolated SimpleApplication. Historical
+  GL/current GL/Vulkan scene and own-window client RGB match exactly in
+  engine build/rgi-sdk-panels-native-r2. GL4.3 default preserved; VK1.0 selected.
+  This does NOT launch SDK, validate editor interactions, or provide native Vulkan
+  AWT WSI/HDR. No SDK export/build/package/install/start was performed.
+- Viewer3D RGI combo beside Render and preference are implemented. They apply at
+  next SDK start; the current shared device/session is unchanged. Live switching
+  is not implemented. The optional preference question remains unanswered and
+  restart was the stated assumption. Read readme.md for process overrides,
+  per-backend versions, recovery and matching-engine export requirement.
+- The engine recorder is exact v67, excluding v71 pooling, plus later compatibility
+  and Present work. Original-options7class equality proof is recorded in engine
+  handoff. New GPU example readback fix and pending wider coverage are engine-side.
+- No commit/push; implementation is the current uncommitted engine+SDK pair,
+  not git HEAD86c712f65/601734618. Full SDK build/packaging/editor acceptance is
+  still user-owned. Preserve unrelated modifications and Lemur/dual-GUI/Agent backlog.
+
+## 2026-12-12 RGI preview selection source work (historical checkpoint)
+
+- User requests RGIPresent/native Vulkan WSI first, purpose-specific example
+  checks next, then Viewer3D OpenGL/Vulkan choice and startup backend/API versions.
+  SDK export/build/install/start remains user-owned; none performed here.
+- Engine recorder restored exactly to v67, excluding v71 snapshot pooling;
+  later compatibility and new Present work remain. See sibling engine handoff.
+- Added PreviewRgi preference and Viewer3D RGI combo beside Render. Labels only
+  OpenGL/Vulkan. Default OpenGL retains existing previewOpenGL selection:
+  GL4.3 Windows/Linux, GL3.3 macOS. Process property jme.sdk.previewRGI overrides
+  preferences; forced controls are disabled. Vulkan API property defaults1.0.
+- An optional async preference question about restart vs live switching is still
+  pending. After a reasonable wait, implementation proceeds with an explicitly
+  stated assumption: changes apply on SDK restart, preserving the active session.
+  Live device migration is NOT implemented. Revise if the user chooses live switching.
+- PreviewPanelsContext now uses the engine AwtPanelsContext.selectRenderer SPI;
+  actual host settings receive the resolved backend. Vulkan uses generic AWT
+  panels, preserving the GL Canvas preference for later restoration and avoiding
+  the Windows GL/D3D HDR-only panel. This is not native Vulkan AWT WSI or HDR.
+- local-engine-export.gradle adds jme3-vulkan. SDK corelibs includes it only when
+  advertised by the exported manifest, including its bundled SDL/shaderc runtime
+  dependencies. No SDK build/export was invoked. Packaging still needs review.
+- Source changes have NOT yet received targeted SDK compilation or native AWT
+  verification. Engine performance comparisons currently run from frozen compiled
+  paths; do not compile/test GPU work concurrently with that queue.
+- Lemur/dual-GUI and coding/scene Agent backlog remains pending; this uses the
+  existing preview structure. No additional backlog work is authorized here.
+- No commit/push. Preserve unrelated SDK and engine working-tree changes.
+
 ## 2026-12-11 NetBeans editor migration discussion archive
 
 - Correct repository for the SDK editor migration discussion is this SDK fork. docs/NETBEANS_EDITOR_MIGRATION_DISCUSSION.md contains both complete responses verbatim, including toolkit comparison and effort estimates. Copied byte-for-byte from the mistakenly published engine archive and verified matching SHA256 before removing that misplaced copy in a separate engine correction commit.

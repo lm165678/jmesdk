@@ -32,16 +32,17 @@ import java.util.Map;
  * 第五步：Automatic exposure 默认开启，Min/Max 限制曝光乘数的 EV 范围，非 EV100。
  * 第六步：AO 的 Show Only 输出不经过后续曝光、Bloom、调色；取消后自动恢复。
  * 第七步：勾选 Legacy reference 查看旧的固定 ToneMap+FXAA；取消恢复新链及参数。
- * Shader sRGB output 开关只控制编辑器主 AWT 视口，默认开启；显式关闭可恢复旧输出。
+ * Shader sRGB output 默认开启，关闭后优先使用硬件 sRGB。
  * 开启后先在线性浮点目标合成，再由 shader 编码读回；关闭恢复硬件 sRGB 目标。
  * SDR output dithering 默认勾选，缓解 SDR 输出中的色带；已有场景恢复保存的选择。
- * 该 shader 预览选项随编辑器配置保存。新场景的 Game display output 默认选择 SDR。
+ * 这两项随 WorldSettings 保存。新场景的 Game display output 默认选择 SDR。
  * 选择 HDR (scRGB) 可在兼容的 Windows 3DViewer 中预览，游戏输出保存到 WorldSettings。
  * 新链支持曲线选择、饱和度、对比度和 RGB Gain，最后由呈现阶段编码一次。
  * Upscaling 默认 Off；选择 FSR1/FSR2 并调整 Render resolution scale，GUI 保持输出尺寸。
  * FSR2 自动旁路普通 TAA/FXAA，关闭后恢复原选择；FSR1 保留前置抗锯齿。
  * 超分配置随 FPP 写入 WorldSettings，标准游戏挂载场景后恢复；需要配套 LWJGL3 引擎。
- * 窗口 shader sRGB 默认由 AppSettings 开启，不依赖此处的预览开关。
+ * LWJGL3 和 Vulkan 的 SimpleApplication 窗口在场景挂载后使用已保存的两项设置。
+ * 未保存的项沿用 AppSettings，移除场景后恢复应用设置或下一优先级场景的设置。
  * 抗锯齿分组选择 Off / FXAA / TAA；切换保留参数，TAA 从新历史开始。
  * 选择 TAA 或 FSR2 后，在 Post processing 的 Opaque velocity pass 选择速度生成方式。
  * 默认 GBufferPass；选择 Separate Pass 重新绘制不透明物体的速度，切回可恢复。

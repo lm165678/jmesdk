@@ -14,7 +14,11 @@ import java.util.Locale;
  * surface capture/deferred need 3.3 and GPU tiled culling needs 4.3. Defaults to
  * 4.3 on Windows/Linux, 3.3 on macOS. Set jme.sdk.previewOpenGL=3.3 for older GPUs;
  * that mode keeps deferred rendering and uses the engine's CPU tiled fallback.
- * Context version changes require restarting the SDK; path changes are enqueued.
+ * Context/backend version changes require restarting the SDK; path changes are
+ * enqueued. Viewer3D's RGI preference selects Vulkan on the next start. Its API
+ * version defaults to1.0, overridable with jme.sdk.previewVulkan=1.0..1.4.
+ * Vulkan uses the existing generic AWT panel transfer; Windows native GL HDR
+ * panels remain exclusive to the OpenGL backend.
  * Embedded previews use an EDT-owned mouse capture adapter with ordered events
  * and edge-only recentering. Right-button release/focus loss restores the cursor.
  * <pre>{@code
@@ -32,7 +36,8 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
 
     @Override
     protected AwtPanel newPanel(PaintMode paintMode, boolean srgb, int bitsPerPixel) {
-        if (JmeSystem.getPlatform().getOs() == Platform.Os.Windows) {
+        if (PreviewRgi.active() == PreviewRgi.Backend.OpenGL
+                && JmeSystem.getPlatform().getOs() == Platform.Os.Windows) {
             return new WindowsHdrAwtPanel(paintMode, srgb, bitsPerPixel);
         }
         return super.newPanel(paintMode, srgb, bitsPerPixel);
@@ -40,6 +45,23 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
 
     /** Shared renderer choice for embedded panels and the optional canvas preview. */
     public static String previewRenderer() {
+        if (PreviewRgi.active() == PreviewRgi.Backend.Vulkan) {
+            String version = System.getProperty("jme.sdk.previewVulkan", "1.0");
+            switch (version) {
+                case "1.0":
+                    return AppSettings.VULKAN_10;
+                case "1.1":
+                    return AppSettings.VULKAN_11;
+                case "1.2":
+                    return AppSettings.VULKAN_12;
+                case "1.3":
+                    return AppSettings.VULKAN_13;
+                case "1.4":
+                    return AppSettings.VULKAN_14;
+                default:
+                    throw new IllegalArgumentException("jme.sdk.previewVulkan must be1.0..1.4");
+            }
+        }
         String fallback = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac")
                 ? "3.3" : "4.3";
         String version = System.getProperty("jme.sdk.previewOpenGL", fallback);
@@ -53,8 +75,7 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
     }
 
     @Override
-    public void setSettings(AppSettings settings) {
-        super.setSettings(settings);
-        getSettings().setRenderer(previewRenderer());
+    protected String selectRenderer(AppSettings settings) {
+        return previewRenderer();
     }
 }

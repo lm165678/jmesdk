@@ -644,6 +644,11 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         com.jme3.gde.core.renderdoc.RenderDocSupport.initializeBeforeGraphics();
         Logger.getLogger("com.jme3").addHandler(logHandler);
         useCanvas = "true".equals(NbPreferences.forModule(Installer.class).get("use_lwjgl_canvas", "false"));
+        if (PreviewRgi.active() == PreviewRgi.Backend.Vulkan) {
+            // Preserve the GL Canvas preference for restoration. Vulkan uses
+            // the backend-neutral panels host for this process.
+            useCanvas = false;
+        }
         Logger.getLogger("com.jme3.renderer.opengl.TextureUtil").setLevel(Level.SEVERE);
         try {
             SdkNativeLibraries.configure();

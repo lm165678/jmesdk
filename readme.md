@@ -26,6 +26,26 @@ Thus the prefered download is `jmonkeyplatform-windows-x64.exe` which essentiall
 
 After the SDK is up and running. A good starting point is to look at the jME examples. Under *File | New project | JME3 Tests* you can create a new project, populated with the jME build in examples. You can freely mess around with these and try out stuff. Your changes can always be reverted by simply creating a new *JME3 Tests* project. Once you are all comfortable and ready to embark on your own exciting journey, *File | New project | Basic game (with Gradle)* is the recommended starting point.
 
+## Preview graphics backend (this fork)
+
+Viewer3D has an **RGI** selector beside **Render**. It saves **OpenGL** or
+**Vulkan** for the next SDK start; open editors keep their current renderer until
+restart. Scene assets and game project settings are not rewritten. OpenGL remains
+the default and retains the existing version selection: 4.3 on Windows/Linux,
+3.3 on macOS, with `-J-Djme.sdk.previewOpenGL=3.3` available for older hardware.
+
+`-J-Djme.sdk.previewRGI=OpenGL` or `Vulkan` overrides the saved preference and
+disables the selector for that process. Vulkan defaults to API 1.0; use
+`-J-Djme.sdk.previewVulkan=1.0` through `1.4` to request another version.
+Unsupported versions fail explicitly. Select OpenGL and restart, or use the
+OpenGL process override, to restore the original backend.
+
+Vulkan preview uses the existing generic AWT panel transfer, not native AWT
+swapchain presentation or HDR. The optional GL Canvas preference is retained
+while Vulkan uses panels. A matching engine export containing `jme3-vulkan` is
+required. Isolated AWT diagnostics and targeted compilation have passed on
+Windows; full SDK editor and other-platform acceptance remain outstanding.
+
 ## Building the SDK
 Building the SDK is an easy process basically, but it depends on what kind of distribution you want to build. Currently the SDK requires __JDK 25__ to build.
 You also have to know that the build process changes from time to time, so have a look at the `.github/workflows/gradle.yml` file, or related, you will see how we build our releases then.  
