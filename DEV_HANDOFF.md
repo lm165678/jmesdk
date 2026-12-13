@@ -1,3 +1,18 @@
+## 2026-12-14 Local specular gain in the ReflectionProbe inspector
+
+SDK `7d3e64d30` pairs with engine `6be6575ed`. ReflectionProbe now exposes
+Local specular intensity through the normal SceneExplorerProperty binding.
+The inherited Light field already persists in J3O. Default 1, zero retains
+coverage, disabling the probe removes its influence. Dynamic probe GI with
+EnvironmentLight scales local and sky reflections together. The volume
+tooltip documents the static-lightmap exception. No recapture or rebake.
+
+Isolated JDK 25 compilation passed for both inspectors. An isolated headless
+EDT check found a single writable property and synced values 1 and 20.
+Engine J3O round trips passed for default, zero and 20. No SDK build, export,
+installation or launch. The owner can verify live editing and undo after
+rebuilding with the matching engine.
+
 ## 2026-12-13 J2SE project PSO settings
 
 - Matching implementation revisions are SDK `388e64df6c29185bcabf8f63046e5dc2e2554c1c`
