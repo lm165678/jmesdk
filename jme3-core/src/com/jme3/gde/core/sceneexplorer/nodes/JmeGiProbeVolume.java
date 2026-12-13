@@ -28,8 +28,8 @@ import org.openide.util.lookup.ServiceProvider;
 
  * to persist completed probe data. The SDK applies valid data only while drawing.
  * EnvironmentLight specular GI intensity is a finite nonnegative runtime multiplier,
- * defaulting to 0.05. It affects only distant environment reflections where
- * usable probe GI is present; diffuse GI and local reflection probes are unchanged.
+ * defaulting to 0.05. With EnvironmentLight, dynamic GI receivers apply it to
+ * the combined local and distant reflection. Diffuse GI is unchanged.
  * Editing this value does not invalidate the bake; one restores unscaled reflections.
 
  */
@@ -178,8 +178,9 @@ public final class JmeGiProbeVolume extends JmeNode {
                 }
             };
             property.setName("EnvironmentLight specular GI intensity");
-            property.setShortDescription(">=0, default 0.05. Scales only EnvironmentLight specular where baked Probe GI contributes. "
-                    + "No rebake required. 1 restores unscaled reflections; diffuse and local reflection probes are unaffected.");
+            property.setShortDescription(">=0, default 0.05. With EnvironmentLight, dynamic Probe GI scales both sky "
+                    + "and local reflections. Static lightmaps scale sky only. Diffuse is unchanged. "
+                    + "Use 1 for unscaled reflections. No rebake required.");
             return property;
         } catch (NoSuchMethodException failure) {
             throw new IllegalStateException("The matching engine must provide GI environment specular intensity", failure);

@@ -53,6 +53,8 @@ import org.openide.util.Lookup;
  * 第二步：默认球形影响范围使用 Radius；将 Influence shape 改为 OrientedBox
  * 后可分别调整三个半尺寸和旋转。移动捕获点后使用 Refresh maps 更新反射内容。
  * 第三步：撤销形状切换可恢复原来的半尺寸与朝向。保存场景会保留当前影响范围。
+ * 第四步：Local specular intensity 在混合前调整本探针的反射强度。设为 1 恢复默认值，
+ * 设为 0 仍保留覆盖范围。无需重新捕获，保存 J3O 即可保留设置。
  *
  * @author normenhansen
  */
@@ -95,6 +97,11 @@ public class JmeLightProbe extends JmeLight {
 
         // The editor exposes reflection settings. Old SH data stays in the saved probe.
         set.put(makeProperty(obj, Vector3f.class, "getPosition", "setPosition", "Position"));
+        var intensity = makeProperty(obj, float.class, "getIntensity", "setIntensity", "Local specular intensity");
+        intensity.setShortDescription("Nonnegative, default 1. Scales this reflection before blending. "
+                + "Dynamic GI with EnvironmentLight then scales the combined reflection. "
+                + "Zero retains coverage. Disable the probe to remove its influence.");
+        set.put(intensity);
         set.put(createAreaTypeProperty());
         if (obj.getAreaType() == AreaType.OrientedBox) {
             set.put(makeEmbedProperty(this, JmeLightProbe.class, Vector3f.class,
