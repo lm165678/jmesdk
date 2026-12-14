@@ -1,5 +1,7 @@
 ## 2026-12-15 Viewer diagnostics, VT fallback and minimizing
 
+Pair engine `489db93ceece` with SDK `3b3aa0c372c4`.
+
 - Normals, Unlit, Wireframe and LightmapMip now select a forced material in
   the viewer's postQueue hook and release it after drawing. No per-geometry
   debug clones or writes to the original scene. Normals and wireframe share
