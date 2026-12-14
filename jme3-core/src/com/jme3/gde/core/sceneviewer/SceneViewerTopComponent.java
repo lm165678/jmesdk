@@ -462,7 +462,9 @@ public final class SceneViewerTopComponent extends TopComponent {
             public java.awt.Component getListCellRendererComponent(javax.swing.JList<?> list,
                     Object value, int index, boolean selected, boolean focus) {
                 super.getListCellRendererComponent(list, value, index, selected, focus);
-                if (value == com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.SDFSelected) {
+                if (value == com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.VtPages) {
+                    setText("VT Pages");
+                } else if (value == com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.SDFSelected) {
                     setText(ui("SdfSelected"));
                 } else if (value == com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.SDFGlobal) {
                     setText(ui("SdfGlobal"));
@@ -503,7 +505,8 @@ public final class SceneViewerTopComponent extends TopComponent {
             jToolBar1.revalidate();
             app.enqueue(() -> {
                 debugPreview.setMode(mode);
-                app.configureEditorPostProcessing("Lit", mode == com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.Lit ? 1 : 0);
+                app.setVtPageOverlay(mode == com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.VtPages);
+                app.configureEditorPostProcessing("Lit", mode.usesLitPath() ? 1 : 0);
                 return null;
             });
         });
@@ -655,6 +658,12 @@ public final class SceneViewerTopComponent extends TopComponent {
         modes.addActionListener(event -> lightmapMipView.setSelected(modes.getSelectedItem()
                 == com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.LightmapMip));
         giMenu.add(lightmapMipView);
+        var pages = com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.VtPages;
+        var vtPages = new javax.swing.JCheckBoxMenuItem("VT Pages");
+        vtPages.addActionListener(event -> modes.setSelectedItem(vtPages.isSelected()
+                ? pages : com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.Lit));
+        modes.addActionListener(event -> vtPages.setSelected(modes.getSelectedItem() == pages));
+        giMenu.add(vtPages);
         giMenu.addSeparator();
         javax.swing.JCheckBoxMenuItem showGi = new javax.swing.JCheckBoxMenuItem(ui("GiShow"), app.isGiVolumesVisible());
         showGi.setToolTipText(ui("GiVolumeTip"));
@@ -684,6 +693,8 @@ public final class SceneViewerTopComponent extends TopComponent {
             probeDisplay.refreshSelection();
             applyGi.setSelected(app.isGiPreviewEnabled());
             gbuffer.setSelected(app.isGBufferVisible());
+            vtPages.setToolTipText(modes.getSelectedItem() == pages && !app.getVtPreviewStatus().isBlank()
+                    ? app.getVtPreviewStatus() : "Show VT page boundaries and virtual X,Y coordinates over Lit.");
             applyGi.setToolTipText(app.getGiPreviewStatus());
             giMenu.show(gi, 0, gi.getHeight());
         });

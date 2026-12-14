@@ -52,6 +52,7 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.post.WorldSettings;
 import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.ProjectRenderSettings;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
@@ -194,10 +195,54 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     private final GiPreview giPreview = new GiPreview();
     private final VirtualTexturePreview vtPreview = new VirtualTexturePreview();
     private volatile boolean vtPreviewEnabled;
+    private boolean vtPageOverlay;
+    private long renderSettingsVersion;
+
+    /**
+     * Reload the open project's render defaults after Apply. IO stays off
+     * the EDT and the render thread. A later selection supersedes pending IO.
+     * 第一步：项目属性 Build → Render 修改深度预绘制。第二步：应用后刷新当前场景。
+     */
+    public void refreshRenderSettings(org.netbeans.api.project.Project project) {
+        enqueue(() -> {
+            SceneRequest request = currentSceneRequest;
+            if (request != null && request.getManager() != null
+                    && request.getManager().getProject() == project) {
+                loadRenderSettings(request);
+            }
+            return null;
+        });
+    }
+
+    private void loadRenderSettings(SceneRequest request) {
+        long version = ++renderSettingsVersion;
+        var assets = request.getManager();
+        if (assets != null) {
+            java.util.concurrent.CompletableFuture.supplyAsync(() -> ProjectRenderSettings.loadDepthMode(assets))
+                    .thenAccept(mode -> enqueue(() -> {
+                        if (currentSceneRequest == request && version == renderSettingsVersion) {
+                            viewPort.setProjectDepthPrePassMode(mode);
+                        }
+                        return null;
+                    }));
+        }
+    }
+
+    /**
+     * Render-thread only. 第一步：View 选择 VT Pages。第二步：回到 Lit 恢复原预览状态。
+     */
+    public void setVtPageOverlay(boolean enabled) {
+        vtPageOverlay = enabled;
+        if (!enabled && !vtPreviewEnabled) {
+            vtPreview.close();
+        }
+    }
 
     /**
      * Temporary 3DViewer preview, initially off. Called on EDT, applied at a
      * render boundary. Saving or undoing between draws sees ordinary materials.
+     * VT Pages temporarily requests preview even when this flag is off.
+     * Without usable page packs the original materials remain active.
      * <pre>
      * // 第一步：在 Asset Browser 生成 DDS 或场景的 VT 页包。
      * // 第二步：打开场景，勾选 Virtual textures (preview)。
@@ -210,7 +255,9 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         vtPreviewEnabled = enabled;
         if (!enabled) {
             enqueue(() -> {
-                vtPreview.close();
+                if (!vtPageOverlay) {
+                    vtPreview.close();
+                }
                 return null;
             });
         }
@@ -528,9 +575,10 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             viewPort.removeProcessor(editorToolDepth);
             viewPort.addProcessor(editorToolDepth);
         }
-        if (vtPreviewEnabled && request != null && request.getManager() != null) {
+        if ((vtPreviewEnabled || vtPageOverlay) && request != null && request.getManager() != null) {
             var folder = request.getManager().getAssetFolder();
             var directory = folder == null ? null : org.openide.filesystems.FileUtil.toFile(folder);
+            vtPreview.setPageOverlay(vtPageOverlay);
             vtPreview.render(previewRoot, directory == null ? null : directory.toPath(),
                     request.getManager(), viewPort, () -> giPreview.render(this, request, previewRoot, world,
                             () -> renderPreviewLodFrame(tpf)));
@@ -1137,6 +1185,8 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             if (manager != null) {
                 assetManager = manager;
             }
+            viewPort.setProjectDepthPrePassMode(null);
+            loadRenderSettings(request);
             Spatial model = request.getRootNode();
             //TODO: use FakeApp internal root node, don't handle model vs clean scene here
             if (model != null && model != rootNode) {
@@ -1242,6 +1292,8 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             }
             editorPostProcessing.close();
             clearScenePreviewEnvironment();
+            renderSettingsVersion++;
+            viewPort.setProjectDepthPrePassMode(null);
             vtPreview.close();
             giPreview.close();
             sdfPreviewSelection = null;

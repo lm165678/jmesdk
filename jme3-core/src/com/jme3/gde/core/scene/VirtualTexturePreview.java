@@ -7,6 +7,7 @@ import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.util.clone.Cloner;
 import com.jme3.vt.ProjectPagePacks;
 import com.jme3.vt.TextureCatalog;
 import com.jme3.vt.VirtualTextures;
@@ -19,7 +20,10 @@ import java.util.concurrent.CompletionException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-/** Render-thread owner. IO and shader discovery use detached geometry and materials only. */
+/**
+ * Render-thread owner. IO and shader discovery use detached geometry and materials only.
+ * The ordinary preview survives missing packs. Reopen the preview to rescan after building.
+ */
 final class VirtualTexturePreview implements AutoCloseable {
     private record Binding(Geometry owner, Material material, long revision) {
         boolean current() {
@@ -37,6 +41,11 @@ final class VirtualTexturePreview implements AutoCloseable {
     private record Prepared(VirtualTextures session, int pageSize) { }
     private int frames;
     private volatile String status = "";
+    private boolean pageOverlay;
+
+    void setPageOverlay(boolean enabled) {
+        pageOverlay = enabled;
+    }
 
     String status() {
         return status;
@@ -55,8 +64,11 @@ final class VirtualTexturePreview implements AutoCloseable {
                 proxy.setQueueBucket(geometry.getQueueBucket());
                 var control = geometry.getControl(ProbeLightmapControl.class);
                 if (control != null && control.getAssetPath() != null) {
-                    proxy.addControl(new ProbeLightmapControl(control.getAssetPath(),
-                            geometry.getWorldTransform().clone(), 0f));
+                    // Copy bake metadata and preload distance without cloning the
+                    // live geometry, its scene, or any in-flight residency work.
+                    Cloner cloner = new Cloner();
+                    cloner.setClonedValue(geometry, proxy);
+                    proxy.addControl(cloner.clone(control));
                 }
                 snapshot.attachChild(proxy);
                 bindings.put(proxy, new Binding(geometry, original, original.getContentRevision()));
@@ -105,10 +117,20 @@ final class VirtualTexturePreview implements AutoCloseable {
                 }
                 session.adoptPreview(owners);
                 session.configureTerrain(root, prepared.pageSize());
-                session.attach(view);
-            } catch (CompletionException failure) {
+                if (session.hasBindings()) {
+                    session.attach(view);
+                } else {
+                    session.close();
+                    session = null;
+                    status = "No usable VT pages. Using ordinary textures. Build pages in Asset Browser.";
+                }
+            } catch (RuntimeException failure) {
+                if (session != null) {
+                    session.close();
+                    session = null;
+                }
                 status = "VT unavailable";
-                Logger.getLogger(getClass().getName()).log(Level.WARNING, status, failure.getCause());
+                Logger.getLogger(getClass().getName()).log(Level.WARNING, status, failure);
             } finally {
                 loading = null;
             }
@@ -128,6 +150,7 @@ final class VirtualTexturePreview implements AutoCloseable {
             }
             status = session.statistics();
         }
+        session.setPageOverlayEnabled(pageOverlay);
         session.renderPreview(draw);
     }
 

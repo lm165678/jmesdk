@@ -24,7 +24,7 @@ import java.util.function.Consumer;
 
 /**
  * Preview-only diagnostic views. Lit restores original materials and the requested
- * render path. Diagnostics use Forward, never mutate saved assets, and leave
+ * render path. VT pages keep the lit path. Other diagnostics use Forward and leave
  * thumbnails/GUI viewports alone. Call setters on the render thread at a frame
  * boundary; the UI must enqueue them. SDFSelected ray marches original baked
  * volumes; SDFGlobal uses the engine camera-centered three-level clipmap. Collision displays existing physics shapes,
@@ -38,7 +38,14 @@ import java.util.function.Consumer;
  * </pre>
  */
 public final class PreviewDebugProcessor implements SceneProcessor {
-    public enum Mode { Lit, Unlit, Normals, Wireframe, SDFSelected, SDFGlobal, Collision, LightmapMip }
+    public enum Mode {
+        Lit, Unlit, Normals, Wireframe, SDFSelected, SDFGlobal, Collision, LightmapMip, VtPages;
+
+        /** Keep the selected pipeline and its SceneColor when displaying VT pages. */
+        public boolean usesLitPath() {
+            return this == Lit || this == VtPages;
+        }
+    }
     private final AssetManager assets;
     private final Node root;
     private final Consumer<String> status;
@@ -117,7 +124,7 @@ public final class PreviewDebugProcessor implements SceneProcessor {
 
     private void applyPath() {
         if (view != null) {
-            view.setRenderPath(mode == Mode.Lit ? requested : RenderPath.Forward);
+            view.setRenderPath(mode.usesLitPath() ? requested : RenderPath.Forward);
         }
     }
 
@@ -161,7 +168,7 @@ public final class PreviewDebugProcessor implements SceneProcessor {
                     status.accept(mode + ": " + error.getMessage());
                 }
             } else if (!isSdf()) {
-                status.accept(mode == Mode.Lit ? "Lit: selected rendering path" : mode + " (Forward preview)");
+                status.accept(mode.usesLitPath() ? mode + ": selected rendering path" : mode + " (Forward preview)");
             }
             dirty = false;
         }

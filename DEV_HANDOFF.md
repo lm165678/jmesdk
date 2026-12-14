@@ -1,3 +1,27 @@
+## 2026-12-15 VT pages, conversion progress and project Render settings
+
+- View or Visualize → VT Pages in 3DViewer selects the same lit diagnostic
+  and temporarily requests VT preview. Return to Lit to restore the previous
+  preview flag. No project or J3O settings change. Virtual textures (preview)
+  streams existing packs only. Missing packs keep ordinary materials and
+  report status in the tooltip. Cloned probe lightmap controls preserve the
+  real bake metadata and valid preload distance.
+- Asset Browser → Build virtual textures reports scan and per-file progress
+  on the NetBeans status bar. After rebaking, save and rebuild the scene J3O
+  packs and restart preview. Shared paths are deduplicated. Source size and
+  modification time determine freshness along with layout and page checks.
+  If both are preserved while replacing content, update the source timestamp.
+- J2SE Project Properties → Build → Render → Depth PrePass offers Auto and
+  five modes. Apply/OK publishes Assets/Render/project.properties and reloads
+  the current project view. Games read it on startup. A Java viewport override
+  takes priority. Auto restores the processor default.
+- Verified isolated javac of changed sources and a no-pack preview with
+  ProbeLightmapControl. Visible 1600x900 GL/AWT standalone preview checked
+  MaskedOnly on startup, 3,100 debug bindings on and zero off while VT
+  continued streaming, and restoration of originals after draws. SDK build,
+  launch and in-IDE checks of progress, project Apply and menus remain with
+  the user. No installed modules, project assets or SDK revisions overwritten.
+
 ## 2026-12-15 GBufferWorldNormal fragment terminal
 
 Pair engine `67a05d97b116` with SDK `770a20903aa2`.
