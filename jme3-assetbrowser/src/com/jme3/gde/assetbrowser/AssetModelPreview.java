@@ -35,7 +35,7 @@ import java.util.TreeSet;
 
 /** Owns the temporary render target on the SDK render thread after CPU preparation. */
 final class AssetModelPreview {
-    private static final int SIZE = 384;
+    static final int SIZE = 384;
     private final int size;
     private final RenderManager renderManager;
     private final Node scene = new Node("Asset browser preview");
@@ -50,6 +50,18 @@ final class AssetModelPreview {
     private final boolean captureView;
     private String currentClip;
     private long lastFrame;
+    private com.jme3.vt.VirtualTextures virtualTextures;
+    private int streamingFrames;
+
+    void enableVirtualTextures(com.jme3.vt.VirtualTextures processor) {
+        virtualTextures = processor;
+        processor.attach(view);
+        streamingFrames = 30;
+    }
+
+    String virtualTextureStats() {
+        return virtualTextures == null ? null : virtualTextures.statistics();
+    }
 
     static ProjectAssetManager isolated(ProjectAssetManager source) {
         ProjectAssetManager manager = new ProjectAssetManager(source.getAssetFolder());
@@ -255,6 +267,10 @@ final class AssetModelPreview {
     }
 
     boolean isWarmingUp() {
+        if (streamingFrames > 0) {
+            streamingFrames--;
+            return true;
+        }
         return AssetPreviewScene.isWarmingUp(renderManager, view, scene);
     }
 
@@ -284,6 +300,10 @@ final class AssetModelPreview {
     }
 
     void close() {
+        if (virtualTextures != null) {
+            virtualTextures.close();
+            virtualTextures = null;
+        }
         if (captureView) {
             renderManager.releaseCaptureResources(view);
         } else {

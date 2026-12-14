@@ -64,6 +64,9 @@ dependencies {
     if (localEngineModules.contains('jme3-foliage-materials')) {
         corelibs dep("org.jmonkeyengine:jme3-foliage-materials:$jmeVersion-$jmeVersionTag", false, true)
     }
+    if (localEngineModules.contains('jme3-virtual-texturing')) {
+        corelibs dep("org.jmonkeyengine:jme3-virtual-texturing:$jmeVersion-$jmeVersionTag", false, true)
+    }
     corelibs dep("com.github.stephengold:Minie:9.0.3", true, true) // replacement for bullet-native
     corelibs dep("com.github.stephengold:Heart:9.3.0", true, true) // requirement for Minie
     corelibs dep(fileTree("lib"), false, false)
@@ -926,6 +929,12 @@ tasks.register('verifyLocalEngine') {
                           'com/jme3/environment/gi/ProbeLightmapControl.class',
                           'com/jme3/environment/gi/ProbeLightmapAsset.class',
                           'com/jme3/scene/Mobility.class'],
+            'jme3-virtual-texturing': ['com/jme3/vt/VirtualTextures.class',
+                                      'com/jme3/vt/StreamedModel.class',
+                                      'VirtualTexture/Common/MatDefs/Light/PBRLighting.j3md',
+                                      'VirtualTexture/Slots.glsllib',
+                                      'VirtualTexture/Compact.comp',
+                                      'VirtualTexture/Encode.comp'],
             'jme3-plugins': ['com/jme3/scene/plugins/sdf/SdfVolume.class',
                              'com/jme3/scene/plugins/sdf/SurfaceBakeData.class']
         ]

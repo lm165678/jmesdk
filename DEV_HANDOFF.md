@@ -1,3 +1,26 @@
+## 2026-12-14 Asset Browser virtual textures
+
+Use the SDK changes based on `0a2faed44991` with the engine changes based on
+`eeb90a6b69b7`. The local engine module list and dependency verification
+include jme3-virtual-texturing and its generated shader resources.
+See the engine's `docs/virtual-texturing/VT_IMPLEMENTATION.md` for the
+runtime APIs, performance tables and caveats.
+
+Asset Browser now offers **Build virtual textures** for a selection of DDS,
+mapped PNG/JPEG and J3O assets. Generation runs on a worker and writes
+sidecars. Rebuild old page packs to include the BC mip tail in format v2.
+Model Preview has an opt-in VT toggle and residency tooltip.
+Closing the private preview releases the session. The editor's main
+viewport and saved materials remain unchanged.
+
+Four changed Asset Browser classes and tools/tests/AssetVirtualTextureSmoke.java
+compiled with isolated javac. The 1600×900 native OpenGL v2 check streamed six
+pages, compared the AWT preview with the ordinary image (63,504 visible
+pixels, mean channel error 0.035), and verified material and view cleanup.
+The user owns SDK builds. No SDK export, build or launch was performed.
+Check the full IDE menu, multi-selection, project switching, error reporting
+and packaged shader lookup after the user's next paired build.
+
 ## 2026-12-14 Paired Vulkan viewer revisions
 
 SDK `ed2974a04` uses engine `08e1194c8` for native Vulkan presentation,

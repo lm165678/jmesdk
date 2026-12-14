@@ -48,6 +48,7 @@ final class AssetInspector extends JPanel {
     private final JLabel message = new JLabel();
     private final JPanel controls = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 2));
     private final JButton fit = new JButton(AssetContentPanel.text("PreviewFit"));
+    private final javax.swing.JToggleButton vt = new javax.swing.JToggleButton("VT");
     private final JButton play = new JButton(AssetContentPanel.text("Play"));
     private final JButton stop = new JButton(AssetContentPanel.text("Stop"));
     private final JComboBox<String> clips = new JComboBox<>();
@@ -95,6 +96,15 @@ final class AssetInspector extends JPanel {
         setPreferredSize(new Dimension(300, 160));
         clips.setPrototypeDisplayValue("Animation clip");
         fit.addActionListener(event -> resetView());
+        vt.setToolTipText("Stream generated pages in this private preview only");
+        vt.addActionListener(event -> {
+            vt.setToolTipText("Stream generated pages in this private preview only");
+            Selection current = selected;
+            if (current != null && current.kind() == AssetKind.MODEL) {
+                clear();
+                select(current.manager(), current.file(), current.path(), current.kind(), current.revision());
+            }
+        });
         play.addActionListener(event -> {
             if (selected == null) {
                 return;
@@ -202,6 +212,7 @@ final class AssetInspector extends JPanel {
         }
         if (kind == AssetKind.MODEL) {
             controls.add(fit);
+            controls.add(vt);
             surface.setToolTipText(AssetContentPanel.text("PreviewOrbitTip"));
             startModel(next, ticket);
         } else if (kind == AssetKind.TEXTURE || kind == AssetKind.AUDIO) {
@@ -255,32 +266,79 @@ final class AssetInspector extends JPanel {
     }
 
     private void startModel(Selection entry, long ticket) {
+        if (vt.isSelected()) {
+            if (app == null) {
+                app = SceneApplication.getApplication();
+            }
+            readTask = reader.post(() -> {
+                try {
+                    var source = AssetModelPreview.isolated(entry.manager());
+                    var copy = AssetModelPreview.loadPrivate(source, entry.path());
+                    var prepared = AssetModelPreview.prepare(copy);
+                    var directory = org.openide.filesystems.FileUtil.toFile(entry.manager().getAssetFolder());
+                    if (directory == null) {
+                        throw new java.io.IOException("Virtual textures require a local Assets folder");
+                    }
+                    var catalog = new com.jme3.vt.TextureCatalog(directory.toPath());
+                    var processor = new com.jme3.vt.VirtualTextures(source, 16, 8, true);
+                    try {
+                        processor.discover(copy, catalog);
+                        app.enqueue(() -> {
+                            if (generation != ticket) {
+                                processor.close();
+                                return null;
+                            }
+                            try {
+                                model = new AssetModelPreview(app.getRenderManager(), prepared,
+                                        AssetModelPreview.SIZE, 1.35f);
+                                model.enableVirtualTextures(processor);
+                                modelLoaded(ticket);
+                            } catch (Exception | LinkageError error) {
+                                processor.close();
+                                showError(ticket, error);
+                            }
+                            return null;
+                        });
+                    } catch (Exception | LinkageError error) {
+                        processor.close();
+                        throw error;
+                    }
+                } catch (Exception | LinkageError error) {
+                    showError(ticket, error);
+                }
+            });
+            return;
+        }
         enqueue(ticket, () -> {
             if (modelManager == null || modelSource != entry.manager()) {
                 modelManager = AssetModelPreview.isolated(entry.manager());
                 modelSource = entry.manager();
             }
             model = new AssetModelPreview(app.getRenderManager(), AssetModelPreview.loadPrivate(modelManager, entry.path()));
-            var names = model.clips;
-            long size = model.memory;
-            boolean sky = model.hasSky();
-            onEdt(ticket, () -> {
-                modelSky = sky;
-                if (sky) {
-                    pitch = .08f;
-                }
-                memoryBytes = size;
-                if (!names.isEmpty()) {
-                    clips.setModel(new javax.swing.DefaultComboBoxModel<>(names.toArray(String[]::new)));
-                    controls.add(clips);
-                    controls.add(play);
-                    controls.revalidate();
-                    controls.repaint();
-                }
-                modelReady = true;
-                updateInfo();
-                requestFrame();
-            });
+            modelLoaded(ticket);
+        });
+    }
+
+    private void modelLoaded(long ticket) {
+        var names = model.clips;
+        long size = model.memory;
+        boolean sky = model.hasSky();
+        onEdt(ticket, () -> {
+            modelSky = sky;
+            if (sky) {
+                pitch = .08f;
+            }
+            memoryBytes = size;
+            if (!names.isEmpty()) {
+                clips.setModel(new javax.swing.DefaultComboBoxModel<>(names.toArray(String[]::new)));
+                controls.add(clips);
+                controls.add(play);
+                controls.revalidate();
+                controls.repaint();
+            }
+            modelReady = true;
+            updateInfo();
+            requestFrame();
         });
     }
 
@@ -303,7 +361,11 @@ final class AssetInspector extends JPanel {
         enqueue(ticket, () -> {
             var image = model.render(h, v, d, clip, advance);
             boolean warming = model.isWarmingUp();
+            String vtStats = model.virtualTextureStats();
             onEdt(ticket, () -> {
+                if (vtStats != null) {
+                    vt.setToolTipText(vtStats);
+                }
                 picture = image;
                 surface.repaint();
                 if (warming) {

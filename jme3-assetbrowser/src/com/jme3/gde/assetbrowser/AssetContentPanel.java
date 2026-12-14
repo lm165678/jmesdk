@@ -1271,6 +1271,18 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
         Entry selected = grid.getSelectedValue();
         FileObject inspected = folderMenuTarget != null ? folderMenuTarget
                 : selected != null ? selected.file() : folder;
+        if (folderMenuTarget == null && selected != null && manager != null) {
+            var targets = grid.getSelectedValuesList().stream()
+                    .filter(entry -> !entry.file().isFolder())
+                    .map(Entry::path).toList();
+            if (!targets.isEmpty() && targets.stream().allMatch(VirtualTextureTools::supported)) {
+                var owner = manager;
+                JMenuItem build = new JMenuItem("Build virtual textures");
+                build.setToolTipText("Generate DDS page packs, including textures referenced by selected J3O scenes");
+                build.addActionListener(event -> io.post(() -> VirtualTextureTools.build(owner, targets)));
+                menu.add(build);
+            }
+        }
         JMenuItem properties = new JMenuItem(text("Properties"));
         properties.addActionListener(event -> showProperties(inspected));
         menu.add(properties);
