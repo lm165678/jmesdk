@@ -1,3 +1,21 @@
+## 2026-12-14 Engine material and terrain update
+
+The SDK local-engine check follows the new engine packaging. Verify
+Common/ShaderLib/VirtualTexture.glsllib in jme3-core and the VT runtime,
+Compact.comp and Encode.comp in jme3-virtual-texturing. There is no longer
+a generated VirtualTexture/Common material tree or Slots.glsllib. Update
+both repositories and refresh the matching local engine artifacts before
+the user builds the SDK. No project J3M conversion is needed.
+
+This SDK change is limited to the package check and handoff guidance.
+The engine now declares VT in the original J3MD and GLSL sources and
+supports shared deferred probe lighting and SceneDepth for all five
+terrain materials. See the engine's TestTerrainDepthGi and
+docs/virtual-texturing/VT_IMPLEMENTATION.md for windowed validation and
+remaining OpenGL timing variance. Verified the engine JAR entries directly.
+The SDK was not built, installed or launched. The integrated editor check
+remains for the user's next SDK build.
+
 ## 2026-12-14 Material coverage for SceneDepth
 
 Pair SDK `cb1e44016de0` with engine `87afb0d19901`.

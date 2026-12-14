@@ -21,6 +21,9 @@
 ## Implementation and validation
 
 - The user owns SDK builds. Do not export/build/package/install/launch the SDK unless explicitly requested. Use targeted compilation or isolated diagnostic programs for verification; do not replace installed SDK modules.
+- Keep rendering feature switches in the engine's checked-in .j3md and GLSL
+  sources. Do not generate or patch built-in shaders in SDK packaging or
+  preview code. Preserve custom ShadingModelId registration and assembly.
 
 - Preserve unrelated user modifications. Use four-space indentation and braces;
   keep independent statements on separate lines.
