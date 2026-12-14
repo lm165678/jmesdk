@@ -1,5 +1,7 @@
 ## 2026-12-14 Material coverage for SceneDepth
 
+Pair SDK `cb1e44016de0` with engine `87afb0d19901`.
+
 Use the matching engine with material-owned SceneDepth and IsOpaqueMasked.
 The material editor exposes States → IsOpaqueMasked. Auto omits the J3M
 header and follows AlphaDiscardThreshold. On and Off persist per instance.
