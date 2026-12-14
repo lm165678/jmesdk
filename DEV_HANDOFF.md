@@ -1,5 +1,7 @@
 ## 2026-12-14 Engine material and terrain update
 
+Pair SDK `72ab29045f7d` with engine `f740689cf136`.
+
 The SDK local-engine check follows the new engine packaging. Verify
 Common/ShaderLib/VirtualTexture.glsllib in jme3-core and the VT runtime,
 Compact.comp and Encode.comp in jme3-virtual-texturing. There is no longer
