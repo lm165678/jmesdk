@@ -192,6 +192,37 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     }
 
     private final GiPreview giPreview = new GiPreview();
+    private final VirtualTexturePreview vtPreview = new VirtualTexturePreview();
+    private volatile boolean vtPreviewEnabled;
+
+    /**
+     * Temporary 3DViewer preview, initially off. Called on EDT, applied at a
+     * render boundary. Saving or undoing between draws sees ordinary materials.
+     * <pre>
+     * // 第一步：在 Asset Browser 生成 DDS 或场景的 VT 页包。
+     * // 第二步：打开场景，勾选 Virtual textures (preview)。
+     * SceneApplication.getApplication().setVtPreviewEnabled(true);
+     * // 第三步：取消勾选可关闭预览，更新了页包可重新打开。
+     * SceneApplication.getApplication().setVtPreviewEnabled(false);
+     * </pre>
+     */
+    public void setVtPreviewEnabled(boolean enabled) {
+        vtPreviewEnabled = enabled;
+        if (!enabled) {
+            enqueue(() -> {
+                vtPreview.close();
+                return null;
+            });
+        }
+    }
+
+    public boolean isVtPreviewEnabled() {
+        return vtPreviewEnabled;
+    }
+
+    public String getVtPreviewStatus() {
+        return vtPreview.status();
+    }
     /** Editor-only probe layer policy; never serialized into a scene. */
     public enum ProbeDisplayMode {
         AUTO, COARSE, FINE
@@ -497,7 +528,15 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             viewPort.removeProcessor(editorToolDepth);
             viewPort.addProcessor(editorToolDepth);
         }
-        giPreview.render(this, request, previewRoot, world, () -> renderPreviewLodFrame(tpf));
+        if (vtPreviewEnabled && request != null && request.getManager() != null) {
+            var folder = request.getManager().getAssetFolder();
+            var directory = folder == null ? null : org.openide.filesystems.FileUtil.toFile(folder);
+            vtPreview.render(previewRoot, directory == null ? null : directory.toPath(),
+                    request.getManager(), viewPort, () -> giPreview.render(this, request, previewRoot, world,
+                            () -> renderPreviewLodFrame(tpf)));
+        } else {
+            giPreview.render(this, request, previewRoot, world, () -> renderPreviewLodFrame(tpf));
+        }
         if (gBufferPreview != null && context.isRenderable()) {
             // Draw the GUI to the AWT presentation target once viewports finish.
             // The scene FPP's temporary HDR target is no longer the output at this point.
@@ -864,6 +903,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         if (pending != null) {
             pending.close();
         }
+        vtPreview.close();
         giPreview.close();
         fakeApp.stopFakeApp();
         initFailed = false;
@@ -1202,6 +1242,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             }
             editorPostProcessing.close();
             clearScenePreviewEnvironment();
+            vtPreview.close();
             giPreview.close();
             sdfPreviewSelection = null;
             previewLodTarget = null;

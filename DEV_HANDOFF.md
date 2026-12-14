@@ -1,3 +1,14 @@
+## 2026-12-14 Scoped virtual textures in 3DViewer
+
+Build relative DDS page packs in Asset Browser. In Scene Composer open
+Post processing and enable Virtual textures (preview). The default is off.
+Discovery runs on detached copies. Materials are restored after each draw.
+Toggle off and on to reload modified page packs. The option is editor-only.
+Isolated javac and tools/tests/ViewerVirtualTextureSmoke passed with 21
+resident pages, zero failed pages and mean channel error 0.00481 on a
+1600×900 OpenGL window. Material identity and processor removal were checked.
+The user owns SDK builds. Full IDE menu and project switching checks remain.
+
 ## 2026-12-14 Asset Browser virtual textures
 
 Use SDK `d223e146042f` with engine `e756264ba8e2`.

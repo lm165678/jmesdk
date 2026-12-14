@@ -20,6 +20,12 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
     private final java.util.Map<String, JComponent> inputs = new java.util.LinkedHashMap<>();
     private final java.util.Map<String, Double> defaults = new java.util.LinkedHashMap<>();
     private boolean refreshing;
+    private final JCheckBox virtualTextures = new JCheckBox();
+    private final Timer vtStats = new Timer(750, event -> {
+        if (virtualTextures.isSelected()) {
+            virtualTextures.setToolTipText(SceneApplication.getApplication().getVtPreviewStatus());
+        }
+    });
     private boolean postProcessingSupported = true;
     private boolean upscalingSupported = true;
     private boolean separateLegacyTaaVelocity;
@@ -47,6 +53,11 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         toggle(global, "LegacyPipeline", false);
         toggle(global, "ShaderSrgbOutput", true);
         toggle(global, "SrgbOutputDithering", true);
+        row(global, "VirtualTextures", virtualTextures);
+        virtualTextures.addActionListener(event -> {
+            SceneApplication.getApplication().setVtPreviewEnabled(virtualTextures.isSelected());
+            virtualTextures.setToolTipText(EditorMessages.text("PostVirtualTexturesTip"));
+        });
         JComboBox<String> gameOutput = new JComboBox<>(new String[]{
             EditorMessages.text("PostGameDisplayOutputApplication"),
             EditorMessages.text("PostGameDisplayOutputSdr"),
@@ -343,12 +354,15 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
     public void addNotify() {
         super.addNotify();
         SceneApplication.getApplication().addSceneListener(this);
+        virtualTextures.setSelected(SceneApplication.getApplication().isVtPreviewEnabled());
+        vtStats.start();
         refreshSettings();
     }
 
     @Override
     public void removeNotify() {
         SceneApplication.getApplication().removeSceneListener(this);
+        vtStats.stop();
         super.removeNotify();
     }
 
