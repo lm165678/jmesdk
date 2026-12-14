@@ -58,6 +58,12 @@ public class WidgetFactory {
             widget.setProperty(prop);
             return widget;
         }
+        else if ("Coverage".equals(prop.getType())) {
+            SelectionPanel coverage = new SelectionPanel();
+            coverage.setSelectionList(new String[]{"Auto", "On", "Off"});
+            coverage.setProperty(prop);
+            return coverage;
+        }
         else if("BlendMode".equals(prop.getType())){
             widget=new SelectionPanel();
             String[] strings=new String[BlendMode.values().length];

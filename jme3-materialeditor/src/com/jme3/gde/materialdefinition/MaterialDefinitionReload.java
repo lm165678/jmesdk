@@ -212,6 +212,7 @@ public final class MaterialDefinitionReload {
         replacement.setName(original.getName());
         replacement.setKey(original.getKey());
         replacement.setTransparent(original.isTransparent());
+        replacement.setOpaqueMasked(original.getOpaqueMaskedOverride());
         replacement.setReceivesShadows(original.isReceivesShadows());
         replacement.getAdditionalRenderState().set(original.getAdditionalRenderState());
         String technique = original.getActiveTechnique() == null ? TechniqueDef.DEFAULT_TECHNIQUE_NAME

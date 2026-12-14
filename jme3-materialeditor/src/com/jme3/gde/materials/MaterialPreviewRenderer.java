@@ -455,6 +455,7 @@ public class MaterialPreviewRenderer implements SceneListener {
             dummy.setKey(mat.getKey());
             dummy.setName(mat.getName());
             dummy.setTransparent(mat.isTransparent());
+            dummy.setOpaqueMasked(mat.getOpaqueMaskedOverride());
             dummy.setReceivesShadows(mat.isReceivesShadows());
 
             //creating a dummy geom and assigning the dummy material to it

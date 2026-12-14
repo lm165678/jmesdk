@@ -56,6 +56,17 @@ public class EditableMaterialFile {
     private FileObject matDef;
     private final Map<String, MaterialProperty> materialParameters = new LinkedHashMap<>();
     private final Map<String, MaterialProperty> additionalRenderStates = new HashMap<>();
+    private final MaterialProperty opaqueMasked = new MaterialProperty("Coverage", "IsOpaqueMasked", "Auto");
+
+    /**
+     * Instance metadata, stored outside AdditionalRenderState.
+     * 第一步，在材质状态页选择 IsOpaqueMasked，Auto 根据已有裁剪参数判断。
+     * 第二步，设置为 On 或 Off 并保存。混合材质始终不参加深度预绘制。
+     * 第三步，切回 Auto 移除显式标记。裁剪阈值仍由材质参数控制。
+     */
+    public MaterialProperty getOpaqueMasked() {
+        return opaqueMasked;
+    }
     private final List<String> matDefEntries = new ArrayList<>();
     private final ProjectAssetManager manager;
     private FileSystem fs;
@@ -101,6 +112,7 @@ public class EditableMaterialFile {
      * @param text current J3M source
      */
     public void readText(String text) {
+        opaqueMasked.setValue("Auto");
         prepareAdditionalStates();
         materialParameters.clear();
         int level = 0;
@@ -110,6 +122,9 @@ public class EditableMaterialFile {
         for (String line : text.split("\\R")) {
             //trim line incl comments
             line = MaterialUtils.trimLine(line);
+            if (level == 1 && line.matches("IsOpaqueMasked\\s+.*")) {
+                opaqueMasked.setValue(line.substring("IsOpaqueMasked".length()).trim());
+            }
             //find and load matdef file
             if (line.startsWith("Material ") || line.startsWith("Material\t") && level == 0) {
                 parseMaterialProperties(line);
@@ -313,6 +328,12 @@ public class EditableMaterialFile {
             for (String line : matLines) {
                 String newLine = line;
                 line = MaterialUtils.trimLine(line);
+                if (level == 1 && line.matches("IsOpaqueMasked\\s+.*")) {
+                    continue;
+                }
+                if (level == 1 && line.startsWith("}") && !"Auto".equals(opaqueMasked.getValue())) {
+                    out.write("    IsOpaqueMasked " + opaqueMasked.getValue() + "\n");
+                }
                 //write material header
                 if (line.startsWith("Material ") || line.startsWith("Material\t") && level == 0) {
                     String suffix = "";
@@ -488,6 +509,8 @@ public class EditableMaterialFile {
         createBaseMaterialFile();
         materialParameters.clear();
         checkPackedTextureProps(mat);
+        Boolean masked = mat.getOpaqueMaskedOverride();
+        opaqueMasked.setValue(masked == null ? "Auto" : masked ? "On" : "Off");
         additionalRenderStates.put("Wireframe", new MaterialProperty("OnOff", "Wireframe", mat.getAdditionalRenderState().isWireframe() ? "On" : "Off"));
         additionalRenderStates.put("DepthWrite", new MaterialProperty("OnOff", "DepthWrite", mat.getAdditionalRenderState().isDepthWrite() ? "On" : "Off"));
         additionalRenderStates.put("DepthTest", new MaterialProperty("OnOff", "DepthTest", mat.getAdditionalRenderState().isDepthTest() ? "On" : "Off"));

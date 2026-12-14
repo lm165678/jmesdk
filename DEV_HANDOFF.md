@@ -1,3 +1,18 @@
+## 2026-12-14 Material coverage for SceneDepth
+
+Use the matching engine with material-owned SceneDepth and IsOpaqueMasked.
+The material editor exposes States → IsOpaqueMasked. Auto omits the J3M
+header and follows AlphaDiscardThreshold. On and Off persist per instance.
+Blended materials stay excluded. Classification does not synthesize a
+shader or an alpha threshold. Custom cutouts must provide a SceneDepth
+technique with matching displacement and coverage. See the engine example
+jme3test.texture.TestDepthPrePass and its WindCutout material.
+
+Isolated compilation of the five changed editor files and an in-memory
+On/Off/Auto widget and file round trip passed. No SDK build or launch.
+Verify interactive saves and reloads in the next user-built SDK. Active
+VT previews inherit the engine's full depth policy unless overridden.
+
 ## 2026-12-14 Scoped virtual textures in 3DViewer
 
 Pair SDK `747d015b2212` with engine `dcc6a2fc76fe`.

@@ -822,6 +822,9 @@ public final class MaterialEditorTopComponent extends CloneableTopComponent impl
             }
         }
         statesPanel.removeAll();
+        MaterialPropertyWidget coverage = WidgetFactory.getWidget(materialFile.getOpaqueMasked(), manager);
+        coverage.registerChangeListener(this);
+        statesPanel.add(coverage);
         for (Entry<String, MaterialProperty> entry : materialFile.getStateMap().entrySet()) {
             MaterialPropertyWidget widget = WidgetFactory.getWidget(entry.getValue(), manager);
             widget.registerChangeListener(this);
