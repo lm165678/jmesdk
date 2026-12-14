@@ -3,6 +3,7 @@ package com.jme3.gde.core.assets;
 import static com.jme3.gde.core.assets.AnimationEditorMessages.text;
 
 import com.jme3.anim.AnimComposer;
+import com.jme3.anim.CharacterRig;
 import com.jme3.anim.Joint;
 import com.jme3.anim.TransformTrack;
 import com.jme3.anim.graph.AnimationGraph;
@@ -56,7 +57,8 @@ import org.openide.windows.TopComponent;
  * 第四步：Transitions 按行优先级设置条件、过渡秒数和最早退出秒数（-1 不限制）。
  * 第五步：Apply preview，拖动预览旋转、滚轮缩放，修改 Live parameters 检查状态高亮。
  * 预览显示完整模型，播放 Composer 选中的控制器；环境光照仅作用于预览副本。
- * 第六步：Save J3O 保存；游戏中 AnimationGraphPlayer.attach(composerOwner) 启动。
+ * 第六步：Rig / IK 可选末端添加约束并拖动目标。Save J3O 后含 IK 的角色加载即自动执行。
+ * 普通状态图可用 AnimationGraphPlayer.attach(composerOwner) 启动或获取已启动的播放器。
  * 第七步：Double-click 选择 SCENE 并保存可恢复场景默认打开；右键始终可强制打开。
  * 第八步：骨架模型即使没有动作也能打开。Animation Links 添加选定片段或整个库。
  * 关联保存到当前目标 J3O。删除关联可恢复原列表，循环与重复条目不会保存。
@@ -129,6 +131,9 @@ public final class AnimationEditorTopComponent extends TopComponent {
     private RootMotion rootMotion;
     private List<Layer> animationLayers = new ArrayList<>();
     private AnimationLayersPanel layersPanel;
+    private final AnimationRigPanel rigPanel;
+    private long savedRigRevision;
+    private CharacterRig savedRig;
     private static final String PORTS_DATA = "jme.animationGraph.ports.v1";
     private final DefaultTableModel edges = edgeModel();
     private final List<JTable> tables = new ArrayList<>();
@@ -233,9 +238,14 @@ public final class AnimationEditorTopComponent extends TopComponent {
                 new Object[]{text("Animation.State"), "", firstClip(), "0", "true", "40", "40", ""}));
         tabs.addTab(text("Animation.Transitions"), tablePanel(edges, new Object[]{"", "", "", "ALWAYS", "0", "0.2", "-1"}));
         tabs.addTab("Animation layers", layersPanel);
+        rigPanel = new AnimationRigPanel(this::sharedParameters, this::changed,
+                this::enqueueRig, this::loadPreviewProp);
+        tabs.addTab("Rig / IK", rigPanel);
         JPanel previewContainer = new JPanel(new BorderLayout());
         previewPanel.setPreferredSize(new Dimension(420, 380));
-        previewContainer.add(previewPanel, BorderLayout.CENTER);
+        JPanel normalDock = new JPanel(new GridLayout(1, 1));
+        normalDock.add(previewPanel);
+        previewContainer.add(normalDock, BorderLayout.CENTER);
         JCheckBox skeleton = new JCheckBox(text("Animation.Show_skeleton_targets_cyan_skeleton_orange_selected_joints_purple"));
         skeleton.setToolTipText(text("Animation.This_graph_uses_the_selected_Composer_Highlights_show_direct_targ"));
         skeleton.addActionListener(event -> {
@@ -269,6 +279,46 @@ public final class AnimationEditorTopComponent extends TopComponent {
         previewContainer.setMinimumSize(new Dimension(0, 0));
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tabs, previewContainer);
         split.setResizeWeight(0.60);
+        tabs.addChangeListener(new javax.swing.event.ChangeListener() {
+            private int previousLocation;
+            private int previousSize;
+            private boolean inRig;
+
+            @Override
+            public void stateChanged(javax.swing.event.ChangeEvent event) {
+                boolean editing = tabs.getSelectedComponent() == rigPanel;
+                if (editing == inRig) {
+                    return;
+                }
+                inRig = editing;
+                if (editing) {
+                    previousLocation = split.getDividerLocation();
+                    previousSize = split.getDividerSize();
+                    // Keep the live AWT peer and GL context while moving between docks.
+                    rigPanel.dock(previewPanel, controls);
+                    split.setRightComponent(null);
+                    split.setDividerSize(0);
+                } else {
+                    split.setRightComponent(previewContainer);
+                    normalDock.setComponentZOrder(previewPanel, 0);
+                    previewContainer.add(controls, BorderLayout.SOUTH);
+                    split.setDividerSize(previousSize);
+                    split.setDividerLocation(previousLocation);
+                    if (preview != null) {
+                        Preview app = preview;
+                        app.enqueue(() -> {
+                            if (app.rig != null) {
+                                app.rig.hide();
+                                app.updateTargetFocus();
+                            }
+                        });
+                    }
+                }
+                rigPanel.activate(editing);
+                split.revalidate();
+                split.repaint();
+            }
+        });
         add(split, BorderLayout.CENTER);
         // Leave the graph its full height by putting diagnostics in the bottom row.
         JPanel footer = new JPanel(new GridLayout(1, 2, 12, 0)) {
@@ -329,12 +379,56 @@ public final class AnimationEditorTopComponent extends TopComponent {
             refreshGuidance();
             if (preview != null) {
                 activeState = preview.stateName;
+                if (tabs.getSelectedComponent() == rigPanel) {
+                    rigPanel.showIssue(preview.rigIssue);
+                }
                 if (!saving) {
                     status.setText(preview.message);
                 }
                 canvas.repaint();
             }
         });
+    }
+
+    private void enqueueRig(java.util.function.Consumer<AnimationRigPreview> action) {
+        Preview app = preview;
+        if (app == null || disposed) {
+            return;
+        }
+        app.enqueue(() -> {
+            if (app.rig != null) {
+                try {
+                    action.accept(app.rig);
+                } catch (IllegalArgumentException ex) {
+                    EventQueue.invokeLater(() -> AnimationEditorSupport.error(ex));
+                }
+            }
+        });
+    }
+
+    private void loadPreviewProp(String slot, AnimationRigPanel.Bone mount) {
+        try {
+            String key = chooseJ3o();
+            if (key == null) {
+                return;
+            }
+            int revision = previewRevision;
+            ProjectAssetManager manager = data.getLookup().lookup(ProjectAssetManager.class);
+            RequestProcessor.getDefault().post(() -> {
+                try {
+                    Spatial prop = manager.loadModel(key);
+                    EventQueue.invokeLater(() -> {
+                        if (!disposed && previewRevision == revision) {
+                            enqueueRig(view -> view.previewProp(prop, slot, mount.skin(), mount.path()));
+                        }
+                    });
+                } catch (Exception ex) {
+                    AnimationEditorSupport.error(ex);
+                }
+            });
+        } catch (IOException ex) {
+            AnimationEditorSupport.error(ex);
+        }
     }
 
     private String firstClip() {
@@ -1232,19 +1326,20 @@ public final class AnimationEditorTopComponent extends TopComponent {
                     initial.add(new State(name, "", List.of(clip), new float[]{0}, true,
                             40 + (i % 3) * 200, 40 + (i / 3) * 110));
                 }
-                graph = new AnimationGraph(initialEntry, List.of(), initial, List.of());
+                // A skin-only J3O can have IK without inventing a graph entry or clip.
+                graph = initial.isEmpty() ? null : new AnimationGraph(initialEntry, List.of(), initial, List.of());
             } else {
                 graph = AnimationGraph.decode(savedGraph);
             }
-            overlay = graph.overlay;
-            animationLayers = new ArrayList<>(graph.layers);
+            overlay = graph == null ? null : graph.overlay;
+            animationLayers = graph == null ? new ArrayList<>() : new ArrayList<>(graph.layers);
             layersPanel.setLayers(animationLayers);
-            rootMotion = graph.rootMotion;
-            entry.setText(graph.entry);
-            for (Parameter p : graph.parameters) {
+            rootMotion = graph == null ? null : graph.rootMotion;
+            entry.setText(graph == null ? "" : graph.entry);
+            for (Parameter p : graph == null ? List.<Parameter>of() : graph.parameters) {
                 parameters.addRow(new Object[]{p.name, p.type.name(), p.initial});
             }
-            for (State s : graph.states) {
+            for (State s : graph == null ? List.<State>of() : graph.states) {
                 List<String> thresholds = new ArrayList<>();
                 for (int i = 0; i < s.clips.size(); i++) {
                     thresholds.add(s.isTwoDimensional() ? s.threshold(i) + "," + s.sampleY(i)
@@ -1253,7 +1348,7 @@ public final class AnimationEditorTopComponent extends TopComponent {
                 states.addRow(new Object[]{s.name, s.parameter, String.join("|", s.clips),
                     String.join("|", thresholds), s.loop, s.x, s.y, s.parameterY});
             }
-            for (Transition t : graph.transitions) {
+            for (Transition t : graph == null ? List.<Transition>of() : graph.transitions) {
                 edges.addRow(new Object[]{t.from, t.to, t.parameter, t.operator.name(), t.value, t.duration, t.exitTime});
             }
             if (savedPorts != null && savedPorts.startsWith("1:")
@@ -1265,6 +1360,10 @@ public final class AnimationEditorTopComponent extends TopComponent {
                     }
                 }
             }
+            AnimComposer composer = owner.getControl(AnimComposer.class);
+            savedRigRevision = composer.getRigRevision();
+            savedRig = composer.getRig();
+            rigPanel.load(root, owner);
             dirty = false;
             undo.discardAllEdits();
             snapshot = new Snapshot();
@@ -1561,6 +1660,7 @@ public final class AnimationEditorTopComponent extends TopComponent {
     }
 
     private final class Snapshot {
+        private final CharacterRig rig = rigPanel.draft();
         private final List<AnimationGraphComments.Box> boxes = List.copyOf(comments);
         private final Overlay maskedOverride = overlay;
         private final RootMotion motion = rootMotion;
@@ -1599,6 +1699,12 @@ public final class AnimationEditorTopComponent extends TopComponent {
             rootMotion = motion;
             animationLayers = new ArrayList<>(layers);
             layersPanel.setLayers(animationLayers);
+            if (rig != rigPanel.draft()) {
+                rigPanel.showDraft(rig, 0);
+                if (tabs.getSelectedComponent() != rigPanel) {
+                    enqueueRig(view -> view.apply(rig));
+                }
+            }
             canvas.clearSelection();
             snapshot = this;
             dirty = true;
@@ -1607,7 +1713,7 @@ public final class AnimationEditorTopComponent extends TopComponent {
         }
 
         boolean sameContent(Snapshot other) {
-            return Arrays.deepEquals(rows, other.rows) && entryText.equals(other.entryText)
+            return rig == other.rig && Arrays.deepEquals(rows, other.rows) && entryText.equals(other.entryText)
                     && java.util.Objects.equals(preferred, other.preferred) && boxes.equals(other.boxes)
                     && maskedOverride == other.maskedOverride && motion == other.motion && layers.equals(other.layers);
         }
@@ -1629,13 +1735,29 @@ public final class AnimationEditorTopComponent extends TopComponent {
                                 public void mousePressed(MouseEvent event) {
                                     lastX = event.getX();
                                     lastY = event.getY();
+                                    if (SwingUtilities.isLeftMouseButton(event) && tabs.getSelectedComponent() == rigPanel) {
+                                        float x = lastX / (float) Math.max(1, panel.getWidth());
+                                        float y = 1 - lastY / (float) Math.max(1, panel.getHeight());
+                                        enqueueRig(view -> view.press(x, y));
+                                    }
+                                }
+                                public void mouseReleased(MouseEvent event) {
+                                    if (SwingUtilities.isLeftMouseButton(event)) {
+                                        enqueueRig(AnimationRigPreview::release);
+                                    }
                                 }
                                 public void mouseDragged(MouseEvent event) {
                                     float dx = (event.getX() - lastX) * 0.01f;
                                     float dy = (event.getY() - lastY) * 0.01f;
                                     lastX = event.getX();
                                     lastY = event.getY();
-                                    app.enqueue(() -> app.orbit(dx, dy, 1));
+                                    float x = lastX / (float) Math.max(1, panel.getWidth());
+                                    float y = 1 - lastY / (float) Math.max(1, panel.getHeight());
+                                    app.enqueue(() -> {
+                                        if (app.rig == null || !app.rig.drag(x, y)) {
+                                            app.orbit(dx, dy, 1);
+                                        }
+                                    });
                                 }
                                 public void mouseWheelMoved(MouseWheelEvent event) {
                                     float scale = (float) Math.pow(1.1, event.getWheelRotation());
@@ -1662,6 +1784,10 @@ public final class AnimationEditorTopComponent extends TopComponent {
     }
 
     private void refreshGuidance() {
+        if (tabs.getSelectedComponent() == rigPanel) {
+            guidance.setText("Rig / IK · drag green Target or magenta Pole · Save J3O for automatic playback");
+            return;
+        }
         if (states.getRowCount() == 0) {
             guidance.setText(text("Animation.Empty_graph_add_a_state_or_press_Ctrl_Z_to_restore_Preview_source"));
             return;
@@ -1727,6 +1853,7 @@ public final class AnimationEditorTopComponent extends TopComponent {
     }
 
     private void applyPreview() {
+        rigPanel.commitInput();
         if (emptyDraft()) {
             applyPreview(null);
             return;
@@ -1743,6 +1870,7 @@ public final class AnimationEditorTopComponent extends TopComponent {
             return;
         }
         AnimationGraph previewDefinition = previewDefaults(definition);
+        CharacterRig rig = rigPanel.draft();
         try {
             Spatial selected = owner;
             Preview app = preview;
@@ -1756,10 +1884,12 @@ public final class AnimationEditorTopComponent extends TopComponent {
                         if (!disposed && revision == previewRevision) {
                             app.enqueue(() -> {
                                 try {
+                                    clone.owner().getControl(AnimComposer.class).setRig(rig);
                                     app.install(clone.model(), clone.owner(), previewDefinition);
                                     EventQueue.invokeLater(() -> {
                                         if (!disposed && revision == previewRevision) {
                                             setInputsEnabled(live, true);
+                                            rigPanel.sync(null);
                                         }
                                     });
                                 } catch (Exception | AssertionError exception) {
@@ -1797,7 +1927,8 @@ public final class AnimationEditorTopComponent extends TopComponent {
                     row.add(value);
                 }
                 live.add(row);
-                boolean used = definition.transitions.stream().anyMatch(t -> parameter.name.equals(t.parameter))
+                boolean used = rig.constraints.stream().anyMatch(c -> parameter.name.equals(c.parameter))
+                        || definition.transitions.stream().anyMatch(t -> parameter.name.equals(t.parameter))
                         || definition.states.stream().anyMatch(s -> parameter.name.equals(s.parameter)
                                 || parameter.name.equals(s.parameterY))
                         || (definition.overlay != null && parameter.name.equals(definition.overlay.parameter))
@@ -1844,14 +1975,20 @@ public final class AnimationEditorTopComponent extends TopComponent {
     }
 
     private void save() {
-        if (emptyDraft() && savedGraph == null) {
+        rigPanel.commitInput();
+        CharacterRig authored = rigPanel.draft();
+        if (emptyDraft() && savedGraph == null && savedRig == null && authored.constraints.isEmpty()) {
             return;
         }
         if (saving) {
             return;
         }
         try {
-            String text = states.getRowCount() == 0 ? null : graph().encode();
+            AnimationGraph definition = states.getRowCount() == 0 ? null : graph();
+            String text = definition == null ? null : definition.encode();
+            long expectedRigRevision = savedRigRevision;
+            CharacterRig previousRig = savedRig;
+            var rigVersion = new java.util.concurrent.atomic.AtomicLong(expectedRigRevision);
             String commentText = AnimationGraphComments.encode(comments);
             String portText = encodePorts();
             String expectedPorts = savedPorts;
@@ -1871,14 +2008,19 @@ public final class AnimationEditorTopComponent extends TopComponent {
                         throw new IllegalStateException(text("Animation.Model_was_reloaded_reopen_the_animation_editor_before_saving"));
                     }
                     com.jme3.gde.core.scene.SceneApplication.getApplication().enqueue(() -> {
-                        if (!java.util.Objects.equals(expected, target.getUserData(AnimationGraph.USER_DATA))
+                        AnimComposer composer = target.getControl(AnimComposer.class);
+                        if (composer == null || composer.getRigRevision() != expectedRigRevision
+                                || !java.util.Objects.equals(expected, target.getUserData(AnimationGraph.USER_DATA))
                                 || !java.util.Objects.equals(expectedComments, target.getUserData(AnimationGraphComments.USER_DATA))
                                 || !java.util.Objects.equals(expectedPorts, target.getUserData(PORTS_DATA))) {
                             throw new IllegalStateException(text("Animation.Animation_definition_changed_elsewhere_reopen_the_editor"));
                         }
                         String previousPreference = preferenceOwner.getUserData(AnimationEditorSupport.PREFERENCE);
                         previousWorldPreference.set(previousPreference);
+                        authored.validate(target, definition == null ? List.of() : definition.parameters);
                         try {
+                            composer.setRig(authored);
+                            rigVersion.set(composer.getRigRevision());
                             target.setUserData(AnimationGraph.USER_DATA, text);
                             target.setUserData(AnimationGraphComments.USER_DATA, commentText);
                             target.setUserData(PORTS_DATA, portText);
@@ -1890,6 +2032,8 @@ public final class AnimationEditorTopComponent extends TopComponent {
                                 AnimationEditorSupport.saveSnapshot(data, root);
                             }
                         } catch (Exception exception) {
+                            composer.setRig(previousRig);
+                            rigVersion.set(composer.getRigRevision());
                             target.setUserData(AnimationGraph.USER_DATA, expected);
                             target.setUserData(AnimationGraphComments.USER_DATA, expectedComments);
                             target.setUserData(PORTS_DATA, expectedPorts);
@@ -1903,6 +2047,8 @@ public final class AnimationEditorTopComponent extends TopComponent {
                     }
                     EventQueue.invokeLater(() -> {
                         savedGraph = text;
+                        savedRigRevision = rigVersion.get();
+                        savedRig = authored.constraints.isEmpty() ? null : authored;
                         savedComments = commentText;
                         savedPorts = portText;
                         dirty = false;
@@ -1912,9 +2058,13 @@ public final class AnimationEditorTopComponent extends TopComponent {
                     if (worldSave.get() != null) {
                         try {
                             com.jme3.gde.core.scene.SceneApplication.getApplication().enqueue(() -> {
-                                if (java.util.Objects.equals(text, target.getUserData(AnimationGraph.USER_DATA))
+                                AnimComposer composer = target.getControl(AnimComposer.class);
+                                if (composer != null && composer.getRigRevision() == rigVersion.get()
+                                        && java.util.Objects.equals(text, target.getUserData(AnimationGraph.USER_DATA))
                                         && java.util.Objects.equals(commentText, target.getUserData(AnimationGraphComments.USER_DATA))
                                         && java.util.Objects.equals(portText, target.getUserData(PORTS_DATA))) {
+                                    composer.setRig(previousRig);
+                                    rigVersion.set(composer.getRigRevision());
                                     target.setUserData(AnimationGraph.USER_DATA, expected);
                                     target.setUserData(AnimationGraphComments.USER_DATA, expectedComments);
                                     target.setUserData(PORTS_DATA, expectedPorts);
@@ -1927,6 +2077,7 @@ public final class AnimationEditorTopComponent extends TopComponent {
                         }
                     }
                     data.setModified(true);
+                    EventQueue.invokeLater(() -> savedRigRevision = rigVersion.get());
                     AnimationEditorSupport.error(exception);
                 } finally {
                     EventQueue.invokeLater(() -> {
@@ -3207,6 +3358,7 @@ public final class AnimationEditorTopComponent extends TopComponent {
 
     private static final class Preview extends com.jme3.gde.core.editor.SceneApplication {
         private AnimationTargetOverlay targetOverlay;
+        private AnimationRigPreview rig;
         private boolean targetsVisible;
         private boolean rootMotionVisible;
         private RootTrack focusedRootTrack;
@@ -3246,6 +3398,7 @@ public final class AnimationEditorTopComponent extends TopComponent {
         private float pitch = 0.15f;
         private com.jme3.light.SkyLight studioProbe;
         volatile String stateName = "";
+        volatile String rigIssue;
         volatile String message = text("Animation.Preview_ready");
 
         @Override
@@ -3333,6 +3486,7 @@ public final class AnimationEditorTopComponent extends TopComponent {
             targetOverlay = new AnimationTargetOverlay(assetManager, model, composer, radius * 0.006f,
                     graph == null ? null : graph.overlay);
             rootNode.attachChild(targetOverlay.geometry);
+            rig = new AnimationRigPreview(composer, cam, targetOverlay);
             focusRootTrack(focusedRootTrack);
             rootNode.updateGeometricState();
             orbit(0, 0, 1);
@@ -3351,6 +3505,7 @@ public final class AnimationEditorTopComponent extends TopComponent {
 
         @Override
         public void simpleUpdate(float tpf) {
+            rigIssue = rig == null ? null : rig.issue();
             if (player != null) {
                 stateName = player.getStateName();
                 message = String.format(text("Animation.s_2fs_s_Drag_orbit_Wheel_zoom"), stateName,

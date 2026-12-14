@@ -1,0 +1,429 @@
+package com.jme3.gde.core.assets;
+
+import com.jme3.anim.*;
+import com.jme3.anim.graph.AnimationGraph;
+import com.jme3.asset.plugins.FileLocator;
+import com.jme3.gde.core.editor.SceneApplication;
+import com.jme3.math.Vector3f;
+import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
+import com.jme3.texture.FrameBuffer;
+import com.jme3.texture.Image;
+import com.jme3.util.BufferUtils;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.lang.reflect.Field;
+import java.util.HashSet;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import javax.swing.*;
+import org.openide.filesystems.LocalFileSystem;
+import org.openide.loaders.UniFileLoader;
+
+/** Standalone editor, AWT, OpenGL and real J3O checks. No SDK product launch. */
+public final class AnimationRigSmoke {
+    private static SceneApplication app;
+    private static AnimationEditorTopComponent editor;
+    private static AnimationRigPanel panel;
+    private static AnimationRigPreview view;
+    private static JFrame window;
+    private static final File dir = new File("build/animation-smoke/rig").getAbsoluteFile();
+
+    private static void require(boolean value, String message) {
+        if (!value) {
+            throw new AssertionError(message);
+        }
+    }
+
+    private static Field field(Object object, String name) throws Exception {
+        Field field = object.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field;
+    }
+
+    private static JButton button(Container root, String text) {
+        for (Component child : root.getComponents()) {
+            if (child instanceof JButton b && b.getText().equals(text)) {
+                return b;
+            }
+            if (child instanceof Container container) {
+                JButton result = button(container, text);
+                if (result != null) {
+                    return result;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void settle() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            app.enqueue(() -> null).get(10, TimeUnit.SECONDS);
+            SwingUtilities.invokeAndWait(() -> {});
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        try {
+            run(args);
+        } catch (Throwable failure) {
+            failure.printStackTrace();
+            System.exit(1);
+        }
+    }
+
+    private static void run(String[] args) throws Exception {
+        dir.mkdirs();
+        var type = Class.forName(AnimationEditorTopComponent.class.getName() + "$Preview");
+        var constructor = type.getDeclaredConstructor();
+        constructor.setAccessible(true);
+        app = (SceneApplication) constructor.newInstance();
+        try {
+            app.start();
+            app.enqueue(() -> null).get(30, TimeUnit.SECONDS);
+            Node actor = new Node("actor");
+            Joint root = new Joint("Upper");
+            Joint mid = new Joint("Mid");
+            Joint tip = new Joint("Tip");
+            root.addChild(mid);
+            mid.addChild(tip);
+            root.setLocalTranslation(new Vector3f(-1, 0, 0));
+            mid.setLocalTranslation(new Vector3f(1, 0.4f, 0));
+            tip.setLocalTranslation(new Vector3f(1, -0.4f, 0));
+            Armature armature = new Armature(new Joint[]{root, mid, tip});
+            armature.saveBindPose();
+            armature.saveInitialPose();
+            actor.addControl(new AnimComposer());
+            actor.addControl(new SkinningControl(armature));
+            LocalFileSystem fs = new LocalFileSystem();
+            fs.setRootDirectory(dir);
+            var file = fs.getRoot().getFileObject("Actor.j3o");
+            if (file == null) {
+                file = fs.getRoot().createData("Actor.j3o");
+            }
+            var ctor = Class.forName(AnimationEditorSmoke.class.getName() + "$Loader").getDeclaredConstructor();
+            ctor.setAccessible(true);
+            UniFileLoader loader = (UniFileLoader) ctor.newInstance();
+            BinaryModelDataObject data = (BinaryModelDataObject) loader.findDataObject(file, new HashSet<>());
+            var model = data.getClass().getDeclaredMethod("model", Node.class);
+            model.setAccessible(true);
+            model.invoke(data, actor);
+            SwingUtilities.invokeAndWait(() -> {
+                try {
+                    editor = new AnimationEditorTopComponent(data, actor, List.of(actor));
+                    field(editor, "preview").set(editor, app);
+                    ((JPanel) field(editor, "previewPanel").get(editor)).add(app.getPanel());
+                    panel = (AnimationRigPanel) field(editor, "rigPanel").get(editor);
+                    window = new JFrame("IK check");
+                    window.add(editor);
+                    window.setSize(1480, 920);
+                    window.setLocation(-10000, -10000);
+                    window.setVisible(true);
+                } catch (Exception ex) {
+                    throw new RuntimeException(ex);
+                }
+            });
+            var install = type.getDeclaredMethod("install", Spatial.class, AnimationGraph.class);
+            install.setAccessible(true);
+            app.enqueue(() -> {
+                install.invoke(app, actor.clone(true), null);
+                app.getCamera().setLocation(new Vector3f(0, 0, 4));
+                app.getCamera().lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);
+                view = (AnimationRigPreview) field(app, "rig").get(app);
+                return null;
+            }).get(20, TimeUnit.SECONDS);
+            SwingUtilities.invokeAndWait(() -> {
+                try {
+                    JTabbedPane tabs = (JTabbedPane) field(editor, "tabs").get(editor);
+                    require(tabs.getTitleAt(1).equals("Parameters") && tabs.getTitleAt(4).equals("Animation layers"),
+                            "Existing tabs lost");
+                    tabs.setSelectedComponent(panel);
+                    JTree tree = (JTree) field(panel, "tree").get(panel);
+                    tree.setSelectionRow(tree.getRowCount() - 1);
+                    button(panel, "+ Two Bone").doClick();
+                } catch (Exception ex) {
+                    throw new RuntimeException(ex);
+                }
+            });
+            settle();
+            SwingUtilities.invokeAndWait(() -> {
+                require(panel.draft().constraints.size() == 1, "Add from tip");
+                require(panel.draft().constraints.get(0).mid.equals("Upper/Mid"), "Auto chain");
+                window.validate();
+                var image = new BufferedImage(panel.getWidth(), panel.getHeight(), BufferedImage.TYPE_INT_RGB);
+                var graphics = image.createGraphics();
+                panel.printAll(graphics);
+                graphics.dispose();
+                try {
+                    javax.imageio.ImageIO.write(image, "png", new File(dir, "editor.png"));
+                    verifyColumns();
+                    JTabbedPane tabs = (JTabbedPane) field(editor, "tabs").get(editor);
+                    for (int i = 0; i < 3; i++) {
+                        tabs.setSelectedIndex(i);
+                        window.validate();
+                        require(!SwingUtilities.isDescendingFrom(app.getPanel(), panel), "Original right-hand preview");
+                        tabs.setSelectedComponent(panel);
+                        window.validate();
+                        verifyColumns();
+                    }
+                } catch (Exception ex) {
+                    throw new RuntimeException(ex);
+                }
+            });
+            settle();
+            drag(false, -0.08f, 0.1f);
+            drag(true, 0.03f, 0.05f);
+            CharacterRig[] authored = new CharacterRig[1];
+            SwingUtilities.invokeAndWait(() -> {
+                authored[0] = panel.draft();
+                Vector3f position = authored[0].constraints.get(0).target;
+                require(position.distance(Vector3f.UNIT_X) > 0.01f, "Target moved");
+                editor.getUndoRedo().undo();
+                require(panel.draft().constraints.get(0).target.equals(position), "Separate pole drag");
+                editor.getUndoRedo().undo();
+                require(panel.draft().constraints.get(0).target.distance(Vector3f.UNIT_X) < 0.0001f, "Undo drag");
+                editor.getUndoRedo().redo();
+                editor.getUndoRedo().redo();
+                button(panel, "+ Look At / Aim").doClick();
+            });
+            settle();
+            SwingUtilities.invokeAndWait(() -> {
+                require(panel.draft().constraints.size() == 2, "Add look at");
+                button(panel, "↑").doClick();
+                require(panel.draft().constraints.get(0).kind == CharacterRig.Kind.LOOK_AT, "Order");
+                button(panel, "Delete").doClick();
+                require(panel.draft().constraints.size() == 1, "Delete");
+                editor.getUndoRedo().undo();
+                require(panel.draft().constraints.size() == 2, "Undo delete");
+                editor.getUndoRedo().redo();
+                authored[0] = panel.draft();
+            });
+            settle();
+            app.enqueue(() -> {
+                require(actor.getControl(AnimComposer.class).getRig() == null, "Preview modified source");
+                capture(640, 480);
+                authored[0].validate(actor, List.of());
+                actor.getControl(AnimComposer.class).setRig(authored[0]);
+                AnimationEditorSupport.saveSnapshot(data, actor);
+                app.getAssetManager().registerLocator(dir.toString(), FileLocator.class);
+                Spatial loaded = app.getAssetManager().loadModel("Actor.j3o");
+                require(AnimationEditorSupport.owners(loaded).equals(List.of(loaded)), "Rig-only editor reopen");
+                loaded.updateLogicalState(0.016f);
+                Vector3f end = loaded.getControl(SkinningControl.class).getArmature().getJoint("Tip")
+                        .getModelTransform().getTranslation();
+                require(end.distance(authored[0].constraints.get(0).target) < 0.001f, "Runtime auto solve " + end);
+                System.out.println("IK_NO_CLIP_UI_HISTORY_SAVE_LOADMODEL_PASS " + end);
+                return null;
+            }).get(60, TimeUnit.SECONDS);
+            verifyPreviewBinding();
+            if (args.length == 2) {
+                verifyAsset(args[0], args[1]);
+            }
+        } finally {
+            app.stop(true);
+            if (window != null) {
+                SwingUtilities.invokeAndWait(window::dispose);
+            }
+        }
+        System.exit(0);
+    }
+
+    private static JComponent property(String name) {
+        try {
+            Container form = (Container) field(panel, "fields").get(panel);
+            for (Component child : form.getComponents()) {
+                if (child instanceof JLabel label && name.equals(label.getText())) {
+                    return (JComponent) label.getLabelFor();
+                }
+            }
+        } catch (Exception ex) {
+            throw new RuntimeException(ex);
+        }
+        throw new AssertionError("Missing property " + name);
+    }
+
+    private static void verifyPreviewBinding() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ((JComboBox<?>) property("Target space")).setSelectedItem(CharacterRig.Space.SLOT);
+            JTextField source = (JTextField) property("Slot");
+            JTextField path = (JTextField) property("Marker path");
+            source.setText("Accessory");
+            source.postActionEvent();
+            path.setText("Handle");
+            path.postActionEvent();
+            var constraint = panel.draft().constraints.get(0);
+            require(constraint.source.equals("Accessory") && constraint.marker.equals("Handle"), "Slot editor");
+        });
+        settle();
+        app.enqueue(() -> {
+            Node prop = new Node("Preview");
+            Node handle = new Node("Handle");
+            handle.setLocalTranslation(0.5f, 0.3f, 0);
+            prop.attachChild(handle);
+            view.previewProp(prop, "Accessory", ".", "Upper/Mid/Tip");
+            app.getRootNode().updateLogicalState(0.25f);
+            require(view.issue() != null && view.issue().contains("later IK chain"), "Cycle warning");
+            view.previewProp(prop, "Accessory", ".", null);
+            app.getRootNode().updateLogicalState(0.25f);
+            require(view.issue() == null && view.anchor(false).distance(handle.getWorldTranslation()) < 0.001f,
+                    "Preview attachment");
+            view.previewProp(null, null, null, null);
+            app.getRootNode().updateLogicalState(0.25f);
+            require(prop.getParent() == null && view.issue() != null && view.issue().contains("Waiting for slot"),
+                    "Temporary slot cleanup");
+            System.out.println("IK_SLOT_EDIT_PREVIEW_CYCLE_CLEAR_PASS");
+            return null;
+        }).get(10, TimeUnit.SECONDS);
+    }
+
+    private static void verifyColumns() throws Exception {
+        Component tree = (Component) field(panel, "tree").get(panel);
+        Component order = (Component) field(panel, "order").get(panel);
+        Component inspector = (Component) field(panel, "inspector").get(panel);
+        var left = SwingUtilities.convertPoint(tree, 0, 0, panel);
+        var center = SwingUtilities.convertPoint(app.getPanel(), 0, 0, panel);
+        var right = SwingUtilities.convertPoint(inspector, 0, 0, panel);
+        var below = SwingUtilities.convertPoint(order, 0, 0, panel);
+        System.out.println("IK_LAYOUT " + panel.getSize() + " viewport=" + app.getPanel().getSize()
+                + " " + left + " " + center + " " + right + " " + below);
+        require(panel.getWidth() > 0.95 * editor.getWidth() && left.x < center.x && center.x < right.x
+                && Math.abs(center.x - below.x) < 20 && below.y > center.y
+                && app.getPanel().getWidth() > 250 && app.getPanel().isShowing(), "Three column IK layout");
+    }
+
+    private static void drag(boolean pole, float dx, float dy) throws Exception {
+        app.enqueue(() -> {
+            var camera = app.getCamera();
+            Vector3f point = camera.getScreenCoordinates(view.handle(pole));
+            float x = point.x / camera.getWidth();
+            float y = point.y / camera.getHeight();
+            view.press(x, y);
+            require(view.drag(x + dx, y + dy), "Pick " + pole + " " + point);
+            view.release();
+            return null;
+        }).get(10, TimeUnit.SECONDS);
+        settle();
+    }
+
+    private static BufferedImage capture(int w, int h) throws Exception {
+        FrameBuffer buffer = new FrameBuffer(w, h, 1);
+        buffer.setDepthTarget(FrameBuffer.FrameBufferTarget.newTarget(Image.Format.Depth));
+        buffer.addColorTarget(FrameBuffer.FrameBufferTarget.newTarget(Image.Format.RGBA8));
+        var camera = app.getCamera().clone();
+        camera.resize(w, h, true);
+        var viewport = app.getRenderManager().createPreView("IK", camera);
+        viewport.setOutputFrameBuffer(buffer);
+        viewport.setClearFlags(true, true, true);
+        viewport.setBackgroundColor(app.getViewPort().getBackgroundColor());
+        viewport.attachScene(app.getRootNode());
+        app.getRootNode().updateLogicalState(0);
+        app.getRootNode().updateGeometricState();
+        app.getRenderManager().renderViewPort(viewport, 0.016f);
+        var pixels = BufferUtils.createByteBuffer(w * h * 4);
+        app.getRenderer().readFrameBufferWithFormat(buffer, pixels, Image.Format.BGRA8);
+        int green = 0;
+        int pink = 0;
+        for (int i = 0; i < pixels.capacity(); i += 4) {
+            int b = pixels.get(i) & 255;
+            int g = pixels.get(i + 1) & 255;
+            int r = pixels.get(i + 2) & 255;
+            if (g > 180 && b < 70 && r < 70) {
+                green++;
+            }
+            if (r > 180 && b > 180 && g < 70) {
+                pink++;
+            }
+        }
+        app.getRenderManager().removePreView(viewport);
+        app.getRenderer().deleteFrameBuffer(buffer);
+        require(green > 5 && pink > 5, "Missing handle pixels " + green + "/" + pink);
+        System.out.println("IK_OPENGL_HANDLES_PASS green=" + green + " magenta=" + pink);
+        BufferedImage result = new BufferedImage(w, h, BufferedImage.TYPE_4BYTE_ABGR);
+        com.jme3.util.Screenshots.convertScreenShot(pixels, result);
+        return result;
+    }
+
+    private static void verifyAsset(String folder, String path) throws Exception {
+        var source = app.enqueue(() -> loadAndSolve(folder, path)).get(60, TimeUnit.SECONDS);
+        SwingUtilities.invokeAndWait(() -> {
+            panel.load(source.model(), source.owner());
+            window.validate();
+        });
+        settle();
+        int[] size = new int[2];
+        SwingUtilities.invokeAndWait(() -> {
+            size[0] = app.getPanel().getWidth();
+            size[1] = app.getPanel().getHeight();
+        });
+        BufferedImage render = app.enqueue(() -> capture(size[0], size[1])).get(30, TimeUnit.SECONDS);
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                verifyColumns();
+                JTabbedPane tabs = (JTabbedPane) field(editor, "tabs").get(editor);
+                var location = SwingUtilities.convertPoint(app.getPanel(), 0, 0, tabs);
+                var image = new BufferedImage(tabs.getWidth(), tabs.getHeight(), BufferedImage.TYPE_INT_RGB);
+                var graphics = image.createGraphics();
+                tabs.printAll(graphics);
+                // Heavyweight OpenGL peers do not participate in Swing printing.
+                graphics.drawImage(render, location.x, location.y, null);
+                graphics.dispose();
+                javax.imageio.ImageIO.write(image, "png", new File(dir, "robot-ik.png"));
+            } catch (Exception ex) {
+                throw new RuntimeException(ex);
+            }
+        });
+    }
+
+    private static AnimationEditorSupport.PreviewModel loadAndSolve(String folder, String path) throws Exception {
+        app.getAssetManager().registerLocator(folder, FileLocator.class);
+        Spatial model = app.getAssetManager().loadModel(path);
+        for (Spatial owner : AnimationEditorSupport.owners(model)) {
+            AnimComposer composer = owner.getControl(AnimComposer.class);
+            List<Spatial> skins = new java.util.ArrayList<>();
+            owner.depthFirstTraversal(s -> {
+                if (s.getControl(SkinningControl.class) != null) {
+                    skins.add(s);
+                }
+            });
+            for (Spatial skin : skins) {
+                var armature = skin.getControl(SkinningControl.class).getArmature();
+                Joint tip = armature.getJointList().stream().filter(j -> j.getName().endsWith("LeftHand"))
+                        .findFirst().orElse(null);
+                if (tip == null) {
+                    continue;
+                }
+                model.updateLogicalState(0);
+                CharacterRig rig = new CharacterRig();
+                var chain = CharacterRig.create(owner, skin, tip, CharacterRig.Kind.TWO_BONE);
+                chain.name = "LeftHandGrip";
+                Vector3f start = tip.getParent().getParent().getModelTransform().getTranslation();
+                chain.target.interpolateLocal(start, 0.25f);
+                rig.constraints.add(chain);
+                composer.setRig(rig);
+                model.updateLogicalState(0.016f);
+                float error = tip.getModelTransform().getTranslation().distance(chain.target);
+                require(error < tip.getLocalTranslation().length() * 0.001f, "Real asset IK error " + error);
+                System.out.println("IK_REAL_ASSET_PASS " + chain.tip + " error=" + error);
+                var snapshot = AnimationEditorSupport.cloneForPreview(model, owner);
+                new com.jme3.export.binary.BinaryExporter().save(snapshot.model(), new File(dir, "Robot.j3o"));
+                Spatial loaded = app.getAssetManager().loadModel("Robot.j3o");
+                loaded.updateLogicalState(0.016f);
+                Spatial reloaded = AnimationEditorSupport.owners(loaded).stream()
+                        .filter(s -> s.getControl(AnimComposer.class).getRig() != null).findFirst().orElseThrow();
+                Joint hand = CharacterRig.resolve(reloaded, chain.skin).getControl(SkinningControl.class)
+                        .getArmature().getJoint(tip.getName());
+                float after = hand.getModelTransform().getTranslation().distance(chain.target);
+                require(after < tip.getLocalTranslation().length() * 0.001f, "Reload error " + after);
+                System.out.println("IK_REAL_RELOAD_PASS error=" + after);
+                var preview = AnimationEditorSupport.cloneForPreview(loaded, reloaded);
+                var install = app.getClass().getDeclaredMethod("install", Spatial.class, Spatial.class, AnimationGraph.class);
+                install.setAccessible(true);
+                install.invoke(app, preview.model(), preview.owner(), null);
+                return new AnimationEditorSupport.PreviewModel(loaded, reloaded);
+            }
+        }
+        throw new AssertionError("Expected a skinned model with LeftHand");
+    }
+}

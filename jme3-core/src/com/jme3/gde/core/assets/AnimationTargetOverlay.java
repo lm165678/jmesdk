@@ -35,6 +35,7 @@ import java.util.Set;
  */
 final class AnimationTargetOverlay extends AbstractControl {
     final Geometry geometry = new Geometry("Animation targets", new Mesh());
+    AnimationRigPreview rig;
     private final Spatial model;
     private final Set<Object> targets = Collections.newSetFromMap(new IdentityHashMap<>());
     private final float markerSize;
@@ -192,6 +193,10 @@ final class AnimationTargetOverlay extends AbstractControl {
                 }
             }
         });
+        if (rig != null) {
+            rigHandle(positions, colors, false, ColorRGBA.Green);
+            rigHandle(positions, colors, true, ColorRGBA.Magenta);
+        }
         if (positions.isEmpty()) {
             geometry.setCullHint(Spatial.CullHint.Always);
             return;
@@ -213,6 +218,28 @@ final class AnimationTargetOverlay extends AbstractControl {
         geometry.getMesh().setBuffer(VertexBuffer.Type.Color, 4, rgba);
         geometry.getMesh().updateBound();
         geometry.updateModelBound();
+    }
+
+    private void rigHandle(ArrayList<Vector3f> positions, ArrayList<ColorRGBA> colors,
+            boolean pole, ColorRGBA color) {
+        Vector3f p = rig.handle(pole);
+        if (p == null) {
+            return;
+        }
+        Vector3f anchor = rig.anchor(pole);
+        if (anchor != null) {
+            line(positions, colors, anchor, p, color);
+        }
+        float s = markerSize * 3;
+        Vector3f[] axes = {Vector3f.UNIT_X, Vector3f.UNIT_Y, Vector3f.UNIT_Z};
+        for (int i = 0; i < axes.length; i++) {
+            Vector3f u = axes[i].mult(s);
+            Vector3f v = axes[(i + 1) % 3].mult(s);
+            line(positions, colors, p.add(u), p.add(v), color);
+            line(positions, colors, p.add(v), p.subtract(u), color);
+            line(positions, colors, p.subtract(u), p.subtract(v), color);
+            line(positions, colors, p.subtract(v), p.add(u), color);
+        }
     }
 
     private void focusMarker(ArrayList<Vector3f> positions, ArrayList<ColorRGBA> colors, Vector3f point) {

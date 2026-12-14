@@ -286,7 +286,7 @@ public final class AnimationPreviewSmoke {
                         var assetOwners = AnimationEditorSupport.owners(asset);
                         System.out.println("ASSET_COMPOSERS=" + assetOwners.size());
                         for (var candidate : assetOwners) {
-                            System.out.println(AnimationEditorSupport.guide(candidate).split("当前 Composer 的源片段：")[1]);
+                            System.out.println(AnimationEditorSupport.guide(candidate));
                             for (var candidateClip : candidate.getControl(AnimComposer.class).getAnimClips()) {
                                 for (var track : candidateClip.getTracks()) {
                                     if (track instanceof com.jme3.anim.TransformTrack t) {
@@ -306,8 +306,17 @@ public final class AnimationPreviewSmoke {
                                         new float[]{0}, true, 0, 0)), List.of());
                         var assetCopy = AnimationEditorSupport.cloneForPreview(asset, assetOwner);
                         fullInstall.invoke(app, assetCopy.model(), assetCopy.owner(), assetGraph);
-                        java.util.Map<com.jme3.scene.Spatial, com.jme3.math.Transform> poses = new java.util.IdentityHashMap<>();
-                        assetCopy.model().depthFirstTraversal(spatial -> poses.put(spatial, spatial.getLocalTransform().clone()));
+                        java.util.Map<com.jme3.anim.util.HasLocalTransform, com.jme3.math.Transform> poses =
+                                new java.util.IdentityHashMap<>();
+                        assetCopy.model().depthFirstTraversal(spatial -> {
+                            poses.put(spatial, spatial.getLocalTransform().clone());
+                            var skin = spatial.getControl(com.jme3.anim.SkinningControl.class);
+                            if (skin != null) {
+                                for (var joint : skin.getArmature().getJointList()) {
+                                    poses.put(joint, joint.getLocalTransform().clone());
+                                }
+                            }
+                        });
                         boolean animated = false;
                         double seconds = assetOwner.getControl(AnimComposer.class).getAnimClip(assetClip).getLength();
                         for (int step = 0; step < 100; step++) {
@@ -321,7 +330,7 @@ public final class AnimationPreviewSmoke {
                             }
                         }
                         if (!animated) {
-                            throw new AssertionError("Source clip did not move any node");
+                            throw new AssertionError("Source clip did not move any node or joint");
                         }
                         System.out.println("ANIMATION_REAL_ASSET_MOVEMENT_PASS");
                         app.getRootNode().updateGeometricState();

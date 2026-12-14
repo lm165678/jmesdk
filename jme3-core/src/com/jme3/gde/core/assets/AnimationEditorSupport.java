@@ -36,11 +36,12 @@ public final class AnimationEditorSupport {
     private AnimationEditorSupport() {
     }
 
+    /** Includes authored IK without clips. A bare skin alone does not change editor routing. */
     public static List<Spatial> owners(Spatial root) {
         List<Spatial> owners = new ArrayList<>();
         root.depthFirstTraversal(spatial -> {
             AnimComposer composer = spatial.getControl(AnimComposer.class);
-            if (composer != null && !composer.getAnimClips().isEmpty()) {
+            if (composer != null && (!composer.getAnimClips().isEmpty() || composer.getRig() != null)) {
                 owners.add(spatial);
             }
         });

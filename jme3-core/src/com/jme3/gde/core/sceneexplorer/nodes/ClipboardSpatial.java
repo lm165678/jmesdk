@@ -49,6 +49,7 @@ import org.openide.util.Exceptions;
  */
 public class ClipboardSpatial implements Transferable, ClipboardOwner {
     private final byte[] data;
+    private java.lang.ref.WeakReference<Spatial> original;
     private Spatial cutSource;
     private com.jme3.gde.core.scene.SceneRequest sourceScene;
 
@@ -70,6 +71,7 @@ public class ClipboardSpatial implements Transferable, ClipboardOwner {
 
 
     public ClipboardSpatial(Spatial spat) {
+        original = new java.lang.ref.WeakReference<>(spat);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try {
             BinaryExporter.getInstance().save(spat, out);
@@ -81,6 +83,17 @@ public class ClipboardSpatial implements Transferable, ClipboardOwner {
 
     public ClipboardSpatial(byte[] spatial) {
         data = spatial;
+    }
+
+    /**
+     * The live source, if still available in this process. This accessor never
+     * deserializes, moves or copies the object. Consumers must verify ownership.
+     * 第一步：在 SceneExplorer 拖动节点。第二步：在 Rig / IK 的 Node 输入框松开，
+     * 只记录相对路径。外部剪贴板字节没有源节点，返回 null。
+     * @return source spatial or null
+     */
+    public Spatial getOriginalSpatial() {
+        return original == null ? null : original.get();
     }
 
     @Override
