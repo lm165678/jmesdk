@@ -1,5 +1,7 @@
 ## 2026-12-14 Project VT and terrain streaming controls
 
+Pair engine `1abc6184726f` with SDK `674b76b7b24d`.
+
 - Java SE project Properties > Build > Virtual Textures stores the
   project defaults in `VT/project.properties` under the asset root.
   Changing page size and applying stages a rebuild of existing packs
