@@ -37,6 +37,7 @@ import com.jme3.gde.core.scene.SceneApplication;
 import com.jme3.gde.core.undoredo.AbstractUndoableSceneEdit;
 import com.jme3.gde.core.undoredo.SceneUndoRedoManager;
 import com.jme3.light.Light;
+import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Quaternion;
@@ -392,7 +393,11 @@ public class SceneExplorerProperty<T> extends PropertySupport.Reflection<T> {
     protected T getSuperValue() {
         try {
             logger.log(Level.FINER, "Get super value thread {0}", Thread.currentThread().getName());
-            return super.getValue();
+            T value = super.getValue();
+            if (value instanceof Material material) {
+                return (T) SceneApplication.getSourceMaterial(material);
+            }
+            return value;
         } catch (IllegalAccessException ex) {
             Exceptions.printStackTrace(ex);
         } catch (IllegalArgumentException ex) {

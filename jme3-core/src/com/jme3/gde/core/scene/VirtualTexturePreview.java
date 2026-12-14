@@ -8,6 +8,7 @@ import com.jme3.material.Material;
 import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.SceneChangeListener;
 import com.jme3.scene.Spatial;
 import com.jme3.util.clone.Cloner;
 import com.jme3.vt.ProjectPagePacks;
@@ -25,20 +26,48 @@ import java.util.logging.Logger;
 
 /**
  * Render-thread owner. IO and shader discovery use detached geometry and materials only.
+ * Keep the session's bindings across uninterrupted Lit and VT Pages frames.
+ * Editor commands must call beforeSceneTask() before reading or editing the
+ * scene. Parked sessions keep their page pools, but expose the source materials.
  * The ordinary preview survives missing packs. Reopen the preview to rescan after building.
  */
 final class VirtualTexturePreview implements AutoCloseable {
-    private record Binding(Geometry owner, Material material) { }
+    private static final class Binding {
+        final Material original;
+        Material preview;
+
+        Binding(Material original) {
+            this.original = original;
+        }
+    }
 
     private final Map<Geometry, Binding> bindings = new IdentityHashMap<>();
     private final Map<Material, Material> copies = new IdentityHashMap<>();
+    // Published once per activation for read-only property and asset-key queries.
+    private volatile Map<Material, Material> sources;
     private CompletableFuture<Prepared> loading;
     private VirtualTextures session;
-    private Spatial scene;
+    private volatile Spatial scene;
     private Path assetRoot;
     private ViewPort owner;
     private AssetManager loader;
-    private record Prepared(VirtualTextures session, int pageSize) { }
+    private record Prepared(VirtualTextures session, int pageSize, Map<Geometry, Geometry> owners) { }
+    private boolean structureChanged;
+    private boolean checkBindings;
+    private final SceneChangeListener changes = (spatial, change) -> {
+        switch (change) {
+            case ATTACHED, DETACHING -> structureChanged = true;
+            case RENDERING -> {
+                if (spatial instanceof Geometry geometry) {
+                    Binding binding = bindings.get(geometry);
+                    if (binding != null && geometry.getMaterial() != expected(binding)) {
+                        checkBindings = true;
+                    }
+                }
+            }
+            default -> { }
+        }
+    };
     private int frames;
     private volatile String status = "";
     private volatile String label = "";
@@ -49,8 +78,35 @@ final class VirtualTexturePreview implements AutoCloseable {
         pageOverlay = enabled;
     }
 
-    // A diagnostic material has no VT samplers. Hold resident pages while
-    // drawing it, without submitting feedback or touching the source scene.
+    private Material expected(Binding binding) {
+        return session != null && session.isActive() ? binding.preview : binding.original;
+    }
+
+    Material sourceMaterial(Material material) {
+        Map<Material, Material> published = sources;
+        return published == null ? material : published.getOrDefault(material, material);
+    }
+
+    private void recordPreviewBindings() {
+        Map<Material, Material> originals = new IdentityHashMap<>();
+        bindings.forEach((geometry, binding) -> {
+            binding.preview = geometry.getMaterial();
+            if (binding.preview != binding.original && binding.preview != null) {
+                originals.put(binding.preview, binding.original);
+            }
+        });
+        sources = originals;
+    }
+
+    // Only the first editor command in a batch parks the session. Discovery
+    // and warmup already expose ordinary materials.
+    void beforeSceneTask() {
+        if (session != null && session.isActive()) {
+            suspend();
+        }
+    }
+
+    // Detach feedback and keep resident pages during diagnostics or a multi-frame save.
     void suspend() {
         if (session != null && !parked) {
             if (!session.isInitialized()) {
@@ -60,6 +116,10 @@ final class VirtualTexturePreview implements AutoCloseable {
             session.park();
             parked = true;
         }
+    }
+
+    boolean hasScene() {
+        return scene != null;
     }
 
     String label() {
@@ -75,6 +135,8 @@ final class VirtualTexturePreview implements AutoCloseable {
         status = "Loading VT pages";
         label = "VT pending";
         Node snapshot = new Node();
+        Map<Geometry, Geometry> owners = new IdentityHashMap<>();
+        root.addSceneChangeListener(changes);
         root.depthFirstTraversal(spatial -> {
             if (spatial instanceof Geometry geometry && geometry.getMaterial() != null) {
                 Material original = geometry.getMaterial();
@@ -90,7 +152,8 @@ final class VirtualTexturePreview implements AutoCloseable {
                     proxy.addControl(cloner.clone(control));
                 }
                 snapshot.attachChild(proxy);
-                bindings.put(proxy, new Binding(geometry, original));
+                owners.put(proxy, geometry);
+                bindings.put(geometry, new Binding(original));
             }
         });
         loading = CompletableFuture.supplyAsync(() -> {
@@ -99,7 +162,7 @@ final class VirtualTexturePreview implements AutoCloseable {
                 var settings = ProjectPagePacks.settings(directory);
                 vt.setLodBias(ProjectPagePacks.lodBias(settings));
                 vt.discover(snapshot, new TextureCatalog(directory));
-                return new Prepared(vt, ProjectPagePacks.pageSize(settings));
+                return new Prepared(vt, ProjectPagePacks.pageSize(settings), owners);
             } catch (IOException | RuntimeException error) {
                 vt.close();
                 throw new CompletionException(error);
@@ -107,13 +170,17 @@ final class VirtualTexturePreview implements AutoCloseable {
         });
     }
 
-    private boolean current(Spatial root) {
-        for (Binding binding : bindings.values()) {
-            Geometry geometry = binding.owner();
-            if (geometry.getMaterial() != binding.material()
-                    || geometry != root && (!(root instanceof Node parent) || !geometry.hasAncestor(parent))) {
-                return false;
+    private boolean current() {
+        if (structureChanged) {
+            return false;
+        }
+        if (checkBindings) {
+            for (var entry : bindings.entrySet()) {
+                if (entry.getKey().getMaterial() != expected(entry.getValue())) {
+                    return false;
+                }
             }
+            checkBindings = false;
         }
         // GI temporarily binds parameters and restores them after drawing. A
         // revision bump alone must not restart discovery on every editor frame.
@@ -147,13 +214,11 @@ final class VirtualTexturePreview implements AutoCloseable {
         try {
             Prepared prepared = completed.join();
             session = prepared.session();
-            if (!current(root)) {
+            if (!current()) {
                 close();
                 return;
             }
-            Map<Geometry, Geometry> owners = new IdentityHashMap<>();
-            bindings.forEach((proxy, binding) -> owners.put(proxy, binding.owner()));
-            session.adoptPreview(owners);
+            session.adoptPreview(prepared.owners());
             session.configureTerrain(root, prepared.pageSize());
             if (session.hasBindings()) {
                 session.attach(view);
@@ -175,6 +240,7 @@ final class VirtualTexturePreview implements AutoCloseable {
         } finally {
             if (session == null && scene != null) {
                 // A failed or empty catalog needs no per-geometry snapshot.
+                root.removeSceneChangeListener(changes);
                 bindings.clear();
                 copies.clear();
                 label = "Ordinary textures";
@@ -201,20 +267,13 @@ final class VirtualTexturePreview implements AutoCloseable {
         if (loading != null && loading.isDone()) {
             activate(root, view);
         }
-        if (parked) {
-            if (current(root)) {
+        if (session != null && (parked || structureChanged || checkBindings || frames % 30 == 0)) {
+            if (!current()) {
+                close();
+            } else if (parked) {
                 session.resume();
                 parked = false;
                 frames = 0;
-            } else {
-                close();
-            }
-        }
-        if (session != null && ++frames % 30 == 0) {
-            if (current(root)) {
-                status = session.statistics();
-            } else {
-                close();
             }
         }
         // Keep draw failures outside the discovery handler. Retrying a failed
@@ -225,15 +284,29 @@ final class VirtualTexturePreview implements AutoCloseable {
         }
         session.setPageOverlayEnabled(pageOverlay);
         boolean active = session.isActive();
-        session.renderPreview(draw);
-        if (active != session.isActive() || frames == 1) {
+        try {
+            // The attached processor switches once when the cache is ready.
+            // renderPreview() would undo that switch after every draw.
+            draw.run();
+        } catch (RuntimeException | Error failure) {
+            close();
+            throw failure;
+        }
+        if (session.isActive() && sources == null) {
+            recordPreviewBindings();
+        }
+        if (active != session.isActive() || frames % 30 == 0) {
             label = session.isActive() ? "VT active" : "VT pending";
             status = session.statistics();
         }
+        frames++;
     }
 
     @Override
     public void close() {
+        if (scene != null) {
+            scene.removeSceneChangeListener(changes);
+        }
         if (session != null) {
             session.close();
             session = null;
@@ -247,7 +320,10 @@ final class VirtualTexturePreview implements AutoCloseable {
         loader = null;
         bindings.clear();
         copies.clear();
+        sources = null;
         parked = false;
+        structureChanged = false;
+        checkBindings = false;
         frames = 0;
         label = "";
         status = "";

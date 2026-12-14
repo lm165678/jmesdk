@@ -34,6 +34,7 @@ import com.jme3.font.BitmapText;
 import com.jme3.gde.core.Installer;
 import com.jme3.gde.core.assets.AssetData;
 import com.jme3.gde.core.assets.AssetDataObject;
+import com.jme3.gde.core.assets.WorldEditorSupport;
 import com.jme3.gde.core.scene.controller.AbstractCameraController;
 import com.jme3.gde.core.scene.processors.WireProcessor;
 import com.jme3.gde.core.scene.state.NormalViewState;
@@ -48,6 +49,7 @@ import com.jme3.input.controls.MouseAxisTrigger;
 import com.jme3.input.controls.MouseButtonTrigger;
 import com.jme3.light.LightProbe;
 import com.jme3.light.PointLight;
+import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
 import com.jme3.post.WorldSettings;
@@ -57,6 +59,7 @@ import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.world.WorldNode;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.Spatial.CullHint;
 import com.jme3.system.AppSettings;
@@ -71,7 +74,9 @@ import java.awt.event.ActionListener;
 import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URI;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Future;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.netbeans.spi.project.LookupProvider;
@@ -200,6 +205,53 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     private long renderSettingsVersion;
 
     /**
+     * Editor commands see source materials, including saves, undo and copies.
+     * The preview resumes only after the queued commands have drained.
+     * Runnable submissions also pass through this overload in LegacyApplication.
+     */
+    @Override
+    public <V> Future<V> enqueue(Callable<V> command) {
+        return super.enqueue(() -> {
+            vtPreview.beforeSceneTask();
+            return command.call();
+        });
+    }
+
+    /**
+     * Queues viewer settings or detached asset work without interrupting VT.
+     * Use enqueue for anything that reads, changes or copies scene materials.
+     * Both run on the render thread. Never wait for the result on the EDT.
+     * <pre>{@code
+     * // 第一步：仅在独立预览上执行渲染任务，不访问编辑中的模型。
+     * app.enqueuePreviewTask(() -> {
+     *     app.getRenderManager().preloadScene(detachedModel);
+     *     return null;
+     * });
+     * // 第二步：需要读取或编辑场景时改用普通队列，自动恢复原材质。
+     * app.enqueue(() -> geometry.setMaterial(editedMaterial));
+     * }</pre>
+     */
+    public <V> Future<V> enqueuePreviewTask(Callable<V> command) {
+        return super.enqueue(command);
+    }
+
+    /**
+     * Resolve a preview material for editor properties without parking VT.
+     * Outside VT the input is returned unchanged. Read on the scene thread
+     * and queue edits with enqueue so undo records the source material.
+     * <pre>{@code
+     * // 第一步：属性同步时读取模型定义的材质。
+     * Material source = SceneApplication.getSourceMaterial(geometry.getMaterial());
+     * // 第二步：提交修改时使用场景队列。
+     * app.enqueue(() -> geometry.setMaterial(editedMaterial));
+     * }</pre>
+     */
+    public static Material getSourceMaterial(Material material) {
+        SceneApplication app = application;
+        return app == null ? material : app.vtPreview.sourceMaterial(material);
+    }
+
+    /**
      * Reload the open project's render defaults after Apply. IO stays off
      * the EDT and the render thread. A later selection supersedes pending IO.
      * 第一步：项目属性 Build → Render 修改深度预绘制。第二步：应用后刷新当前场景。
@@ -255,7 +307,8 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
 
     /**
      * Temporary 3DViewer preview, initially off. Called on EDT, applied at a
-     * render boundary. Saving or undoing between draws sees ordinary materials.
+     * render boundary. Active bindings persist until a scene command, a
+     * diagnostic view, a scene change or shutdown restores ordinary materials.
      * VT Pages temporarily requests preview even when this flag is off.
      * Without usable page packs the original materials remain active.
      * <pre>
@@ -269,7 +322,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     public void setVtPreviewEnabled(boolean enabled) {
         vtPreviewEnabled = enabled;
         if (!enabled) {
-            enqueue(() -> {
+            enqueuePreviewTask(() -> {
                 if (!vtPageOverlay) {
                     vtPreview.close();
                 }
@@ -488,7 +541,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                 java.awt.EventQueue.invokeLater(() -> owner.getDataObject().setModified(true));
             }
         }
-        enqueue(() -> {
+        enqueuePreviewTask(() -> {
             if (owner != currentSceneRequest || owner == null) {
                 return null;
             }
@@ -598,7 +651,16 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             viewPort.removeProcessor(editorToolDepth);
             viewPort.addProcessor(editorToolDepth);
         }
-        if (litPreview && (vtPreviewEnabled || vtPageOverlay) && request != null && request.getManager() != null) {
+        boolean useVt = litPreview && (vtPreviewEnabled || vtPageOverlay)
+                && request != null && request.getManager() != null;
+        // A world save can capture different objects on successive updates.
+        // Leave the original materials bound until the last snapshot is safe.
+        if (useVt && previewRoot instanceof WorldNode && request.getDataObject() instanceof AssetDataObject asset
+                && WorldEditorSupport.pendingSave(asset) != null) {
+            vtPreview.suspend();
+            useVt = false;
+        }
+        if (useVt) {
             var folder = request.getManager().getAssetFolder();
             var directory = folder == null ? null : org.openide.filesystems.FileUtil.toFile(folder);
             vtPreview.setPageOverlay(vtPageOverlay);
@@ -1078,6 +1140,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                 }
                 previewProcessor.prepareFrame();
                 if (hidden) {
+                    vtPreview.beforeSceneTask();
                     renderBackgroundPreviews(tpf);
                     getStateManager().postRender();
                     return;
@@ -1367,7 +1430,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             return false;
         }
         if (request != null && request.getDataObject() instanceof AssetDataObject worldAsset) {
-            var pending = com.jme3.gde.core.assets.WorldEditorSupport.pendingSave(worldAsset);
+            var pending = WorldEditorSupport.pendingSave(worldAsset);
             if (pending != null) {
                 savingSceneBeforeClose = true;
                 pending.whenComplete((value, failure) -> java.awt.EventQueue.invokeLater(
@@ -1401,8 +1464,8 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     private void saveBeforeClose(SceneRequest request, SceneRequest next) {
         savingSceneBeforeClose = true;
         if (request.getDataObject() instanceof AssetDataObject worldAsset
-                && com.jme3.gde.core.assets.WorldEditorSupport.isWorld(worldAsset)) {
-            com.jme3.gde.core.assets.WorldEditorSupport.save(worldAsset).whenComplete((value, failure) ->
+                && WorldEditorSupport.isWorld(worldAsset)) {
+            WorldEditorSupport.save(worldAsset).whenComplete((value, failure) ->
                     java.awt.EventQueue.invokeLater(() -> finishSaveBeforeClose(request, next, failure)));
             return;
         }
@@ -1640,6 +1703,27 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             flushEditorCollision();
             physicsPreviewAsset = null;
         }
+    }
+
+    /**
+     * Restores temporary scene state before a J3O export or world snapshot.
+     * Direct save callers must also respect the editor render thread.
+     * 第一步：在场景线程调用 prepareSceneForSave(asset)。
+     * 第二步：在同一任务内导出原场景，下次绘制时自动恢复预览。
+     *
+     * @throws IOException if a worker tries to save the live VT preview
+     */
+    public static void prepareSceneForSave(DataObject asset) throws IOException {
+        SceneApplication app = application;
+        SceneRequest request = app == null ? null : app.currentSceneRequest;
+        if (request != null && asset != null && request.getDataObject() == asset
+                && app.vtPreview.hasScene()) {
+            if (!app.isOgl()) {
+                throw new IOException("Save the scene on the editor render thread to restore VT materials.");
+            }
+            app.vtPreview.beforeSceneTask();
+        }
+        resetPhysicsBeforeSave(asset);
     }
 
     /**

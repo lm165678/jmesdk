@@ -283,7 +283,7 @@ final class AssetInspector extends JPanel {
                     var processor = new com.jme3.vt.VirtualTextures(source, 16, 8, true);
                     try {
                         processor.discover(copy, catalog);
-                        app.enqueue(() -> {
+                        app.enqueuePreviewTask(() -> {
                             if (generation != ticket) {
                                 processor.close();
                                 return null;
@@ -397,7 +397,7 @@ final class AssetInspector extends JPanel {
             if (app == null) {
                 app = SceneApplication.getApplication();
             }
-            app.enqueue(() -> {
+            app.enqueuePreviewTask(() -> {
                 if (generation == ticket) {
                     try {
                         action.run();
@@ -467,7 +467,7 @@ final class AssetInspector extends JPanel {
         clips.removeAllItems();
         resetView();
         if (app != null) {
-            app.enqueue(() -> {
+            app.enqueuePreviewTask(() -> {
                 if (model != null) {
                     model.close();
                     model = null;

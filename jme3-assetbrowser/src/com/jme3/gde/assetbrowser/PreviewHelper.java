@@ -121,7 +121,7 @@ public class PreviewHelper {
         box.setMaterial(mat);
         PreviewListener listener = new PreviewListener(assetManager, mat.getAssetName().split("\\.")[0], widget);
         SceneApplication.getApplication().addSceneListener(listener);
-        SceneApplication.getApplication().enqueue(() -> {
+        SceneApplication.getApplication().enqueuePreviewTask(() -> {
             SceneApplication.getApplication().getRenderManager().preloadScene(box);
             java.awt.EventQueue.invokeLater(() -> {
                 MikktspaceTangentGenerator.generate(box);
@@ -130,6 +130,7 @@ public class PreviewHelper {
                 request.getCameraRequest().setLookAt(previewLookAt, Vector3f.UNIT_Y);
                 SceneApplication.getApplication().createPreview(request);
             });
+            return null;
         });
         return IconList.asset;
     }
@@ -182,7 +183,7 @@ public class PreviewHelper {
 
         PreviewListener listener = new PreviewListener(assetManager, asset.split("\\.")[0], widget);
         SceneApplication.getApplication().addSceneListener(listener);
-        SceneApplication.getApplication().enqueue(() -> {
+        SceneApplication.getApplication().enqueuePreviewTask(() -> {
             SceneApplication.getApplication().getRenderManager().preloadScene(spatial);
             java.awt.EventQueue.invokeLater(() -> {
                 PreviewRequest request = new PreviewRequest(listener, spatial, PREVIEW_SIZE, PREVIEW_SIZE);
@@ -190,6 +191,7 @@ public class PreviewHelper {
                 request.getCameraRequest().setLookAt(previewLookAt, Vector3f.UNIT_Y);
                 SceneApplication.getApplication().createPreview(request);
             });
+            return null;
         });
         return IconList.asset;
     }

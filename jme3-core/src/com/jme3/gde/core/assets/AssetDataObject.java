@@ -315,7 +315,7 @@ public class AssetDataObject extends MultiDataObject {
             logger.log(Level.WARNING, "Trying to write asset failed, asset data null!\nImport failed?");
             return;
         }
-        SceneApplication.resetPhysicsBeforeSave(this);
+        SceneApplication.prepareSceneForSave(this);
         if (this instanceof BinaryModelDataObject binary && this.savable instanceof com.jme3.scene.Spatial model
                 && org.openide.filesystems.FileUtil.toFile(getPrimaryFile()) != null) {
             AnimationEditorSupport.saveSnapshot(binary, model, queuedSaveProgress.get());

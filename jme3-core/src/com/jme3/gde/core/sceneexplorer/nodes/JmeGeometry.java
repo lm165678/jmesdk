@@ -217,6 +217,7 @@ public class JmeGeometry extends JmeSpatial implements MaterialChangeListener {
     }
 
     public String getKey() {
-        return geom.getMaterial().getAssetName();
+        Material material = SceneApplication.getSourceMaterial(geom.getMaterial());
+        return material == null ? null : material.getAssetName();
     }
 }

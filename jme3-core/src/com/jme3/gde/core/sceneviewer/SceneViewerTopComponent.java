@@ -112,7 +112,7 @@ public final class SceneViewerTopComponent extends TopComponent {
         }
 
         addMouseWheelListener((final MouseWheelEvent e) -> {
-            SceneApplication.getApplication().enqueue(new Callable<Void>() {
+            SceneApplication.getApplication().enqueuePreviewTask(new Callable<Void>() {
                 @Override
                 public Void call() throws Exception {
                     String action;
@@ -143,7 +143,7 @@ public final class SceneViewerTopComponent extends TopComponent {
                                     owner, SceneViewerTopComponent.this))) {
                         return;
                     }
-                    app.enqueue(() -> {
+                    app.enqueuePreviewTask(() -> {
                         if (app.getActiveCameraController() != null) {
                             app.getActiveCameraController().resetInputState();
                         }
@@ -179,7 +179,7 @@ public final class SceneViewerTopComponent extends TopComponent {
                 if (evt.isControlDown() || evt.isAltDown() || evt.isMetaDown()) {
                     return;
                 }
-                SceneApplication.getApplication().enqueue(() -> {
+                SceneApplication.getApplication().enqueuePreviewTask(() -> {
                     int code = AwtKeyInput.convertAwtKey(evt.getKeyCode());
                     KeyInputEvent keyEvent = new KeyInputEvent(code, evt.getKeyChar(), true, false);
                     keyEvent.setTime(evt.getWhen());
@@ -192,7 +192,7 @@ public final class SceneViewerTopComponent extends TopComponent {
 
             @Override
             public void keyReleased(final KeyEvent evt) {
-                SceneApplication.getApplication().enqueue(() -> {
+                SceneApplication.getApplication().enqueuePreviewTask(() -> {
                     int code = AwtKeyInput.convertAwtKey(evt.getKeyCode());
                     KeyInputEvent keyEvent = new KeyInputEvent(code, evt.getKeyChar(), false, false);
                     keyEvent.setTime(evt.getWhen());
@@ -264,7 +264,7 @@ public final class SceneViewerTopComponent extends TopComponent {
     }
 
     private void resetGuideInput() {
-        app.enqueue(() -> {
+        app.enqueuePreviewTask(() -> {
             if (app.getActiveCameraController() != null) {
                 app.getActiveCameraController().resetInputState();
             }
@@ -490,7 +490,7 @@ public final class SceneViewerTopComponent extends TopComponent {
             int level = choice < 2 ? -1 : choice - 2;
             boolean colors = choice != 1;
             float cell = ((Number) cellSize.getValue()).floatValue();
-            app.enqueue(() -> {
+            app.enqueuePreviewTask(() -> {
                 debugPreview.setSdfOptions(level, colors, cell);
                 return null;
             });
@@ -504,7 +504,7 @@ public final class SceneViewerTopComponent extends TopComponent {
             cellLabel.setVisible(global);
             cellSize.setVisible(global);
             jToolBar1.revalidate();
-            app.enqueue(() -> {
+            app.enqueuePreviewTask(() -> {
                 debugPreview.setMode(mode);
                 app.setPreviewMaterialMode(mode.usesLitPath(), mode == Mode.VtPages);
                 app.configureEditorPostProcessing("Lit", mode.usesLitPath() ? 1 : 0);
@@ -512,7 +512,7 @@ public final class SceneViewerTopComponent extends TopComponent {
             });
         });
         javax.swing.JButton refresh = new javax.swing.JButton("Refresh");
-        refresh.addActionListener(event -> app.enqueue(() -> {
+        refresh.addActionListener(event -> app.enqueuePreviewTask(() -> {
             debugPreview.refresh();
             return null;
         }));

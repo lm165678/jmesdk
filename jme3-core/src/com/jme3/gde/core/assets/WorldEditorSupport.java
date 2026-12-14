@@ -231,7 +231,7 @@ public final class WorldEditorSupport {
             try {
                 SceneApplication.getApplication().flushEditorCollision();
                 SceneApplication.getApplication().saveEditorDisplayOutput(data);
-                SceneApplication.resetPhysicsBeforeSave(data);
+                SceneApplication.prepareSceneForSave(data);
                 workspace.session.requestSave().whenComplete((value, failure) -> {
                     if (failure == null) {
                         result.complete(null);
