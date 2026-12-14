@@ -1,7 +1,7 @@
 ## 2026-12-14 Asset Browser virtual textures
 
-Use the SDK changes based on `0a2faed44991` with the engine changes based on
-`eeb90a6b69b7`. The local engine module list and dependency verification
+Use SDK `d223e146042f` with engine `e756264ba8e2`.
+The local engine module list and dependency verification
 include jme3-virtual-texturing and its generated shader resources.
 See the engine's `docs/virtual-texturing/VT_IMPLEMENTATION.md` for the
 runtime APIs, performance tables and caveats.
