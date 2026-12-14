@@ -196,6 +196,17 @@ public final class TerrainEditorTopComponent extends TopComponent implements Sce
         rebuild.setPreferredSize(new java.awt.Dimension(120, 32));
         rebuild.addActionListener(event -> resizeTerrain(rebuild));
         actions.add(rebuild);
+        JButton streaming = new JButton("RVT / AVT…");
+        streaming.setPreferredSize(new java.awt.Dimension(120, 32));
+        streaming.addActionListener(event -> {
+            TerrainEditorController controller = editorController;
+            SceneRequest request = currentRequest;
+            if (controller != null && request != null) {
+                TerrainStreamingPanel.open(this, controller, request,
+                        () -> editorController == controller && currentRequest == request);
+            }
+        });
+        actions.add(streaming);
         exit.setToolTipText(exit.getText());
         rebuild.setToolTipText(rebuild.getText());
         // Keep the tool list on the left and scroll it independently in a short dock.

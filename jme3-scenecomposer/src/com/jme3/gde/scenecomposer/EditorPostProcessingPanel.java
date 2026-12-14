@@ -63,6 +63,14 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
             EditorMessages.text("PostGameDisplayOutputSdr"),
             EditorMessages.text("PostGameDisplayOutputHdr")
         });
+        String gameVtKey = com.jme3.post.WorldSettings.GAME_VIRTUAL_TEXTURES;
+        JComboBox<String> gameVt = new JComboBox<>(new String[]{
+            EditorMessages.text("PostVtProject"), EditorMessages.text("PostVtOn"), EditorMessages.text("PostVtOff")
+        });
+        inputs.put(gameVtKey, gameVt);
+        defaults.put(gameVtKey, 0d);
+        row(global, gameVtKey, gameVt);
+        gameVt.addActionListener(event -> send(gameVtKey, gameVt.getSelectedIndex()));
         inputs.put("GameDisplayOutput", gameOutput);
         defaults.put("GameDisplayOutput", (double) DisplayOutput.Sdr.ordinal());
         gameOutput.setSelectedIndex(DisplayOutput.Sdr.ordinal());

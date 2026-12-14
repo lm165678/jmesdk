@@ -1,3 +1,24 @@
+## 2026-12-14 Project VT and terrain streaming controls
+
+- Java SE project Properties > Build > Virtual Textures stores the
+  project defaults in `VT/project.properties` under the asset root.
+  Changing page size and applying stages a rebuild of existing packs
+  off the EDT. Check that the source assets are present. Reopen active
+  previews after changing packs. Asset Browser uses the project page size.
+  Keep the VT module and its service provider resource in the game runtime.
+- SceneComposer has separate VT preview and Game virtual textures settings.
+  Save the latter to the J3O with the scene settings. Use Terrain Editor >
+  RVT / AVT for an eligible normalized surface slot and optional separate
+  source subtree. Save and restart preview. See TerrainStreamingPanel and
+  the engine's VirtualTerrain and TestVirtualWorld for the coordinate rules.
+- Isolated javac checks passed. A standalone visible 1600x900 OpenGL/AWT
+  harness used the preview twice with 65 page sources and one adaptive
+  surface and checked material restoration. The canvas logged an SDL
+  initialization warning for the sRGB query. No SDK build, installation,
+  packaging or IDE launch. The user builds the SDK. Verify the actual
+  project panel, Apply/OK and error handling, asset actions, terrain save
+  and reopen, game launch and deployment in the integrated IDE.
+
 ## 2026-12-14 Engine material and terrain update
 
 Pair SDK `72ab29045f7d` with engine `f740689cf136`.

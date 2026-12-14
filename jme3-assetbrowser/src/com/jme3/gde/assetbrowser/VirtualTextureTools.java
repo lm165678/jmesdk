@@ -2,6 +2,7 @@ package com.jme3.gde.assetbrowser;
 
 import com.jme3.gde.core.assets.ProjectAssetManager;
 import com.jme3.vt.PagePack;
+import com.jme3.vt.ProjectPagePacks;
 import com.jme3.vt.TextureCatalog;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -56,7 +57,7 @@ final class VirtualTextureTools {
             }
             for (Path path : paths) {
                 try {
-                    if (PagePack.build(path)) {
+                    if (ProjectPagePacks.build(root.toPath(), path)) {
                         built++;
                     } else {
                         reused++;

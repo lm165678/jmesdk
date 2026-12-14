@@ -7,6 +7,7 @@ import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.vt.ProjectPagePacks;
 import com.jme3.vt.TextureCatalog;
 import com.jme3.vt.VirtualTextures;
 import java.io.IOException;
@@ -27,12 +28,13 @@ final class VirtualTexturePreview implements AutoCloseable {
     }
 
     private final Map<Geometry, Binding> bindings = new IdentityHashMap<>();
-    private CompletableFuture<VirtualTextures> loading;
+    private CompletableFuture<Prepared> loading;
     private VirtualTextures session;
     private Spatial scene;
     private Path assetRoot;
     private ViewPort owner;
     private AssetManager loader;
+    private record Prepared(VirtualTextures session, int pageSize) { }
     private int frames;
     private volatile String status = "";
 
@@ -63,8 +65,10 @@ final class VirtualTexturePreview implements AutoCloseable {
         loading = CompletableFuture.supplyAsync(() -> {
             VirtualTextures vt = new VirtualTextures(assets, 32, 16, true);
             try {
+                var settings = ProjectPagePacks.settings(directory);
+                vt.setLodBias(ProjectPagePacks.lodBias(settings));
                 vt.discover(snapshot, new TextureCatalog(directory));
-                return vt;
+                return new Prepared(vt, ProjectPagePacks.pageSize(settings));
             } catch (IOException | RuntimeException error) {
                 vt.close();
                 throw new CompletionException(error);
@@ -88,7 +92,8 @@ final class VirtualTexturePreview implements AutoCloseable {
         }
         if (loading != null && loading.isDone()) {
             try {
-                session = loading.join();
+                Prepared prepared = loading.join();
+                session = prepared.session();
                 Map<Geometry, Geometry> owners = new IdentityHashMap<>();
                 for (var entry : bindings.entrySet()) {
                     if (!entry.getValue().current()) {
@@ -99,6 +104,7 @@ final class VirtualTexturePreview implements AutoCloseable {
                     owners.put(entry.getKey(), entry.getValue().owner());
                 }
                 session.adoptPreview(owners);
+                session.configureTerrain(root, prepared.pageSize());
                 session.attach(view);
             } catch (CompletionException failure) {
                 status = "VT unavailable";
@@ -131,7 +137,7 @@ final class VirtualTexturePreview implements AutoCloseable {
             session.close();
             session = null;
         } else if (loading != null) {
-            loading.thenAccept(VirtualTextures::close);
+            loading.thenAccept(prepared -> prepared.session().close());
         }
         loading = null;
         scene = null;
