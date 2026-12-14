@@ -1,3 +1,29 @@
+## 2026-12-15 Animation editor Rig / IK
+
+Pair engine `04c739b1ccbf` with SDK `32c3fd1fd756`. Read
+`docs/ANIMATION_RIG_IK.md` for authoring and the loadModel example.
+
+- The original five tabs remain. Rig / IK docks the live preview above the
+  ordered constraint list between the skeleton and inspector. The editor
+  supports draggable Target and Pole handles, shared parameters, undo/redo,
+  temporary prop previews and imported/exported CharacterRig J3O snapshots.
+  Save J3O embeds the draft. Reapplying preview clears temporary props.
+  Linked instances can own different rigs and driving graphs in each scene.
+- Ran `tools/verify-animation-editor.ps1 -SkipConversion -Rig -Preview -Layers`
+  with an asset root and `-Model Models/FuturisticRobot/Idle.j3o`. Isolated
+  javac, headless editor, native AWT, OpenGL, layer and rig checks passed.
+  The optional rig fixture expects a joint ending in LeftHand. It loads a copy,
+  writes a test snapshot, reloads through loadModel and checks hand placement
+  (error 1.61e-7 model units). Also tested repeated docking, two handle drags,
+  undo/redo, order/delete, temporary attachment cycles and clearing, and a
+  clipless saveSnapshot round trip. The diagnostic image under
+  `build/animation-smoke/rig/robot-ik.png` combines the tested Swing tabs
+  with the preview's OpenGL framebuffer.
+- No product launch, build, export or installation. Native NetBeans drag
+  delivery and the complete Save J3O workflow in a running world editor
+  remain product checks. The user owns those builds. Minie physics blending
+  and an advanced control graph are later design stages.
+
 ## 2026-12-15 Viewer diagnostics, VT fallback and minimizing
 
 Pair engine `489db93ceece` with SDK `3b3aa0c372c4`.
