@@ -48,6 +48,7 @@ import com.jme3.gde.materialdefinition.fileStructure.ShaderNodeBlock;
 import com.jme3.gde.materialdefinition.fileStructure.leaves.InputMappingBlock;
 import com.jme3.gde.materialdefinition.fileStructure.leaves.MappingBlock;
 import com.jme3.gde.core.editor.icons.Icons;
+import com.jme3.gde.materialdefinition.utils.GBufferOutputNode;
 import com.jme3.gde.materialdefinition.utils.MaterialUtils;
 import com.jme3.material.Material;
 import com.jme3.shader.Shader;
@@ -109,6 +110,7 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
     private JMenuItem vertexOutputItem;
     private JMenuItem pixelOutputItem;
     private JMenuItem gBufferOutputItem;
+    private JMenuItem gBufferNormalItem;
     private boolean deferredTechnique;
     private String currentTechniqueName;
     private BackdropPanel backDrop = new BackdropPanel();
@@ -728,8 +730,10 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
         boolean hasTechnique = getCurrentTechniqueName() != null;
         vertexOutputItem.setEnabled(hasTechnique && vertexOutput == null);
         pixelOutputItem.setEnabled(hasTechnique && !deferredTechnique && fragmentOutput == null);
-        gBufferOutputItem.setEnabled(hasTechnique && deferredTechnique
-                && getEditorParent() instanceof MatDefEditorlElement editor && !editor.hasGBufferOutput());
+        boolean allowWriter = hasTechnique && deferredTechnique
+                && getEditorParent() instanceof MatDefEditorlElement editor && !editor.hasGBufferOutput();
+        gBufferOutputItem.setEnabled(allowWriter);
+        gBufferNormalItem.setEnabled(allowWriter);
         outputColorItem.setVisible(fragmentOutput != null);
     }
 
@@ -1677,10 +1681,20 @@ public class ShaderNodeDiagram extends Diagram implements ComponentListener {
         gBufferOutputItem = createMenuItem("GBufferOutput", Icons.frag);
         gBufferOutputItem.addActionListener(event -> {
             if (getEditorParent() instanceof MatDefEditorlElement editor) {
-                editor.addGBufferOutput(clickLoc);
+                editor.addGBufferOutput(clickLoc, false);
             }
         });
         contextMenu.add(gBufferOutputItem);
+        gBufferNormalItem = createMenuItem(GBufferOutputNode.WORLD_NORMAL, Icons.frag);
+        gBufferNormalItem.setToolTipText("Write a world normal to gbuffer1.xyz and a separate value to .w. "
+                + "Declare GBufferNormal WorldSpace on compatible custom materials for post-processing.");
+        gBufferNormalItem.putClientProperty("shader.search.aliases", "world normal FS fragment GBuffer RT1");
+        gBufferNormalItem.addActionListener(event -> {
+            if (getEditorParent() instanceof MatDefEditorlElement editor) {
+                editor.addGBufferOutput(clickLoc, true);
+            }
+        });
+        contextMenu.add(gBufferNormalItem);
         contextMenu.addPopupMenuListener(new PopupMenuListener() {
             @Override
             public void popupMenuWillBecomeVisible(PopupMenuEvent event) {

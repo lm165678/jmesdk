@@ -736,7 +736,7 @@ public final class MatDefEditorlElement extends JPanel implements
             ShaderNodeConstants.setValue(node, constant, constant.initialValue());
         }
         if (GBufferOutputNode.isWriter(node)) {
-            throw new IOException("Use Add GBufferOutput on a GBuffer technique to add its output writer.");
+            throw new IOException("Use the GBuffer technique's output menu to add its single writer.");
         }
         MatDefBlock material = obj.getEditableFile().getMatDefStructure();
         BuiltinShaderNodeAssets.addSkinningDefaults(material, getTechnique(), node, definition);
@@ -787,10 +787,10 @@ public final class MatDefEditorlElement extends JPanel implements
     }
 
     /**
-     * 第一步：打开 GBuffer Technique。第二步：右键添加 GBufferOutput。
-     * 第三步：将打包后的 vec4 数据连到 gbuffer0 到 gbuffer4，再保存。
+     * 第一步：打开 GBuffer Technique。第二步：右键选择 GBufferOutput 或 GBufferWorldNormal。
+     * 第三步：原始输出接五组 vec4，世界法线输出单独连接 worldNormal 和 gbuffer1W。
      */
-    void addGBufferOutput(Point location) {
+    void addGBufferOutput(Point location, boolean worldNormal) {
         EditableMatDefFile file = obj.getEditableFile();
         TechniqueBlock technique = file.getCurrentTechnique();
         if (technique == null || !PbrDeferredTechnique.isGBuffer(technique) || hasGBufferOutput()) {
@@ -800,7 +800,7 @@ public final class MatDefEditorlElement extends JPanel implements
             file.runGraphEdit(() -> {
                 try {
                     GBufferOutputNode.add(getAssetManager(), getAssetManager().getAssetFolder(),
-                            file.getMatDefStructure(), technique);
+                            file.getMatDefStructure(), technique, worldNormal);
                 } catch (IOException failure) {
                     throw new UncheckedIOException(failure.getMessage(), failure);
                 }

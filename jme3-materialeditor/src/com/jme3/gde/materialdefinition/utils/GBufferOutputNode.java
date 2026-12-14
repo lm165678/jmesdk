@@ -20,6 +20,9 @@ import org.openide.filesystems.FileObject;
 /** A single MRT terminal for a material-owned deferred surface technique. */
 public final class GBufferOutputNode {
     private static final String SHADING_PARAMETER = "DeferredShadingId";
+    public static final String WORLD_NORMAL = "GBufferWorldNormal";
+    private static final String WORLD_NORMAL_PATH =
+            "Common/MatDefs/ShaderNodes/Deferred/" + WORLD_NORMAL + ".j3sn";
 
     private GBufferOutputNode() {
     }
@@ -31,6 +34,7 @@ public final class GBufferOutputNode {
         String name = node.getDefinition().getName();
         String path = node.getDefinition().getPath();
         return "GBufferOutput".equals(name)
+                || WORLD_NORMAL.equals(name) && WORLD_NORMAL_PATH.equals(path)
                 || "PbrSurfaceOutput".equals(name) && path != null && path.endsWith("/PbrSurfaceOutput.j3sn");
     }
 
@@ -45,6 +49,19 @@ public final class GBufferOutputNode {
      */
     public static ShaderNodeBlock add(AssetManager assets, FileObject folder,
             MatDefBlock material, TechniqueBlock technique) throws IOException {
+        return add(assets, folder, material, technique, false);
+    }
+
+    /**
+     * 第一步：在自定义 GBuffer 图中添加 GBufferWorldNormal 作为唯一输出。
+     * 第二步：连接 worldNormal 和可选的 gbuffer1W，其余记录按模型布局连接。
+     * 第三步：所有变体均写入世界法线时，在材质顶层声明 GBufferNormal WorldSpace
+     * 以允许后处理复用。切回其他布局前移除该声明。
+     * The raw terminal remains the default. Neither terminal changes the
+     * material-wide layout declaration on behalf of other techniques.
+     */
+    public static ShaderNodeBlock add(AssetManager assets, FileObject folder,
+            MatDefBlock material, TechniqueBlock technique, boolean worldNormal) throws IOException {
         int techniqueIndex = material.getTechniques().indexOf(technique);
         if (!PbrDeferredTechnique.isGBuffer(technique) || techniqueIndex < 0
                 || technique.getVertexShader() != null || technique.getFragmentShader() != null) {
@@ -62,7 +79,7 @@ public final class GBufferOutputNode {
             throw new IOException("The engine expects DeferredShadingId to be an Int material parameter");
         }
 
-        ShaderNodeBlock terminal = create(assets, folder, technique);
+        ShaderNodeBlock terminal = create(assets, folder, technique, worldNormal);
         MatDefBlock candidate = parse(material.toString());
         TechniqueBlock candidateTechnique = candidate.getTechniques().get(techniqueIndex);
         candidateTechnique.addFragmentShaderNode(terminal);
@@ -91,13 +108,19 @@ public final class GBufferOutputNode {
     }
 
     static ShaderNodeBlock create(AssetManager assets, FileObject folder, TechniqueBlock technique) throws IOException {
-        String path = BuiltinShaderNodeAssets.provisionGBufferOutput(folder);
+        return create(assets, folder, technique, false);
+    }
+
+    private static ShaderNodeBlock create(AssetManager assets, FileObject folder,
+            TechniqueBlock technique, boolean worldNormal) throws IOException {
+        String path = worldNormal ? WORLD_NORMAL_PATH : BuiltinShaderNodeAssets.provisionGBufferOutput(folder);
         List<ShaderNodeDefinition> definitions = assets.loadAsset(new ShaderNodeDefinitionKey(path));
         ShaderNodeBlock terminal = new ShaderNodeBlock(definitions.getFirst(), path);
-        String name = "GBufferOutput";
+        String base = definitions.getFirst().getName();
+        String name = base;
         int index = 2;
         while (technique.getShaderNodes().stream().map(ShaderNodeBlock::getName).toList().contains(name)) {
-            name = "GBufferOutput" + index++;
+            name = base + index++;
         }
         terminal.setName(name);
         return terminal;

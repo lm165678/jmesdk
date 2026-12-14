@@ -34,6 +34,7 @@ package com.jme3.gde.materialdefinition.editor;
 import com.jme3.asset.AssetKey;
 import com.jme3.asset.DesktopAssetManager;
 import com.jme3.asset.ShaderNodeDefinitionKey;
+import com.jme3.asset.plugins.ClasspathLocator;
 import com.jme3.asset.plugins.FileLocator;
 import com.jme3.gde.core.editor.nodes.Connection;
 import com.jme3.gde.core.editor.nodes.NodeEditor;
@@ -45,6 +46,7 @@ import com.jme3.gde.materialdefinition.fileStructure.leaves.InputMappingBlock;
 import com.jme3.gde.materialdefinition.fileStructure.leaves.OutputMappingBlock;
 import com.jme3.gde.materialdefinition.fileStructure.MatDefBlock;
 import com.jme3.gde.materialdefinition.fileStructure.TechniqueBlock;
+import com.jme3.gde.materialdefinition.utils.GBufferOutputNode;
 import com.jme3.material.MaterialDef;
 import com.jme3.material.plugins.J3MLoader;
 import com.jme3.material.plugins.ShaderNodeDefinitionLoader;
@@ -78,6 +80,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class ShaderGraphDiagramTest {
@@ -498,6 +501,61 @@ final class ShaderGraphDiagramTest {
     }
 
     @Test
+    void worldNormalWriterSurvivesReopeningAndRejectsASecondTerminal() throws Exception {
+        String source = """
+                MaterialDef Test {
+                    GBufferNormal WorldSpace
+                    ShadingId 7
+                    MaterialParameters {
+                        Vector3 Normal
+                        Float Weight
+                    }
+                    Technique GBuffer {
+                        LightModel DeferredSurface
+                        WorldParameters {
+                            WorldViewProjectionMatrix
+                        }
+                        VertexShaderNodes {
+                            ShaderNode Transform {
+                                Definition: TransformPosition: Common/MatDefs/ShaderNodes/Basic/TransformPosition.j3sn
+                                InputMappings {
+                                    inputPosition = Attr.inPosition
+                                    transformsMatrix = WorldParam.WorldViewProjectionMatrix
+                                }
+                                OutputMappings {
+                                    Global.position = outPosition
+                                }
+                            }
+                        }
+                        FragmentShaderNodes {
+                        }
+                    }
+                }
+                """;
+        DesktopAssetManager manager = new DesktopAssetManager(false);
+        manager.registerLocator("/", ClasspathLocator.class);
+        manager.registerLoader(ShaderNodeDefinitionLoader.class, "j3sn");
+        MatDefBlock material = new MatDefBlock(BlockLanguageParser.parse(
+                new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))).getFirst());
+        TechniqueBlock technique = material.getTechniques().getFirst();
+        ShaderNodeBlock node = GBufferOutputNode.add(manager, null, material, technique, true);
+        node.addInputMapping(new InputMappingBlock("worldNormal", "Normal", null, null,
+                node.getName(), "MatParam", null));
+        node.addInputMapping(new InputMappingBlock("gbuffer1W", "Weight", null, null,
+                node.getName(), "MatParam", null));
+        byte[] text = material.toString().getBytes(StandardCharsets.UTF_8);
+        MatDefBlock reopened = new MatDefBlock(BlockLanguageParser.parse(new ByteArrayInputStream(text)).getFirst());
+        TechniqueBlock saved = reopened.getTechniques().getFirst();
+        ShaderNodeBlock output = saved.getFragmentShaderNodes().getFirst();
+        assertTrue(GBufferOutputNode.isWriter(output));
+        assertEquals(2, output.getInputs().size());
+        assertThrows(java.io.IOException.class, () -> GBufferOutputNode.add(manager, null, reopened, saved));
+        MaterialDef loaded = new J3MLoader().loadMaterialDef(BlockLanguageParser.parse(
+                new ByteArrayInputStream(text)), manager, new AssetKey<>("NormalTest.j3md"));
+        assertTrue(loaded.hasGBufferWorldNormal());
+    }
+
+    @Test
     void keepsOneStageOutputPerTypeAndRetainsLegacyLayoutKeys() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             TestDiagram graph = new TestDiagram();
@@ -510,9 +568,11 @@ final class ShaderGraphDiagramTest {
             assertTrue(pixelItem.getClientProperty("shader.search.aliases").toString().contains("PixelShaderOutput"));
             assertTrue(pixelItem.getClientProperty("shader.search.aliases").toString().contains("PixelShaderOutput"));
             JMenuItem gBufferItem = graph.outputMenu("GBufferOutput");
+            JMenuItem normalItem = graph.outputMenu("GBufferWorldNormal");
             assertTrue(vertexItem.isEnabled());
             assertTrue(pixelItem.isEnabled());
             assertFalse(gBufferItem.isEnabled());
+            assertFalse(normalItem.isEnabled());
             vertexItem.doClick(0);
             assertFalse(vertexItem.isEnabled());
             assertTrue(pixelItem.isEnabled());
@@ -520,12 +580,15 @@ final class ShaderGraphDiagramTest {
             assertFalse(pixelItem.isEnabled());
             ShaderOutputPanel vertex = assertInstanceOf(ShaderOutputPanel.class, graph.comment("VSOutput"));
             ShaderOutputPanel pixel = assertInstanceOf(ShaderOutputPanel.class, graph.comment("FSOutput"));
-            assertEquals("VertexShaderOutput", ((JLabel) vertex.getComponent(0)).getText());
-            assertEquals("FragmentShaderOutput", ((JLabel) pixel.getComponent(0)).getText());
+            assertTrue(java.util.Arrays.stream(vertex.getComponents())
+                    .anyMatch(child -> child instanceof JLabel label && "VertexShaderOutput".equals(label.getText())));
+            assertTrue(java.util.Arrays.stream(pixel.getComponents())
+                    .anyMatch(child -> child instanceof JLabel label && "FragmentShaderOutput".equals(label.getText())));
 
             graph.clear();
             graph.setCurrentTechniqueName("GBuffer");
             graph.setStageOutputs(new ShaderOutputPanel(Shader.ShaderType.Vertex), null, true);
+            assertEquals(gBufferItem.isEnabled(), normalItem.isEnabled());
             assertFalse(vertexItem.isEnabled());
             assertFalse(pixelItem.isEnabled());
             assertNull(graph.comment("FSOutput"));

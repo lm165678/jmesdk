@@ -1,3 +1,17 @@
+## 2026-12-15 GBufferWorldNormal fragment terminal
+
+- On a custom GBuffer / DeferredSurface graph with no output writer,
+  right-click GBufferWorldNormal. Connect signed worldNormal and optional
+  gbuffer1W. The engine provides the node asset. GBufferOutput remains
+  available for arbitrary layouts. Both use the same graph edit transaction.
+- Add `GBufferNormal WorldSpace` at MaterialDef scope only if all variants
+  use that layout. Remove it before switching to an incompatible layout.
+  It is an explicit author decision and is preserved during editor saves.
+- Targeted javac and two isolated checks passed for the menu, round-trip
+  of both input connections, loader and duplicate output rejection. Engine
+  examples verified both backends. No SDK build, installation or launch.
+  Verify the full IDE workflow and undo/redo on the user's next SDK build.
+
 ## 2026-12-14 Project VT and terrain streaming controls
 
 Pair engine `1abc6184726f` with SDK `674b76b7b24d`.
