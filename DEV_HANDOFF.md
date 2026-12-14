@@ -1,5 +1,7 @@
 ## 2026-12-15 GBufferWorldNormal fragment terminal
 
+Pair engine `67a05d97b116` with SDK `770a20903aa2`.
+
 - On a custom GBuffer / DeferredSurface graph with no output writer,
   right-click GBufferWorldNormal. Connect signed worldNormal and optional
   gbuffer1W. The engine provides the node asset. GBufferOutput remains
