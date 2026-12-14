@@ -1,5 +1,6 @@
 ## 2026-12-14 Scoped virtual textures in 3DViewer
 
+Pair SDK `747d015b2212` with engine `dcc6a2fc76fe`.
 Build relative DDS page packs in Asset Browser. In Scene Composer open
 Post processing and enable Virtual textures (preview). The default is off.
 Discovery runs on detached copies. Materials are restored after each draw.
