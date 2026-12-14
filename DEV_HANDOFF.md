@@ -1,3 +1,36 @@
+## 2026-12-15 Retained virtual textures in 3DViewer
+
+SDK `d198cf655890` uses the VT session APIs from engine `489db93ceece`,
+also present in `04c739b1ccbf`. Only the SDK changed for this feature.
+
+- Lit with preview enabled and VT Pages keep the current bindings while
+  drawing. The SDK owns the adopted session until park or close. It no
+  longer calls renderPreview on each frame. Disabling, suspending, changing
+  scenes and failing a draw restore the originals. Discovery proxies can
+  be collected after adoption.
+- Use SceneApplication.enqueue for commands that work with scene assets.
+  The first such command parks active VT. Queued saves, undo, clipboard
+  operations and material editing see originals. A multi-frame world save
+  holds the session parked. Properties resolve the original material.
+  Only use enqueuePreviewTask for detached assets or viewer controls.
+  Direct serialization from a draw callback is unsafe. An editor command
+  every frame can still cause repeated park/resume work.
+- Targeted javac and PreviewMaterialSmoke passed. Run the new
+  com.jme3.gde.core.scene.VtPreviewBindingSmoke with an existing packed DDS
+  path, optionally followed by vulkan. Both 1600x900 windowed backends
+  passed binding continuity, J3O round trips, source edits and draw failure.
+- Separate 960-frame visible diagnostics compared the prior SDK with this
+  change. In each uninterrupted 80-frame Lit and VT Pages interval, scene
+  RENDERING notifications dropped from 9600 to 0 for 60 OpenGL/AWT objects,
+  and from 16480 to 0 for 103 Vulkan TestScene6 VT surfaces. Eight sampled
+  OpenGL frames matched, including VT Pages. Minimize/restore passed.
+  TestScene6 used the project's Sponza and 103 linked lightmaps. With
+  retainedGeometry and preparedDrawDiagnostics enabled, Vulkan reported
+  44209 vs 1052 submissionBuilds, including warmup and transitions. These
+  are counters, not FPS or GPU or presentation times. Direct-buffer cleanup
+  warnings remain. No SDK build or launch. Full NetBeans save/undo, world
+  streaming and prolonged memory-pressure tests remain to be run.
+
 ## 2026-12-15 Animation editor Rig / IK
 
 Pair engine `04c739b1ccbf` with SDK `32c3fd1fd756`. Read
