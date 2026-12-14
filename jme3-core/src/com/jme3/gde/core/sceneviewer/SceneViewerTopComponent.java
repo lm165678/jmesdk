@@ -36,6 +36,7 @@ import com.jme3.gde.core.icons.IconList;
 import com.jme3.gde.core.scene.PreviewRgi;
 import com.jme3.gde.core.scene.SceneApplication;
 import com.jme3.gde.core.scene.SceneRequest;
+import com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode;
 import com.jme3.input.awt.AwtKeyInput;
 import com.jme3.input.event.KeyInputEvent;
 import com.jme3.material.Material;
@@ -454,19 +455,19 @@ public final class SceneViewerTopComponent extends TopComponent {
                 return null;
             });
         });
-        javax.swing.JComboBox<com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode> modes =
-                new javax.swing.JComboBox<>(com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.values());
+        javax.swing.JComboBox<Mode> modes =
+                new javax.swing.JComboBox<>(Mode.values());
         modes.setToolTipText(ui("SdfViewTip"));
         modes.setRenderer(new javax.swing.DefaultListCellRenderer() {
             @Override
             public java.awt.Component getListCellRendererComponent(javax.swing.JList<?> list,
                     Object value, int index, boolean selected, boolean focus) {
                 super.getListCellRendererComponent(list, value, index, selected, focus);
-                if (value == com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.VtPages) {
+                if (value == Mode.VtPages) {
                     setText("VT Pages");
-                } else if (value == com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.SDFSelected) {
+                } else if (value == Mode.SDFSelected) {
                     setText(ui("SdfSelected"));
-                } else if (value == com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.SDFGlobal) {
+                } else if (value == Mode.SDFGlobal) {
                     setText(ui("SdfGlobal"));
                 }
                 return this;
@@ -497,15 +498,15 @@ public final class SceneViewerTopComponent extends TopComponent {
         cascades.addActionListener(event -> applySdfOptions.run());
         cellSize.addChangeListener(event -> applySdfOptions.run());
         modes.addActionListener(event -> {
-            var mode = (com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode) modes.getSelectedItem();
-            boolean global = mode == com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.SDFGlobal;
+            var mode = (Mode) modes.getSelectedItem();
+            boolean global = mode == Mode.SDFGlobal;
             cascades.setVisible(global);
             cellLabel.setVisible(global);
             cellSize.setVisible(global);
             jToolBar1.revalidate();
             app.enqueue(() -> {
                 debugPreview.setMode(mode);
-                app.setVtPageOverlay(mode == com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.VtPages);
+                app.setPreviewMaterialMode(mode.usesLitPath(), mode == Mode.VtPages);
                 app.configureEditorPostProcessing("Lit", mode.usesLitPath() ? 1 : 0);
                 return null;
             });
@@ -604,8 +605,17 @@ public final class SceneViewerTopComponent extends TopComponent {
         fps.setMaximumSize(new java.awt.Dimension(82, 28));
         fps.setToolTipText("Measured preview frames/second, including rendering and AWT transfer (0.5s average).");
         jToolBar1.add(fps);
-        javax.swing.Timer fpsTimer = new javax.swing.Timer(500, event -> fps.setText(
-                String.format(java.util.Locale.ROOT, "%.1f FPS", app.getMeasuredPreviewFps())));
+        javax.swing.Timer fpsTimer = new javax.swing.Timer(500, event -> {
+            fps.setText(String.format(java.util.Locale.ROOT, "%.1f FPS", app.getMeasuredPreviewFps()));
+            var mode = (Mode) modes.getSelectedItem();
+            if (mode != null && (mode.usesLitPath() || mode == Mode.Normals
+                    || mode == Mode.Wireframe
+                    || mode == Mode.Unlit)) {
+                String label = app.getVtPreviewLabel();
+                status.setText(label.isBlank() ? "ⓘ" : label);
+                status.setToolTipText(label.isBlank() ? mode.toString() : app.getVtPreviewStatus());
+            }
+        });
         addHierarchyListener(event -> {
             if (isShowing()) {
                 fpsTimer.start();
@@ -653,15 +663,15 @@ public final class SceneViewerTopComponent extends TopComponent {
         javax.swing.JPopupMenu giMenu = new javax.swing.JPopupMenu();
         javax.swing.JCheckBoxMenuItem lightmapMipView = new javax.swing.JCheckBoxMenuItem("Lightmap mip view");
         lightmapMipView.addActionListener(event -> modes.setSelectedItem(lightmapMipView.isSelected()
-                ? com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.LightmapMip
-                : com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.Lit));
+                ? Mode.LightmapMip
+                : Mode.Lit));
         modes.addActionListener(event -> lightmapMipView.setSelected(modes.getSelectedItem()
-                == com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.LightmapMip));
+                == Mode.LightmapMip));
         giMenu.add(lightmapMipView);
-        var pages = com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.VtPages;
+        var pages = Mode.VtPages;
         var vtPages = new javax.swing.JCheckBoxMenuItem("VT Pages");
         vtPages.addActionListener(event -> modes.setSelectedItem(vtPages.isSelected()
-                ? pages : com.jme3.gde.core.scene.processors.PreviewDebugProcessor.Mode.Lit));
+                ? pages : Mode.Lit));
         modes.addActionListener(event -> vtPages.setSelected(modes.getSelectedItem() == pages));
         giMenu.add(vtPages);
         giMenu.addSeparator();

@@ -5,7 +5,6 @@ import com.jme3.bullet.collision.PhysicsCollisionObject;
 import com.jme3.bullet.control.CharacterControl;
 import com.jme3.bullet.util.DebugShapeFactory;
 import com.jme3.material.Material;
-import com.jme3.material.MatParam;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Quaternion;
 import com.jme3.post.SceneProcessor;
@@ -17,14 +16,15 @@ import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.*;
 
 import com.jme3.texture.FrameBuffer;
-import com.jme3.texture.Texture;
 
 import java.util.*;
 import java.util.function.Consumer;
 
 /**
- * Preview-only diagnostic views. Lit restores original materials and the requested
- * render path. VT pages keep the lit path. Other diagnostics use Forward and leave
+ * Preview-only diagnostic views. Lit restores ordinary rendering and the requested
+ * render path. VT pages keep the lit path. Unlit, normals, wireframe and mip
+ * views use a viewport-local forced material. They never assign materials to
+ * the scene, even while saving a J3O. Other diagnostics use Forward and leave
  * thumbnails/GUI viewports alone. Call setters on the render thread at a frame
  * boundary; the UI must enqueue them. SDFSelected ray marches original baked
  * volumes; SDFGlobal uses the engine camera-centered three-level clipmap. Collision displays existing physics shapes,
@@ -50,8 +50,7 @@ public final class PreviewDebugProcessor implements SceneProcessor {
     private final Node root;
     private final Consumer<String> status;
     private final Node debug = new Node("SDK preview diagnostics");
-    private final Map<Material, Material> replacements = new IdentityHashMap<>();
-    private final Map<Geometry, Material> originals = new IdentityHashMap<>();
+    private PreviewDiagnosticMaterial diagnostic;
     private final Map<Spatial, PhysicsCollisionObject> bodies = new IdentityHashMap<>();
     private ViewPort view;
     private Mode mode = Mode.Lit;
@@ -106,13 +105,16 @@ public final class PreviewDebugProcessor implements SceneProcessor {
             lightmapMipDebug.clear();
             lightmapMipDebug = null;
         }
+        lastChildren = List.of();
         mode = Objects.requireNonNull(value);
         applyPath();
-        refresh();
+        dirty = true;
     }
 
     /** Rebuilds diagnostics on the next frame after an asset edit/bake. */
     public void refresh() {
+        restore();
+        diagnostic = null;
         dirty = true;
     }
 
@@ -124,7 +126,9 @@ public final class PreviewDebugProcessor implements SceneProcessor {
 
     private void applyPath() {
         if (view != null) {
-            view.setRenderPath(mode.usesLitPath() ? requested : RenderPath.Forward);
+            // Forced materials already route built-in shading through Forward.
+            // Keep the requested pipeline and its GPU Scene batches alive.
+            view.setRenderPath(isSdf() || mode == Mode.Collision ? RenderPath.Forward : requested);
         }
     }
 
@@ -144,7 +148,7 @@ public final class PreviewDebugProcessor implements SceneProcessor {
     @Override
     public void preFrame(float tpf) {
         restore();
-        if (!lastChildren.equals(root.getChildren())) {
+        if ((isSdf() || mode == Mode.Collision) && !lastChildren.equals(root.getChildren())) {
             lastChildren = new ArrayList<>(root.getChildren());
             dirty = true;
         }
@@ -155,7 +159,6 @@ public final class PreviewDebugProcessor implements SceneProcessor {
             }
             sdfStatus = null;
             sdfFailed = false;
-            replacements.clear();
             debug.detachAllChildren();
             bodies.clear();
             if (mode == Mode.Collision) {
@@ -260,63 +263,23 @@ public final class PreviewDebugProcessor implements SceneProcessor {
                 lightmapMipDebug = new LightmapMipDebug(assets);
             }
             reportSdf(LightmapMipDebug.LEGEND);
-            root.depthFirstTraversal(spatial -> {
-                if (spatial instanceof Geometry geometry && geometry.getMaterial() != null) {
-                    originals.put(geometry, geometry.getMaterial());
-                    geometry.setMaterial(lightmapMipDebug.material(geometry));
-                }
-            });
+        } else if (mode != Mode.Unlit && mode != Mode.Normals && mode != Mode.Wireframe) {
             return;
         }
-        if (mode == Mode.Unlit || mode == Mode.Normals || mode == Mode.Wireframe) {
-            root.depthFirstTraversal(spatial -> {
-                if (spatial instanceof Geometry geometry && geometry.getMaterial() != null) {
-                    Material original = geometry.getMaterial();
-                    originals.put(geometry, original);
-                    Material replacement = replacements.get(original);
-                    if (replacement == null && mode == Mode.Normals) {
-                        replacement = new Material(assets, "Common/MatDefs/Misc/ShowNormals.j3md");
-                    } else if (replacement == null) {
-                        replacement = color(mode == Mode.Wireframe ? ColorRGBA.Cyan : ColorRGBA.White,
-                                mode == Mode.Wireframe);
-                        if (mode == Mode.Unlit) {
-                            copyParameter(original, replacement, "BaseColor", "Diffuse", "Color", false);
-                            copyParameter(original, replacement, "BaseColorMap", "DiffuseMap", "ColorMap", true);
-                        }
-                    }
-                    replacements.put(original, replacement);
-                    if (mode == Mode.Unlit) {
-                        replacement.setColor("Color", ColorRGBA.White);
-                        replacement.clearParam("ColorMap");
-                        copyParameter(original, replacement, "BaseColor", "Diffuse", "Color", false);
-                        copyParameter(original, replacement, "BaseColorMap", "DiffuseMap", "ColorMap", true);
-                    }
-                    geometry.setMaterial(replacement);
-                }
-            });
+        if (manager.getForcedTechnique() != null || manager.getForcedMaterial() != null) {
+            return;
         }
-    }
-
-    private void copyParameter(Material source, Material target, String first, String second, String third, boolean texture) {
-        MatParam param = source.getParam(first);
-        if (param == null) {
-            param = source.getParam(second);
+        if (diagnostic == null) {
+            diagnostic = new PreviewDiagnosticMaterial(assets, root);
         }
-        if (param == null) {
-            param = source.getParam(third);
-        }
-        if (param != null) {
-            if (texture && param.getValue() instanceof Texture value) {
-                target.setTexture("ColorMap", value);
-            } else if (!texture && param.getValue() instanceof ColorRGBA value) {
-                target.setColor("Color", value);
-            }
-        }
+        diagnostic.select(mode, lightmapMipDebug);
+        manager.setForcedMaterial(diagnostic);
     }
 
     private void restore() {
-        originals.forEach(Geometry::setMaterial);
-        originals.clear();
+        if (diagnostic != null && manager.getForcedMaterial() == diagnostic) {
+            manager.setForcedMaterial(null);
+        }
         if (originalCull != null) {
             root.setCullHint(originalCull);
             originalCull = null;
@@ -341,11 +304,12 @@ public final class PreviewDebugProcessor implements SceneProcessor {
         }
         debug.detachAllChildren();
         bodies.clear();
-        replacements.clear();
+        diagnostic = null;
         if (lightmapMipDebug != null) {
             lightmapMipDebug.clear();
             lightmapMipDebug = null;
         }
+        lastChildren = List.of();
         view = null;
     }
 

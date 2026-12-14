@@ -196,6 +196,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     private final VirtualTexturePreview vtPreview = new VirtualTexturePreview();
     private volatile boolean vtPreviewEnabled;
     private boolean vtPageOverlay;
+    private volatile boolean litPreview = true;
     private long renderSettingsVersion;
 
     /**
@@ -232,6 +233,20 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
      * Render-thread only. 第一步：View 选择 VT Pages。第二步：回到 Lit 恢复原预览状态。
      */
     public void setVtPageOverlay(boolean enabled) {
+        setPreviewMaterialMode(true, enabled);
+    }
+
+    /**
+     * Render thread, between frames. Diagnostic views pause VT without
+     * changing the user's checkbox or the project's runtime setting.
+     * 第一步：普通诊断视图传入 false, false。第二步：回到 Lit 传入 true, false，
+     * 或用 true, true 在 Lit 上显示 VT Pages。
+     */
+    public void setPreviewMaterialMode(boolean lit, boolean enabled) {
+        litPreview = lit;
+        if (!lit) {
+            vtPreview.suspend();
+        }
         vtPageOverlay = enabled;
         if (!enabled && !vtPreviewEnabled) {
             vtPreview.close();
@@ -267,7 +282,15 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         return vtPreviewEnabled;
     }
 
+    /** Short toolbar state for the EDT. See setPreviewMaterialMode for the render-thread controls. */
+    public String getVtPreviewLabel() {
+        return !litPreview && vtPreviewEnabled ? "VT paused" : vtPreview.label();
+    }
+
     public String getVtPreviewStatus() {
+        if (!litPreview && vtPreviewEnabled) {
+            return "VT paused in diagnostic view. Select Lit or VT Pages.";
+        }
         return vtPreview.status();
     }
     /** Editor-only probe layer policy; never serialized into a scene. */
@@ -575,7 +598,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             viewPort.removeProcessor(editorToolDepth);
             viewPort.addProcessor(editorToolDepth);
         }
-        if ((vtPreviewEnabled || vtPageOverlay) && request != null && request.getManager() != null) {
+        if (litPreview && (vtPreviewEnabled || vtPageOverlay) && request != null && request.getManager() != null) {
             var folder = request.getManager().getAssetFolder();
             var directory = folder == null ? null : org.openide.filesystems.FileUtil.toFile(folder);
             vtPreview.setPageOverlay(vtPageOverlay);
@@ -958,6 +981,16 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         super.destroy();
     }
 
+    static boolean isPreviewVisible(java.awt.Component panel) {
+        if (panel == null || !panel.isShowing() || panel.getWidth() <= 0 || panel.getHeight() <= 0) {
+            return false;
+        }
+        // An iconified AWT frame can still report all its children as showing.
+        java.awt.Window window = javax.swing.SwingUtilities.getWindowAncestor(panel);
+        return !(window instanceof java.awt.Frame frame)
+                || (frame.getExtendedState() & java.awt.Frame.ICONIFIED) == 0;
+    }
+
     @Override
     public void update() {
         if (!started) {
@@ -974,7 +1007,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                 if (fakap != null) {
                     fakap.runQueuedFake();
                 }
-                boolean hidden = !useCanvas && (panel == null || !panel.isShowing());
+                boolean hidden = !useCanvas && !isPreviewVisible(panel);
                 if (!hidden && context instanceof PreviewPanelsContext panels
                         && PreviewRgi.active() == PreviewRgi.Backend.Vulkan) {
                     hidden = currentSceneRequest == null;

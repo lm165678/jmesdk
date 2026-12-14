@@ -198,8 +198,11 @@ final class GiPreview implements AutoCloseable {
                 status += "; load failed: " + stream.getFailures().keySet();
             }
         } catch (RuntimeException error) {
-            status = "GI preview failed: " + error.getMessage();
-            Logger.getLogger(GiPreview.class.getName()).log(Level.WARNING, status, error);
+            String message = "GI preview failed: " + error.getMessage();
+            if (!message.equals(status)) {
+                Logger.getLogger(GiPreview.class.getName()).log(Level.WARNING, message, error);
+            }
+            status = message;
         }
         try {
             draw.run();

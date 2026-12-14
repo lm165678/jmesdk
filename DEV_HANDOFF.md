@@ -1,3 +1,30 @@
+## 2026-12-15 Viewer diagnostics, VT fallback and minimizing
+
+- Normals, Unlit, Wireframe and LightmapMip now select a forced material in
+  the viewer's postQueue hook and release it after drawing. No per-geometry
+  debug clones or writes to the original scene. Normals and wireframe share
+  plain and instanced variants. Unlit uses weak source material keys and only
+  updates changed inputs. Shadow and GPU batch resource fixes are in the engine.
+- View → VT Pages requests a lit overlay. Lit uses the preview checkbox.
+  Non-lit views pause an initialized session. The toolbar reports pending,
+  active, paused or ordinary textures, with streaming details in the tooltip.
+  Temporary GI parameter binding no longer invalidates unchanged snapshots.
+  Draw failures propagate once outside discovery. Iconified AWT frames skip
+  viewer rendering. Covering a window alone may leave it visible to AWT.
+- Standalone javac passed. Run tools/tests/PreviewMaterialSmoke.java with
+  a packed DDS to check an Unlit J3O round trip, zero source rendering events,
+  GI add/restore and a persistent edit. An isolated 50k-geometry CPU check
+  dropped 100k scene notifications per frame to zero for all three basic
+  views. It measured processor callbacks only, excluding drawing and present.
+- Separate 1600x900 visible diagnostics passed. OpenGL/AWT minimized/restored
+  and produced repeatable fixed-camera sampled pixels for Unlit and VT Pages.
+  Vulkan TestScene6 loaded the project Sponza asset without the same-named
+  testdata fixture. 103 geometries had VT table and overlay bindings, Lit
+  kept the 103 tables without the overlay, and recreating VT restored both.
+  This used an isolated host with automatic game scene services disabled.
+  No SDK build or launch. Full SDK reopen under memory pressure remains
+  unverified. Only the user builds the SDK.
+
 ## 2026-12-15 VT pages, conversion progress and project Render settings
 
 Pair engine `2b53fae18431` with SDK `e181a77902cf`.
