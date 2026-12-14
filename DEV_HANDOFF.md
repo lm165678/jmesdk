@@ -1,5 +1,7 @@
 ## 2026-12-15 VT pages, conversion progress and project Render settings
 
+Pair engine `2b53fae18431` with SDK `e181a77902cf`.
+
 - View or Visualize → VT Pages in 3DViewer selects the same lit diagnostic
   and temporarily requests VT preview. Return to Lit to restore the previous
   preview flag. No project or J3O settings change. Virtual textures (preview)
