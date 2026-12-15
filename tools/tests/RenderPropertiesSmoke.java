@@ -6,6 +6,7 @@ import com.jme3.renderer.DepthPrePassMode;
 import com.jme3.renderer.ProjectRenderSettings;
 import com.jme3.scene.plugins.sdf.SDFGISettings;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
@@ -13,12 +14,20 @@ import java.util.concurrent.Executors;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.xpath.XPathFactory;
 import org.netbeans.spi.project.ui.support.ProjectCustomizer.Category;
 import org.openide.util.Lookup;
 
-/** Standalone customizer tree and simultaneous page Apply checks. No SDK startup. */
+/**
+ * Standalone customizer tree and simultaneous page Apply checks. Pass the
+ * module's META-INF/generated-layer.xml to check incremental registrations too.
+ */
 public final class RenderPropertiesSmoke {
     public static void main(String[] args) throws Exception {
+        if (args.length > 0) {
+            verifyLayer(Path.of(args[0]));
+        }
         SwingUtilities.invokeAndWait(RenderPropertiesSmoke::categories);
         var root = Files.createTempDirectory("render-pages-").toRealPath();
         var file = root.resolve(ProjectRenderSettings.ASSET);
@@ -62,6 +71,29 @@ public final class RenderPropertiesSmoke {
             Files.deleteIfExists(root);
         }
         System.out.println("RENDER_PROJECT_PAGES_PASS");
+    }
+
+    private static void verifyLayer(Path file) throws Exception {
+        var factory = DocumentBuilderFactory.newInstance();
+        factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+        var document = factory.newDocumentBuilder().parse(file.toFile());
+        var xpath = XPathFactory.newInstance().newXPath();
+        var customizer = xpath.evaluateExpression("/filesystem/folder[@name='Projects']"
+                + "/folder[@name='org-netbeans-modules-java-j2seproject']/folder[@name='Customizer']",
+                document, org.w3c.dom.Node.class);
+        check(customizer != null, "Missing J2SE customizer");
+        String prefix = "com-jme3-gde-core-j2seproject-";
+        String build = "folder[@name='BuildCategory']/";
+        check(xpath.evaluateExpression("count(file[@name='" + prefix + "RenderPropertiesProvider.instance'])",
+                customizer, Integer.class) == 1, "Expected one top-level Render");
+        check(xpath.evaluateExpression(build + "file[@name='" + prefix
+                + "AssetsPropertiesPanelProvider-createAssetsPanel.instance']", customizer, Boolean.class),
+                "Missing Build > Assets");
+        for (String provider : List.of("RenderPropertiesProvider", "PsoPropertiesPanelProvider",
+                "VirtualTexturePropertiesProvider")) {
+            check(!xpath.evaluateExpression(build + "file[@name='" + prefix + provider + ".instance']",
+                    customizer, Boolean.class), "Obsolete Build registration for " + provider);
+        }
     }
 
     private static void categories() {

@@ -6,28 +6,24 @@
     <description>Builds, tests, and runs the project com.jme3.gde.core.</description>
     <import file="nbproject/build-impl.xml"/>
 
-    <!-- One-time editor migration, shared by NetBeans Run and Gradle's Ant build.
-         Run before the harness timestamp check; removed locale resources and old
-         bytecode otherwise survive incremental packaging. User profiles are untouched. -->
+    <!-- NetBeans Run and Gradle share this migration before the harness timestamp
+         check. Bump the stamp when moving or removing annotation registrations. -->
     <target name="-sdk-editor-migration-check" depends="init">
-        <available file="${build.dir}/sdk-editor-input-locale-v1.stamp"
-                   property="sdk.editor.migration.complete"/>
+        <property name="sdk.editor.migration.stamp" location="${build.dir}/sdk-editor-render-categories-v2.stamp"/>
+        <available file="${sdk.editor.migration.stamp}" property="sdk.editor.migration.complete"/>
     </target>
     <target name="-sdk-editor-migrate" depends="-sdk-editor-migration-check"
             unless="sdk.editor.migration.complete">
-        <echo message="Refreshing editor module: input controls and SDK language resources."/>
+        <echo message="Refreshing editor module registrations for the Render project category."/>
         <delete file="${cluster}/${module.jar}" failonerror="true"/>
         <delete failonerror="true">
             <fileset dir="${build.classes.dir}" erroronmissingdir="false">
-                <include name="**/EditorMessages*.class"/>
+                <!-- The layer processor merges old registrations, including the
+                     former Build entries. Recompile all classes in this module
+                     so unchanged providers also contribute to the new layer. -->
+                <include name="META-INF/generated-layer.xml"/>
+                <include name="**/*.class"/>
                 <include name="**/EditorLabels*.properties"/>
-                <include name="**/EditorUiStyle*.class"/>
-                <include name="**/ComposerCameraController*.class"/>
-                <include name="**/SceneComposerToolController*.class"/>
-                <include name="**/SceneComposerTopComponent*.class"/>
-                <include name="**/SceneViewerTopComponent*.class"/>
-                <include name="**/SceneApplication*.class"/>
-                <include name="**/ModelDetailTopComponent*.class"/>
                 <include name="com/jme3/gde/core/util/Bundle.properties"/>
             </fileset>
         </delete>
@@ -36,6 +32,6 @@
             depends="init,-sdk-editor-migrate,projectized-common.up-to-date"/>
     <target name="-sdk-editor-migration-complete" extensionOf="-post-jar">
         <mkdir dir="${build.dir}"/>
-        <touch file="${build.dir}/sdk-editor-input-locale-v1.stamp"/>
+        <touch file="${sdk.editor.migration.stamp}"/>
     </target>
 </project>
