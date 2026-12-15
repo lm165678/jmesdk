@@ -2,6 +2,8 @@ package com.jme3.gde.scenecomposer;
 
 import com.jme3.bullet.collision.shapes.CapsuleCollisionShape;
 import com.jme3.bullet.collision.shapes.CollisionShape;
+import com.jme3.bullet.collision.shapes.ConvexShape;
+import com.jme3.bullet.collision.shapes.MultiSphere;
 import com.jme3.bullet.control.CharacterControl;
 import com.jme3.bullet.control.PhysicsControl;
 import com.jme3.bullet.control.RigidBodyControl;
@@ -9,6 +11,7 @@ import com.jme3.bullet.util.CollisionShapeFactory;
 import com.jme3.gde.core.scene.SceneApplication;
 import com.jme3.gde.core.undoredo.AbstractUndoableSceneEdit;
 import com.jme3.gde.core.undoredo.SceneUndoRedoManager;
+import com.jme3.math.Vector3f;
 import com.jme3.scene.Spatial;
 import java.awt.BorderLayout;
 import javax.swing.*;
@@ -31,6 +34,8 @@ import org.openide.util.Lookup;
  * 第二步：默认 Static mesh；需要简单碰撞时选择 Box 或 Sphere。
  * 第三步：简单形体由模型包围范围生成，Mass 为 0 时静态，大于 0 时动态。
  * 第四步：点击 Rebuild collision，Ctrl+Z 撤销，Ctrl+S 保存。
+ * 导入的角色胶囊以脚底为基准，调整半径和圆柱高度时保留脚底位置和原缩放。
+ * 自定义多球体不自动替换，请在场景树中选择 CharacterControl 查看其形状。
  * </pre>
  */
 final class ModelPhysicsPanel extends JPanel {
@@ -95,9 +100,11 @@ final class ModelPhysicsPanel extends JPanel {
         SceneApplication.getApplication().enqueue(() -> {
             Spatial owner = owner(target);
             PhysicsControl existing = control(owner);
-            boolean supported = existing == null || existing instanceof RigidBodyControl || existing instanceof CharacterControl;
+            boolean character = existing instanceof CharacterControl;
             float valueMass = existing instanceof RigidBodyControl body ? body.getMass() : 0;
             CollisionShape shape = shape(existing);
+            Capsule capsule = character ? capsule(shape) : null;
+            boolean supported = existing == null || existing instanceof RigidBodyControl || capsule != null;
             int simpleType = ModelCollisionShapes.simpleType(shape);
             SwingUtilities.invokeLater(() -> {
                 if (selected != target) {
@@ -107,9 +114,9 @@ final class ModelPhysicsPanel extends JPanel {
                 ownerLabel.setToolTipText(owner == target ? "Selected model" : "Inherited collision: rebuilding affects the complete parent model");
                 type.setSelectedIndex(existing instanceof CharacterControl ? 2 : simpleType >= 0 ? simpleType : valueMass > 0 ? 1 : 0);
                 mass.setValue((double) valueMass);
-                if (shape instanceof CapsuleCollisionShape capsule) {
-                    radius.setValue((double) capsule.getRadius());
-                    height.setValue((double) Math.max(.001f, capsule.getHeight()));
+                if (capsule != null) {
+                    radius.setValue((double) capsule.radius());
+                    height.setValue((double) Math.max(.001f, capsule.height()));
                 }
                 rebuild.setEnabled(supported && editor != null);
                 status.setText(supported ? "Rebuild preserves existing physics settings." : "Edit this custom control in Scene Explorer.");
@@ -152,6 +159,48 @@ final class ModelPhysicsPanel extends JPanel {
         return null;
     }
 
+    /** Unscaled dimensions. Imported two-sphere capsules have a local foot pivot. */
+    record Capsule(float radius, float height, int axis, Vector3f foot) {
+    }
+
+    static Capsule capsule(CollisionShape shape) {
+        if (shape instanceof CapsuleCollisionShape centered) {
+            return new Capsule(centered.getRadius(), centered.getHeight(), centered.getAxis(), null);
+        }
+        if (!(shape instanceof MultiSphere spheres) || spheres.countSpheres() != 2
+                || spheres.getRadius(0) != spheres.getRadius(1)) {
+            return null;
+        }
+        Vector3f a = spheres.copyCenter(0, null);
+        Vector3f b = spheres.copyCenter(1, null);
+        if (a.x != b.x || a.z != b.z || a.y == b.y) {
+            return null;
+        }
+        float r = spheres.getRadius(0);
+        Vector3f foot = new Vector3f(a.x, Math.min(a.y, b.y) - r, a.z);
+        return new Capsule(r, Math.abs(a.y - b.y), 1, foot);
+    }
+
+    static ConvexShape rebuildCapsule(CollisionShape previous, float radius, float height) {
+        if (previous == null) {
+            return new CapsuleCollisionShape(radius, height);
+        }
+        Capsule old = capsule(previous);
+        if (old == null) {
+            throw new IllegalArgumentException("Edit this custom character shape in Scene Explorer.");
+        }
+        ConvexShape result;
+        if (old.foot() == null) {
+            result = new CapsuleCollisionShape(radius, height, old.axis());
+        } else {
+            Vector3f low = old.foot().add(0f, radius, 0f);
+            result = new MultiSphere(new Vector3f[]{low, low.add(0f, height, 0f)}, radius, radius);
+            result.setMargin(previous.getMargin());
+        }
+        result.setScale(previous.getScale(null));
+        return result;
+    }
+
     private void rebuild() {
         Spatial target = selected;
         SceneEditorController controller = editor;
@@ -189,17 +238,20 @@ final class ModelPhysicsPanel extends JPanel {
                     updateRoot = updateRoot.getParent();
                 }
                 updateRoot.updateGeometricState();
+                CollisionShape beforeShape = shape(before);
+                if (before instanceof CharacterControl && capsule(beforeShape) == null) {
+                    throw new IllegalStateException("Edit this custom character shape in Scene Explorer.");
+                }
                 CollisionShape afterShape = switch (mode) {
                     case 1 -> CollisionShapeFactory.createDynamicMeshShape(owner);
-                    case 2 -> new CapsuleCollisionShape(r, h);
+                    case 2 -> rebuildCapsule(before instanceof CharacterControl ? beforeShape : null, r, h);
                     case 3 -> ModelCollisionShapes.create(owner, false);
                     case 4 -> ModelCollisionShapes.create(owner, true);
                     default -> CollisionShapeFactory.createMeshShape(owner);
                 };
-                CollisionShape beforeShape = shape(before);
                 float beforeMass = before instanceof RigidBodyControl body ? body.getMass() : 0;
                 PhysicsControl after = mode == 2
-                        ? before instanceof CharacterControl ? before : new CharacterControl((CapsuleCollisionShape) afterShape, r * .2f)
+                        ? before instanceof CharacterControl ? before : new CharacterControl((ConvexShape) afterShape, r * .2f)
                         : before instanceof RigidBodyControl ? before : new RigidBodyControl(afterShape, nextMass);
                 if (before != null && after != before) {
                     after.setEnabled(before.isEnabled());

@@ -3,6 +3,7 @@ package com.jme3.gde.core.assets;
 import com.jme3.anim.AnimComposer;
 import com.jme3.anim.CharacterRig;
 import com.jme3.anim.CharacterRig.Constraint;
+import com.jme3.anim.CharacterRig.GroundMode;
 import com.jme3.anim.CharacterRig.Kind;
 import com.jme3.anim.CharacterRig.Space;
 import com.jme3.anim.Joint;
@@ -41,6 +42,12 @@ import org.openide.util.RequestProcessor;
  * 第四步：可绑定 Parameters 的 BOOLEAN 或 FLOAT，Apply preview 后用实时参数验证。
  * 第五步：上下移动调整执行顺序。Ctrl+Z 撤销，Save J3O 保存。删除全部约束可恢复普通播放。
  * Import / Export Rig 单独读写预设，导入后仍需保存角色。默认不拉伸、不跟随末端旋转。
+ *
+ * 双脚贴地示例（本页在 EDT 编辑草稿，在预览线程读取骨架）：
+ * 第一步：点 + Foot IK，同一角色拆分的匹配骨架会一起配置。多个角色时先选目标骨架的任一关节。
+ * 第二步：检查左右脚的 Root / Mid / Tip，按鞋底厚度调整 Sole height。已有脚踝约束会保留。
+ * 第三步：两脚默认使用 Auto。需要限定地面时逐脚选择 Ground Mode，Custom Node 使用相对路径。
+ * 第四步：Save J3O 后把角色放到可检测的地面附近。取消 Enabled 或撤销即可停用。
  * </pre>
  */
 final class AnimationRigPanel extends JPanel {
@@ -163,6 +170,7 @@ final class AnimationRigPanel extends JPanel {
         stack.setPreferredSize(new Dimension(410, 170));
         stack.add(new JScrollPane(order), BorderLayout.CENTER);
         AnimationToolbar actions = new AnimationToolbar();
+        actions.add(button("+ Foot IK", this::addFeet));
         actions.add(button("+ Two Bone", () -> addChain(Kind.TWO_BONE)));
         actions.add(button("+ Look At / Aim", () -> addChain(Kind.LOOK_AT)));
         actions.add(button("+ FABRIK", () -> addChain(Kind.FABRIK)));
@@ -323,10 +331,36 @@ final class AnimationRigPanel extends JPanel {
     private void mutate(Consumer<Constraint> change) {
         int i = order.getSelectedIndex();
         if (i >= 0 && !refreshing) {
-            CharacterRig next = draft.clone();
-            change.accept(next.constraints.get(i));
-            publish(next, i);
+            publish(edited(i, change), i);
         }
+    }
+
+    // A split character can have several skin controls animating the same ankle.
+    // Link the ground selection for generated copies only, including typed paths.
+    private static boolean sameGeneratedFoot(Constraint a, Constraint b) {
+        return a.referenceScale > 0 && b.referenceScale > 0
+                && a.space == Space.GROUND && b.space == Space.GROUND
+                && a.tip.equals(b.tip) && a.mid.equals(b.mid) && a.root.equals(b.root)
+                && !a.skin.equals(b.skin);
+    }
+
+    private CharacterRig edited(int index, Consumer<Constraint> change) {
+        CharacterRig next = draft.clone();
+        Constraint before = draft.constraints.get(index);
+        Constraint after = next.constraints.get(index);
+        change.accept(after);
+        if (before.space == Space.GROUND && after.space == Space.GROUND
+                && (before.groundMode != after.groundMode || !before.source.equals(after.source))) {
+            for (Constraint peer : next.constraints) {
+                if (sameGeneratedFoot(after, peer)) {
+                    peer.groundMode = after.groundMode;
+                    if (after.groundMode == GroundMode.CUSTOM_NODE) {
+                        peer.source = after.source;
+                    }
+                }
+            }
+        }
+        return next;
     }
 
     private void poseEdit(BiConsumer<AnimationRigPreview, CharacterRig> action, int index) {
@@ -348,15 +382,55 @@ final class AnimationRigPanel extends JPanel {
             message("Select an end joint in the skeleton first");
             return;
         }
-        poseEdit((view, next) -> {
-            Constraint c = view.create(b.skin, b.path, kind);
-            String base = c.name;
-            int number = 2;
-            while (next.constraints.stream().anyMatch(existing -> existing.name.equals(c.name))) {
-                c.name = base + " " + number++;
+        poseEdit((view, next) -> appendConstraint(next, view.create(b.skin, b.path, kind)),
+                draft.constraints.size());
+    }
+
+    private static void appendConstraint(CharacterRig next, Constraint c) {
+        String base = c.name;
+        int number = 2;
+        while (next.constraints.stream().anyMatch(existing -> existing.name.equals(c.name))) {
+            c.name = base + " " + number++;
+        }
+        next.constraints.add(c);
+    }
+
+    private void addFeet() {
+        if (bones.isEmpty()) {
+            message("No SkinningControl under this Composer");
+            return;
+        }
+        Bone selection = bone();
+        String skin = selection == null ? null : selection.skin;
+        CharacterRig before = draft;
+        enqueue.accept(view -> {
+            List<Constraint> feet = view.createFeet(skin);
+            EventQueue.invokeLater(() -> {
+                if (before == draft) {
+                    appendFeet(feet);
+                }
+            });
+        });
+    }
+
+    private void appendFeet(List<Constraint> feet) {
+        CharacterRig next = draft.clone();
+        int first = next.constraints.size();
+        for (Constraint foot : feet) {
+            if (next.constraints.stream().noneMatch(c -> c.skin.equals(foot.skin) && c.tip.equals(foot.tip))) {
+                appendConstraint(next, foot);
             }
-            next.constraints.add(c);
-        }, draft.constraints.size());
+        }
+        int added = next.constraints.size() - first;
+        if (added == 0) {
+            message("All ankles already have constraints. Check their Target space and Ground Mode.");
+            return;
+        }
+        // Publish both feet together so one undo also restores the previous rig.
+        publish(next, first);
+        if (added < feet.size()) {
+            message("Added missing feet. Check Target space on the existing ankle constraints.");
+        }
     }
 
     private void move(int delta) {
@@ -383,7 +457,7 @@ final class AnimationRigPanel extends JPanel {
         int i = order.getSelectedIndex();
         if (i < 0) {
             String info = bones.isEmpty() ? "No SkinningControl under this Composer"
-                    : "Select a joint and add a constraint";
+                    : "Click + Foot IK or select a joint";
             fields.add(new JLabel(info));
             message(info);
         } else {
@@ -422,11 +496,14 @@ final class AnimationRigPanel extends JPanel {
             }
             space.setSelectedItem(c.space);
             space.addActionListener(e -> mutate(v -> {
+                if (space.getSelectedItem() == Space.GROUND && v.space != Space.GROUND) {
+                    v.groundMode = GroundMode.AUTO;
+                }
                 v.space = (Space) space.getSelectedItem();
                 v.source = switch (v.space) {
                     case NODE -> ".";
                     case SLOT -> "Prop";
-                    case GROUND -> "../Ground";
+                    case GROUND -> c.space == Space.GROUND ? v.source : "";
                     default -> "";
                 };
                 v.marker = "";
@@ -436,13 +513,14 @@ final class AnimationRigPanel extends JPanel {
                 }
             }));
             line("Target space", space);
-            if (c.space == Space.NODE || c.space == Space.GROUND) {
-                nodeField(c.space == Space.NODE ? "Target" : "Ground", c.source, (v, s) -> v.source = s);
+            if (c.space == Space.NODE) {
+                nodeField("Target", c.source, (v, s) -> v.source = s);
             } else if (c.space == Space.SLOT) {
                 field("Slot", c.source, (v, s) -> v.source = s);
                 field("Marker path", c.marker, (v, s) -> v.marker = s);
             }
             if (c.space == Space.GROUND) {
+                groundMode(c);
                 number("Sole height", c.soleHeight, Float.MAX_VALUE, (v, f) -> v.soleHeight = f);
                 number("Ray distance", c.probeDistance, Float.MAX_VALUE, (v, f) -> v.probeDistance = f);
                 number("Lift threshold", c.liftThreshold, Float.MAX_VALUE, (v, f) -> v.liftThreshold = f);
@@ -520,6 +598,48 @@ final class AnimationRigPanel extends JPanel {
         }
         fields.revalidate();
         fields.repaint();
+    }
+
+    private void groundMode(Constraint c) {
+        JComboBox<GroundMode> modes = new JComboBox<>(GroundMode.values());
+        modes.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                    boolean selected, boolean focus) {
+                String label = switch ((GroundMode) value) {
+                    case AUTO -> "Auto";
+                    case TERRAIN -> "Terrain";
+                    case SCENE_COLLISION -> "Scene Collision";
+                    case PHYSICS -> "Physics";
+                    case CUSTOM_NODE -> "Custom Node";
+                };
+                return super.getListCellRendererComponent(list, label, index, selected, focus);
+            }
+        });
+        modes.setSelectedItem(c.groundMode);
+        modes.addActionListener(event -> mutate(v -> {
+            v.groundMode = (GroundMode) modes.getSelectedItem();
+            if (v.groundMode == GroundMode.CUSTOM_NODE && v.source.isBlank()) {
+                v.source = "../Ground";
+            }
+        }));
+        line("Ground Mode", modes);
+        long peers = draft.constraints.stream().filter(other -> sameGeneratedFoot(c, other)).count();
+        if (peers > 0) {
+            line("Mode & path", new JLabel("Linked across " + (peers + 1) + " skins"));
+        }
+        if (c.groundMode == GroundMode.CUSTOM_NODE) {
+            nodeField("Ground", c.source, (v, s) -> v.source = s);
+        }
+        String hintText = switch (c.groundMode) {
+            case AUTO -> "Uses available physics, then scene surfaces. Place the actor near the ground.";
+            case TERRAIN -> "Only terrain surfaces can support this foot.";
+            case SCENE_COLLISION -> "Uses scene ray casts, including terrain and stairs.";
+            case PHYSICS -> "Requires a physics query on the runtime AnimComposer.";
+            case CUSTOM_NODE -> "Select a separate ground branch relative to the Composer.";
+        };
+        modes.setToolTipText(hintText);
+        message(hintText);
     }
 
     private static boolean contains(JComboBox<String> box, String text) {
@@ -681,8 +801,7 @@ final class AnimationRigPanel extends JPanel {
                     return;
                 }
                 try {
-                    CharacterRig next = draft.clone();
-                    change.accept(next.constraints.get(index), value);
+                    CharacterRig next = edited(index, c -> change.accept(c, value));
                     // Preserve the component receiving focus when tabbing between fields.
                     committed = value;
                     field.setToolTipText(value);

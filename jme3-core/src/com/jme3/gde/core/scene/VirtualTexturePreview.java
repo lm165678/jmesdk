@@ -29,7 +29,9 @@ import java.util.logging.Logger;
  * Keep the session's bindings across uninterrupted Lit and VT Pages frames.
  * Editor commands must call beforeSceneTask() before reading or editing the
  * scene. Parked sessions keep their page pools, but expose the source materials.
- * The ordinary preview survives missing packs. Reopen the preview to rescan after building.
+ * The ordinary preview survives missing packs. Return to Lit, disable preview
+ * and then re-enable it to reread project settings. VT Pages keeps the session
+ * alive even with the checkbox off. The game startup switch does not gate preview.
  */
 final class VirtualTexturePreview implements AutoCloseable {
     private static final class Binding {
@@ -157,14 +159,16 @@ final class VirtualTexturePreview implements AutoCloseable {
             }
         });
         loading = CompletableFuture.supplyAsync(() -> {
-            VirtualTextures vt = new VirtualTextures(assets, 32, 16, true);
+            VirtualTextures vt = null;
             try {
                 var settings = ProjectPagePacks.settings(directory);
-                vt.setLodBias(ProjectPagePacks.lodBias(settings));
+                vt = VirtualTextures.forProject(assets, settings);
                 vt.discover(snapshot, new TextureCatalog(directory));
                 return new Prepared(vt, ProjectPagePacks.pageSize(settings), owners);
             } catch (IOException | RuntimeException error) {
-                vt.close();
+                if (vt != null) {
+                    vt.close();
+                }
                 throw new CompletionException(error);
             }
         });

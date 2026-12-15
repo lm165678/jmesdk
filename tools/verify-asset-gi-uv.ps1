@@ -43,6 +43,9 @@ Compile-Sources 'core' @(
 $relative = @(
     'jme3-core/src/com/jme3/gde/core/assets/LightmapUvGenerator.java',
     'jme3-core/src/com/jme3/gde/core/assets/LightmapUvPacking.java',
+    'jme3-core/src/com/jme3/gde/core/assets/ModelConversionOptions.java',
+    'jme3-core/src/com/jme3/gde/core/assets/ModelCollisionPreparation.java',
+    'jme3-core/src/com/jme3/gde/core/assets/SkinnedPreviewBounds.java',
     'jme3-core/src/com/jme3/gde/core/assets/ModelConversionPreparation.java',
     'jme3-core/src/com/jme3/gde/core/scene/ProbeLightmapAssets.java',
     'jme3-core/src/com/jme3/gde/core/scene/GiPreview.java',

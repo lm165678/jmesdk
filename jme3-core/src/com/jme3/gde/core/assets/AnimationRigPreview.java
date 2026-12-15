@@ -5,6 +5,7 @@ import com.jme3.anim.CharacterRig;
 import com.jme3.anim.CharacterRig.Constraint;
 import com.jme3.anim.CharacterRig.Kind;
 import com.jme3.anim.CharacterRig.Space;
+import com.jme3.anim.FootIkSetup;
 import com.jme3.anim.Joint;
 import com.jme3.anim.SkinningControl;
 import com.jme3.anim.graph.AnimationGraph;
@@ -15,6 +16,7 @@ import com.jme3.renderer.Camera;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import java.awt.EventQueue;
+import java.util.List;
 import java.util.function.BiConsumer;
 
 /**
@@ -99,6 +101,10 @@ final class AnimationRigPreview {
 
     Constraint create(String skin, String path, Kind kind) {
         return CharacterRig.create(owner, skin(skin), joint(skin, path), kind);
+    }
+
+    List<Constraint> createFeet(String skinPath) {
+        return FootIkSetup.createForModel(owner, skinPath == null ? null : skin(skinPath));
     }
 
     private Transform frame(Constraint c) {

@@ -84,6 +84,8 @@ public class JmeCharacterControl extends JmeControl {
             return sheet;
         }
 
+        // Imported controllers start disabled so editing a pose cannot warp it back to the origin.
+        set.put(makeProperty(obj, boolean.class, "isEnabled", "setEnabled", "Enabled"));
         set.put(makeProperty(obj, Vector3f.class, "getPhysicsLocation", "setPhysicsLocation", "Physics Location"));
 
         PhysicsCharacter character = obj.getCharacter();

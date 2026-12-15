@@ -2,22 +2,18 @@
 package com.jme3.gde.core.j2seproject;
 
 import com.jme3.gde.core.assets.AssetsLookupProvider;
+import com.jme3.vt.ProjectPagePacks;
+import com.jme3.vt.VtPoolSettings;
 import java.awt.BorderLayout;
 import java.io.IOException;
-import com.jme3.vt.ProjectPagePacks;
-import java.awt.GridLayout;
 import java.nio.file.Path;
 import java.util.Properties;
 import java.util.concurrent.ExecutionException;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.JComboBox;
-import javax.swing.JLabel;
-import javax.swing.JSpinner;
-import javax.swing.SpinnerNumberModel;
-import javax.swing.JCheckBox;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.SwingWorker;
 import org.netbeans.api.project.Project;
@@ -30,9 +26,10 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
 
 /**
  * 第一步：在 Asset Browser 对模型或 DDS 选择 Build virtual textures。
- * 第二步：打开项目属性 → 构建 → 虚拟纹理，勾选，选择页尺寸和偏移，点击 Apply，等待重建后重启游戏。
- * 第三步：取消勾选即可恢复默认加载。更改页尺寸时重建已有的 DDS 与光照图页包，
- * 保留手工配置的预算，不修改 J3O 和 3DViewer 的临时预览。
+ * 第二步：在项目属性 → 构建 → 虚拟纹理设置默认池边长、共享预算和每帧上传量。
+ * 第三步：在按格式配置页中设置单独的边长，选择“继承”即可恢复默认。只有修改页尺寸会重建已有页包。
+ * 第四步：点击 Apply，完成后重启游戏。在 3DViewer 切回 Lit 并关闭 VT 预览，再开启预览或选择 VT Pages。
+ * EDT 上采集配置快照，后台读取或发布。保留未编辑的项目设置。
  */
 @ProjectCustomizer.CompositeCategoryProvider.Registration(
         projectType = "org-netbeans-modules-java-j2seproject", category = "BuildCategory", position = 110)
@@ -49,12 +46,12 @@ public final class VirtualTexturePropertiesProvider implements ProjectCustomizer
         return ProjectCustomizer.Category.create("jmeVT", message("Vt.category"), null);
     }
 
-    private record Settings(Path assets, boolean enabled, int size, float bias) {
+    private record Settings(Path assets, boolean enabled, int size, float bias, VtPoolSettings pools) {
         static Settings read(Project project) throws IOException {
             Path root = ProjectAssetProperties.assetRoot(project, DIRECTORY);
             Properties settings = ProjectAssetProperties.properties(root.resolve(MARKER));
             return new Settings(root, Boolean.parseBoolean(settings.getProperty(ProjectPagePacks.ENABLED, "false").strip()),
-                    ProjectPagePacks.pageSize(settings), ProjectPagePacks.lodBias(settings));
+                    ProjectPagePacks.pageSize(settings), ProjectPagePacks.lodBias(settings), VtPoolSettings.from(settings));
         }
 
         int store(Project project) throws IOException {
@@ -62,7 +59,7 @@ public final class VirtualTexturePropertiesProvider implements ProjectCustomizer
                 throw new IOException(message("Vt.changed"));
             }
             Path marker = assets.resolve(MARKER);
-            int count = ProjectPagePacks.apply(assets, enabled, size, bias);
+            int count = ProjectPagePacks.apply(assets, enabled, size, bias, pools);
             FileUtil.refreshFor(assets.toFile(), marker.toFile());
             return count;
         }
@@ -73,51 +70,37 @@ public final class VirtualTexturePropertiesProvider implements ProjectCustomizer
         Project project = context.lookup(Project.class);
         JPanel panel = new JPanel(new BorderLayout(8, 12));
         panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
-        JCheckBox enable = new JCheckBox(message("Vt.enable"));
-        enable.setEnabled(false);
-        JTextArea hint = new JTextArea(message("Pso.reading"), 4, 36);
-        hint.setEditable(false);
-        hint.setOpaque(false);
-        hint.setFont(enable.getFont());
-        hint.setLineWrap(true);
-        hint.setWrapStyleWord(true);
-        JPanel fields = new JPanel(new GridLayout(0, 2, 8, 8));
-        JComboBox<Integer> sizes = new JComboBox<>(new Integer[]{64, 128, 256});
-        JSpinner bias = new JSpinner(new SpinnerNumberModel(0d, -8d, 8d, .25d));
         JButton apply = new JButton(message("Vt.apply"));
-        fields.add(enable);
-        fields.add(new JLabel());
-        fields.add(new JLabel(message("Vt.pageSize")));
-        fields.add(sizes);
-        fields.add(new JLabel(message("Vt.bias")));
-        fields.add(bias);
-        fields.add(new JLabel());
-        fields.add(apply);
-        panel.add(fields, BorderLayout.NORTH);
-        sizes.setEnabled(false);
-        bias.setEnabled(false);
         apply.setEnabled(false);
-        panel.add(hint, BorderLayout.CENTER);
+        var fields = new VtPoolPanel(error -> {
+            category.setErrorMessage(error);
+            category.setValid(error == null);
+            apply.setEnabled(error == null);
+        });
+        panel.add(fields, BorderLayout.CENTER);
+        JPanel footer = new JPanel(new BorderLayout(8, 0));
+        JTextArea hint = VtPoolPanel.note(message("Pso.reading"), 2);
+        JScrollPane status = new JScrollPane(hint);
+        status.setBorder(null);
+        status.getViewport().setOpaque(false);
+        status.setOpaque(false);
+        footer.add(status, BorderLayout.CENTER);
+        footer.add(apply, BorderLayout.LINE_END);
+        panel.add(footer, BorderLayout.SOUTH);
         new SwingWorker<Settings, Void>() {
             private volatile Settings selection;
             private Settings current;
 
             private Settings selected() {
-                return new Settings(current.assets(), enable.isSelected(), (Integer) sizes.getSelectedItem(),
-                        ((Number) bias.getValue()).floatValue());
-            }
-
-            private void busy(boolean running) {
-                enable.setEnabled(!running);
-                sizes.setEnabled(!running);
-                bias.setEnabled(!running);
-                apply.setEnabled(!running);
-                category.setValid(!running);
+                return new Settings(current.assets(), fields.enabledAtStartup(), fields.pageSize(),
+                        fields.lodBias(), fields.pools());
             }
 
             private void save() {
                 Settings next = selected();
-                busy(true);
+                fields.setBusy(true);
+                category.setValid(false);
+                apply.setEnabled(false);
                 hint.setText(message("Vt.working"));
                 new SwingWorker<Integer, Void>() {
                     @Override
@@ -136,7 +119,7 @@ public final class VirtualTexturePropertiesProvider implements ProjectCustomizer
                         } catch (ExecutionException error) {
                             hint.setText(message("Vt.error", error.getCause().getMessage()));
                         } finally {
-                            busy(false);
+                            fields.setBusy(false);
                         }
                     }
                 }.execute();
@@ -151,13 +134,10 @@ public final class VirtualTexturePropertiesProvider implements ProjectCustomizer
             protected void done() {
                 try {
                     Settings initial = get();
-                    enable.setSelected(initial.enabled());
                     current = initial;
-                    sizes.setSelectedItem(initial.size());
-                    bias.setValue((double) initial.bias());
-                    busy(false);
+                    fields.load(initial.enabled(), initial.size(), initial.bias(), initial.pools());
                     apply.addActionListener(event -> save());
-                    hint.setText(message("Vt.hint"));
+                    hint.setText(message("Vt.ready"));
                     category.setOkButtonListener(event -> {
                         Settings next = selected();
                         selection = current.equals(next) ? null : next;

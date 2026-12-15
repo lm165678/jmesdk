@@ -1,3 +1,96 @@
+## 2026-12-15 Character import and legacy Paladin repair
+
+SDK working tree based on `3a1771a85960` with the matching engine working
+tree based on `15c188672aff`. See [the Rig / IK guide](docs/ANIMATION_RIG_IK.md).
+
+- Generate collision > Mesh / automatic character defaults to One root
+  CharacterControl. Clear this option for separate skinned actors. Static
+  body splitting is independent. Preserve authored physics and skip adding
+  a parent controller if a child already has a physics owner.
+- The converter fits a Minie MultiSphere capsule from posed skinned vertices
+  in owner space. Its bottom follows the bind foot pivot. New controls start
+  disabled so transforms stay editable before Play. Enable explicitly in
+  CharacterControl properties or after registering the game physics space.
+  The Physics panel preserves the imported capsule's bottom and scale.
+- No additional checkbox is needed for FBX unit conversion with the default
+  ufbx backend. Imported J3O files do not change retroactively. On this PC,
+  four external TestGame Paladin files were repaired from verified backups
+  without their original FBXs. Retained four armatures, one root controller,
+  the Idle rig and all three animation links. No meshes, textures, scenes
+  or backups belong in the SDK repo. Transfer game assets separately.
+- Windows JDK 25 isolated checks passed ModelConversionSmoke (dialog,
+  batch and preflight), CharacterImportSmoke (root/split, owned subtrees,
+  save/reload and floor), and CharacterCapsulePanelSmoke (offset capsule,
+  shape guards and round trip). The last two accept the absolute path to
+  the desktop Minie native library as their sole argument. The four repaired
+  files passed loading, animation sampling and Minie ground checks. OpenGL
+  4.3 showed Idle equipment with normal culling. The 60 Hz test floor left
+  the pivot roughly 0.013 m below the plane. No SDK product build or launch.
+
+## 2026-12-15 Rig / IK automatic foot placement
+
+Use SDK working changes based on `3a1771a85960` with the matching engine
+working changes based on `15c188672aff`. The editor requires the updated
+jme3-core CharacterRig.GroundMode and FootIkSetup. See
+[the authoring guide](docs/ANIMATION_RIG_IK.md) before configuring a character.
+
+- **+ Foot IK** reads the preview pose and adds missing ankle pairs in one
+  undo step. Split FBX meshes can have several matching armatures. The
+  generated copies of each ankle share Ground Mode and the custom path.
+  Previously saved explicit paths use Custom Node. New foot pairs use Auto.
+- Place the saved actor near a ray-testable surface and allow logical
+  updates. A standalone character preview contains no external terrain
+  or physics world. Inspect shoe height and knee direction for each rig.
+- JDK 25 isolated compilation and a native AWT/OpenGL rig check passed for
+  pair creation, duplicate prevention, five modes, custom path editing,
+  undo/redo and clipless J3O save/reload. The Paladin Idle copy retained the
+  hand constraint and eight new foot constraints across four armatures after
+  reload. The check also verified per-side custom ground paths across skins.
+  The complete NetBeans drag-and-drop and in-product scene save workflow
+  remain user checks. No SDK build or launch.
+
+### SceneComposer foot contacts during Minie preview
+
+Physics Play installs a shared ground query on the private viewer root.
+Auto and Physics can use it immediately, including for characters attached
+after Play. It tests world-space rigid bodies with contact response and a
+Spatial owner, skipping the character and its attached colliders. Pause
+keeps the frozen world available. Reset, save, scene close and shutdown
+release it. Outside preview Auto can still use scene surfaces. Physics
+needs a live query supplied by the host application.
+
+- Isolated JDK 25 compilation included SceneApplication. On Windows x64,
+  EditorPhysicsSmoke passed in a native AWT/OpenGL context with Minie 9.0.3
+  (EDITOR_PHYSICS_PASS, FOOT_MINIE_AWT_PASS, three offscreen frames).
+  It checked a nested character added after Play, rejection of its own boot
+  collider, a collider-only floor in both modes, Reset and J3O restoration.
+  This checks pose values and lifecycle, without a visual foot-contact review.
+
+## 2026-12-15 Shared VT pool settings
+
+Use the SDK changes based on `3a1771a85960` with the matching engine
+changes based on `15c188672aff` on dev_opt_12_15. The user should refresh
+the engine export before building the SDK. Both jme3-core and
+jme3-virtual-texturing changed. No SDK build or installation was run.
+
+Project Properties > Build > Virtual Textures now exposes the initial pool
+edge (32 pages), shared atlas budget (256 MiB), uploads per viewport per
+frame (8), optional growth (off) and maximum edge (64). Format overrides
+shows per-atlas estimates including borders. Linear and sRGB pools allocate
+separately. Inherit clears an override. Only page size changes regenerate
+existing DDS and lightmap packs. Other VT properties are preserved.
+
+The game and preview read the same assets/VT/project.properties but retain
+separate enable switches. After Apply, restart the game. To reload Viewer
+settings, select Lit, turn VT preview off, then re-enable it or select VT
+Pages. The latter keeps a session alive even without the preview checkbox.
+
+Targeted javac and isolated Swing checks passed for English and Chinese,
+including resizing, invalid limits, overrides and persistence. Native
+VtPreviewBindingSmoke passed on Windows OpenGL 4.3 with a temporary DXT5
+fixture and game startup disabled. The engine sample verified pool growth
+with profiling on and off. Full IDE interaction and Vulkan remain untested.
+
 ## 2026-12-15 Retained virtual textures in 3DViewer
 
 SDK `d198cf655890` uses the VT session APIs from engine `489db93ceece`,

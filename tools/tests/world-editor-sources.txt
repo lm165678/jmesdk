@@ -15,6 +15,8 @@ jme3-core/src/com/jme3/gde/core/assets/AnimationEditorSupport.java
 jme3-core/src/com/jme3/gde/core/icons/EditorToolIcon.java
 jme3-core/src/com/jme3/gde/core/icons/EditorWrapLayout.java
 jme3-core/src/com/jme3/gde/core/scene/SceneApplication.java
+jme3-core/src/com/jme3/gde/core/scene/PhysicsPreview.java
+jme3-core/src/com/jme3/gde/core/scene/PreviewFootGroundQuery.java
 jme3-core/src/com/jme3/gde/core/sceneexplorer/nodes/JmeSpatial.java
 jme3-core/src/com/jme3/gde/core/sceneexplorer/nodes/JmeNode.java
 jme3-core/src/com/jme3/gde/core/sceneexplorer/nodes/actions/AbstractNewSpatialAction.java

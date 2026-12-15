@@ -16,6 +16,8 @@ import org.openide.NotifyDescriptor;
 public final class ModelConversionSmoke {
     private static ModelConversionAnalysis expected;
     private static boolean uncheckAnimated;
+    private static boolean perSkin;
+    private static boolean batch;
 
     private static void require(boolean condition, String message) {
         if (!condition) {
@@ -28,7 +30,9 @@ public final class ModelConversionSmoke {
             throw new UnsupportedOperationException();
         }
         public Object notify(NotifyDescriptor descriptor) {
-            JPanel panel = (JPanel) descriptor.getMessage();
+            JScrollPane scroll = (JScrollPane) descriptor.getMessage();
+            JPanel panel = (JPanel) scroll.getViewport().getView();
+            verifyCharacters(panel);
             boolean animationFound = false;
             boolean sdfFound = false;
             boolean surfaceFound = false;
@@ -52,13 +56,46 @@ public final class ModelConversionSmoke {
                 }
             }
             require(animationFound && sdfFound && surfaceFound, "Dialog exposes all required flags");
-            return NotifyDescriptor.OK_OPTION;
+            return batch ? descriptor.getOptions()[0] : NotifyDescriptor.OK_OPTION;
+        }
+
+        private static void verifyCharacters(JPanel panel) {
+            JCheckBox collision = (JCheckBox) field(panel, "Generate collision");
+            JComboBox<?> shape = (JComboBox<?>) field(panel, "Collision shape");
+            JCheckBox separate = (JCheckBox) field(panel, "Separate collision bodies");
+            JCheckBox root = (JCheckBox) field(panel, "One root CharacterControl");
+            require(root.isSelected() && !separate.isSelected(), "Use one root by default");
+            require(root.isEnabled() == (expected.skinned() || batch), "Availability follows skinning, not clips");
+            if (perSkin) {
+                root.doClick();
+                require(!root.isSelected() && !separate.isSelected(), "Independent of static body splitting");
+            }
+            shape.setSelectedIndex(ModelConversionOptions.Collision.BOX.ordinal());
+            require(!root.isEnabled(), "Box ignores character layout");
+            shape.setSelectedIndex(ModelConversionOptions.Collision.SPHERE.ordinal());
+            require(!root.isEnabled(), "Sphere ignores character layout");
+            shape.setSelectedIndex(ModelConversionOptions.Collision.MESH.ordinal());
+            collision.doClick();
+            require(!root.isEnabled() && !shape.isEnabled(), "Disabled collision ignores layout");
+            collision.doClick();
+            require(root.isSelected() == !perSkin && root.isEnabled() == (expected.skinned() || batch),
+                    "Restoring mesh collision preserves the controller layout");
+        }
+
+        private static java.awt.Component field(JPanel panel, String name) {
+            for (java.awt.Component component : panel.getComponents()) {
+                if (component instanceof JLabel label && label.getText().equals(name)) {
+                    return label.getLabelFor();
+                }
+            }
+            throw new AssertionError("Missing conversion field " + name);
         }
     }
 
     public static void main(String[] args) throws Exception {
         System.setProperty("java.util.prefs.PreferencesFactory", MemoryPreferencesFactory.class.getName());
         DesktopAssetManager assets = new DesktopAssetManager(true);
+        require(ModelConversionOptions.defaults().singleRootCharacter(), "Programmatic default");
         verifyGltfImport(assets);
         Node root = new Node("Imported model");
         Geometry mesh = new Geometry("Mesh", new Box(1, 1, 1));
@@ -90,7 +127,18 @@ public final class ModelConversionSmoke {
         ModelConversionAnalysis skeleton = ModelConversionAnalysis.inspect(root);
         require(skeleton.skinned() && !skeleton.animated(), "Skeleton without clips detected separately");
         verifyDialog(root);
+        perSkin = true;
+        verifyDialog(root);
         root.removeControl(root.getControl(SkinningControl.class));
+        batch = true;
+        expected = ModelConversionAnalysis.inspect(root);
+        SwingUtilities.invokeAndWait(() -> {
+            var choice = ModelConversionOptions.askForBatch(expected, "Static.gltf", null, null, true);
+            require(choice.applyToBatch() && !choice.options().singleRootCharacter(), "Batch preserves per-skin mode");
+        });
+        batch = false;
+        perSkin = false;
+        System.out.println("MODEL_CHARACTER_LAYOUT_DIALOG_PASS");
         mesh.getMaterial().setTransparent(true);
         verifyDialog(root);
         require(!ModelConversionAnalysis.inspect(root).surfaceSupported(), "Transparent capture rejected in preflight");
@@ -104,6 +152,7 @@ public final class ModelConversionSmoke {
         SwingUtilities.invokeAndWait(() -> {
             ModelConversionOptions options = ModelConversionOptions.ask(expected, "Fixture.gltf");
             require(options.sdf() == !expected.dynamic(), "Actual chosen SDF option");
+            require(options.singleRootCharacter() == !perSkin, "Chosen character layout");
             boolean animation = expected.animated() && !uncheckAnimated;
             require(options.editor() == (animation ? AnimationEditorSupport.Preference.ANIMATION
                     : AnimationEditorSupport.Preference.SCENE), "Editor preference matches checkbox");

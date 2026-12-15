@@ -44,9 +44,9 @@ import java.util.logging.Logger;
  * Surface capture is skipped with a warning for unsupported dynamic, transparent,
  * overridden or unsupported-material geometry, including programmatic conversion.
  * This preflight skip preserves source data; unexpected bake failures still abort.
- * Static
- * meshes get static physics; terrain uses heightfields; skeleton roots get an
- * estimated capsule character. Existing physics controls are preserved.
+ * Static meshes get static physics and terrain uses heightfields. Mesh
+ * collision creates one character on the model root by default, or one per
+ * skinned node if requested. Existing physics controls are preserved.
  * GPU surface capture and physics creation execute on the SDK render thread.
  * Any failure aborts before creating/truncating the output J3O.
  * Run in the existing conversion/save worker before opening the output stream.
@@ -65,7 +65,7 @@ import java.util.logging.Logger;
  * 普通材质二维纹理默认使用双线性放大；有 mipmap 时三线性缩小，否则双线性缩小。
  * 第三步：自动烘焙 SDF 与表面属性，并按模型类型添加缺失的物理控件。
  * 第四步：打开 j3o；在 Properties 检查角色胶囊尺寸和轴心，需要时 Rebuild。
- * 第五步：运行时把模型添加到 PhysicsSpace；普通 Ctrl+S 不会重复烘焙。
+ * 第五步：运行时把模型添加到 PhysicsSpace，再启用生成的 CharacterControl。普通 Ctrl+S 不会重复烘焙。
  * 转换对话框可取消各项生成，保留输入中的现有数据；LOD 层数含原始层。
  * 取消导入材质使用中性 Lighting 材质，表面属性烘焙也使用该替代材质。
  * 选择已有 J3O 时，转换副本使用对应材质及其现有纹理路径。
@@ -275,7 +275,8 @@ final class ModelConversionPreparation {
                 }
                 if (options.collision()) {
                     progress.progress("Generating collision controls...");
-                    ModelCollisionPreparation.addMissing(result, options.collisionShape(), options.separateCollisionBodies());
+                    ModelCollisionPreparation.addMissing(result, options.collisionShape(),
+                            options.separateCollisionBodies(), options.singleRootCharacter());
                 }
                 return null;
             };

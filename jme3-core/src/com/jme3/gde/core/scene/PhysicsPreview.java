@@ -29,6 +29,13 @@ final class PhysicsPreview {
         });
     }
 
+    // Publish the live space on the viewer root, outside the saved scene.
+    // Newly dropped characters inherit it without scanning the scene each frame.
+    void start(PhysicsSpace space) {
+        space.addAll(root);
+        root.addControl(new PreviewFootGroundQuery(space));
+    }
+
     void capture(Spatial spatial, PhysicsControl control) {
         if (!controls.containsKey(control)) {
             poses.computeIfAbsent(spatial, key -> key.getLocalTransform().clone());
@@ -37,6 +44,7 @@ final class PhysicsPreview {
     }
 
     void restore(PhysicsSpace space) {
+        root.removeControl(PreviewFootGroundQuery.class);
         space.removeAll(root);
         for (PhysicsControl control : controls.keySet()) {
             if (control.getPhysicsSpace() == space) {
