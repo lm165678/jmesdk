@@ -35,6 +35,7 @@ import com.jme3.bullet.collision.shapes.CollisionShape;
 import com.jme3.bullet.control.CharacterControl;
 import com.jme3.bullet.objects.PhysicsCharacter;
 import com.jme3.gde.core.icons.IconList;
+import com.jme3.gde.core.scene.CharacterCapsule;
 import com.jme3.math.Vector3f;
 import java.awt.Image;
 import org.openide.loaders.DataObject;
@@ -84,6 +85,23 @@ public class JmeCharacterControl extends JmeControl {
             return sheet;
         }
 
+        // 第一步：勾选 Enabled 参与碰撞。仅编辑模型或由动画驱动时关闭 Simulate Physics。
+        // 第二步：在 Physics & effects 点 Play。需要重力和行走时开启 Simulate Physics。
+        // 第三步：角色悬空时增加 Capsule bottom Y。Reset 后保存模型或场景。
+        var enabled = makeProperty(obj, boolean.class, "isEnabled", "setEnabled", "Enabled");
+        enabled.setShortDescription("Register collision during Play. Off disables both collision and simulation.");
+        set.put(enabled);
+        var simulate = makeProperty(obj, boolean.class, "isSimulationEnabled", "setSimulationEnabled", "Simulate Physics");
+        simulate.setShortDescription("When enabled, gravity and walking drive this character during Play. "
+                + "Off keeps collision and follows the model. Enabled is required for either mode.");
+        set.put(simulate);
+        if (CharacterCapsule.supportsOffset(obj)) {
+            var offset = makeEmbedProperty(new CharacterCapsule(obj), CharacterCapsule.class,
+                    float.class, "getBottomOffsetY", "setBottomOffsetY", "Capsule bottom Y");
+            offset.setShortDescription("Local height of the capsule bottom above the model pivot. "
+                    + "Increase to lower floating feet after landing. In collision-only mode the model stays put.");
+            set.put(offset);
+        }
         set.put(makeProperty(obj, Vector3f.class, "getPhysicsLocation", "setPhysicsLocation", "Physics Location"));
 
         PhysicsCharacter character = obj.getCharacter();
@@ -95,6 +113,12 @@ public class JmeCharacterControl extends JmeControl {
         set.put(makeEmbedProperty(character, PhysicsCharacter.class, float.class, "getFallSpeed", "setFallSpeed", "Fall Speed"));
         set.put(makeEmbedProperty(character, PhysicsCharacter.class, float.class, "getJumpSpeed", "setJumpSpeed", "Jump Speed"));
         set.put(makeEmbedProperty(character, PhysicsCharacter.class, float.class, "getMaxSlope", "setMaxSlope", "Max Slope"));
+
+        var penetration = makeEmbedProperty(character, PhysicsCharacter.class, float.class,
+                "getMaxPenetrationDepth", "setMaxPenetrationDepth", "Max Penetration Depth");
+        penetration.setShortDescription("Allowed overlap in physics units. A very small value can cause slope drift. "
+                + "Try 0.04 on a metre-scale terrain. Check foot contact on flat floors.");
+        set.put(penetration);
 
         sheet.put(set);
         return sheet;

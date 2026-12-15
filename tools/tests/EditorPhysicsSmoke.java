@@ -1,8 +1,14 @@
 package com.jme3.gde.core.scene;
 
+import com.jme3.anim.AnimComposer;
+import com.jme3.anim.Armature;
+import com.jme3.anim.CharacterRig;
+import com.jme3.anim.Joint;
+import com.jme3.anim.SkinningControl;
 import com.jme3.bullet.PhysicsSpace;
 import com.jme3.bullet.collision.shapes.BoxCollisionShape;
 import com.jme3.bullet.collision.shapes.MeshCollisionShape;
+import com.jme3.bullet.control.CharacterControl;
 import com.jme3.bullet.control.RigidBodyControl;
 import com.jme3.export.binary.BinaryExporter;
 import com.jme3.export.binary.BinaryImporter;
@@ -24,6 +30,8 @@ public final class EditorPhysicsSmoke {
         NativeLibraryLoader.loadNativeLibrary("bulletjme", true);
         verifyPreview(false);
         verifyPreview(true);
+        verifyCharacterModes();
+        verifyFootPlacement();
         verifyConversion();
         System.out.println("EDITOR_PHYSICS_PASS");
     }
@@ -52,7 +60,7 @@ public final class EditorPhysicsSmoke {
         var preview = new PhysicsPreview(root);
         var space = new PhysicsSpace(PhysicsSpace.BroadphaseType.DBVT);
         try {
-            space.addAll(root);
+            preview.start(space);
             for (int tick = 0; tick < 35; tick++) {
                 sync.flush(space, preview);
                 space.distributeEvents();
@@ -90,6 +98,141 @@ public final class EditorPhysicsSmoke {
                 root.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
             }
             check(box.getLocalTranslation().y < 4.5f, "Replay did not fall");
+        } finally {
+            space.destroy();
+        }
+    }
+
+    private static void verifyCharacterModes() throws Exception {
+        Node root = new Node("Viewer");
+        Node parent = new Node("Parent");
+        Node actor = new Node("Actor");
+        var control = new CharacterControl(CharacterCapsule.rebuild(null, .3f, 1f, 0f), .05f);
+        var sync = new EditorCollisionSync(root);
+        root.attachChild(parent);
+        parent.attachChild(actor);
+        actor.addControl(control);
+        check(control.isSimulationEnabled(), "Legacy Minie controls should simulate");
+        root.updateGeometricState();
+        sync.flush(null);
+        parent.setLocalTranslation(2f, 1f, 0f);
+        actor.setLocalTranslation(1f, 0f, 0f);
+        actor.rotate(0f, .5f, 0f);
+        var authored = actor.getLocalTransform().clone();
+        // Move between the edit queue flush and the logical update.
+        sync.updateControls(() -> root.updateLogicalState(1f / 60f));
+        root.updateGeometricState();
+        check(actor.getLocalTransform().equals(authored), "Detached control pinned the edited pose");
+        sync.flush(null);
+        control.setSimulationEnabled(false);
+        var preview = new PhysicsPreview(root);
+        var space = new PhysicsSpace(PhysicsSpace.BroadphaseType.DBVT);
+        try {
+            preview.start(space);
+            var projectile = new RigidBodyControl(new BoxCollisionShape(.1f), 1f);
+            projectile.setPhysicsLocation(new Vector3f(3f, 4f, 0f));
+            projectile.setPhysicsSpace(space);
+            for (int tick = 0; tick < 120; tick++) {
+                sync.flush(space, preview);
+                sync.updateControls(() -> root.updateLogicalState(1f / 60f));
+                root.updateGeometricState();
+                space.update(1f / 60f);
+            }
+            check(actor.getLocalTransform().equals(authored), "Collision-only mode moved actor");
+            check(projectile.getPhysicsLocation(null).y > 2.4f, "Dynamic body passed through character");
+            projectile.setPhysicsSpace(null);
+            actor.setLocalTranslation(3f, 0f, 0f);
+            actor.setLocalScale(1.2f);
+            sync.flush(space, preview);
+            root.updateLogicalState(1f / 60f);
+            root.updateGeometricState();
+            space.update(1f / 60f);
+            var hits = space.rayTest(new Vector3f(5f, 4f, 0f), new Vector3f(5f, 0f, 0f));
+            check(hits.size() == 1 && hits.get(0).getCollisionObject().getUserObject() == actor,
+                    "Collision-only body did not follow the edited pose");
+            check(space.rayTest(new Vector3f(3f, 4f, 0f), new Vector3f(3f, 0f, 0f)).isEmpty(),
+                    "Collision remained at old pose");
+            control.setSimulationEnabled(true);
+            check(space.contains(control.getCharacter()) && space.getRigidBodyList().isEmpty(),
+                    "Simulation did not replace the collider");
+            for (int i = 0; i < 12; i++) {
+                space.update(1f / 60f);
+                root.updateLogicalState(1f / 60f);
+            }
+            check(actor.getLocalTranslation().y < -.01f, "Simulated character did not fall");
+            control.setSimulationEnabled(false);
+            check(!space.contains(control.getCharacter()) && space.getRigidBodyList().size() == 1,
+                    "Duplicate collision after switching modes");
+            control.setEnabled(false);
+            check(space.getRigidBodyList().isEmpty(), "Disabled control still collides");
+            control.setEnabled(true);
+            preview.restore(space);
+            check(actor.getLocalTransform().equals(authored), "Reset changed the original actor");
+            check(space.getRigidBodyList().isEmpty(), "Reset leaked a character body");
+            var copy = reload(actor).getControl(CharacterControl.class);
+            check(copy.isEnabled() && !copy.isSimulationEnabled(), "J3O lost collision-only mode");
+            System.out.println("CHARACTER_MODES_PASS");
+        } finally {
+            space.destroy();
+        }
+    }
+
+    private static void verifyFootPlacement() {
+        Node viewer = new Node("Viewer");
+        Node scene = new Node("Scene");
+        viewer.attachChild(scene);
+        Node floor = new Node("Collider only");
+        floor.setLocalTranslation(0f, 0.1f, 0f);
+        floor.addControl(new RigidBodyControl(new BoxCollisionShape(new Vector3f(2f, 0.1f, 2f)), 0f));
+        scene.attachChild(floor);
+        EditorCollisionSync sync = new EditorCollisionSync(viewer);
+        viewer.updateGeometricState();
+        PhysicsPreview preview = new PhysicsPreview(viewer);
+        PhysicsSpace space = new PhysicsSpace(PhysicsSpace.BroadphaseType.DBVT);
+        try {
+            preview.start(space);
+            // Drop a nested model after Play. Its own collision must not win.
+            Node actor = new Node("Model");
+            Node wrapper = new Node("Asset");
+            wrapper.attachChild(actor);
+            scene.attachChild(wrapper);
+            Node boot = new Node("Boot");
+            actor.attachChild(boot);
+            boot.setLocalTranslation(0f, 0.3f, 0f);
+            boot.addControl(new RigidBodyControl(new BoxCollisionShape(0.05f), 0f));
+            Joint thigh = new Joint("UpLeg");
+            Joint knee = new Joint("Leg");
+            Joint ankle = new Joint("Foot");
+            thigh.addChild(knee);
+            knee.addChild(ankle);
+            thigh.setLocalTranslation(new Vector3f(0f, 2.08f, 0f));
+            knee.setLocalTranslation(new Vector3f(0f, -1f, 0f));
+            ankle.setLocalTranslation(new Vector3f(0f, -1f, 0f));
+            Armature armature = new Armature(new Joint[]{thigh, knee, ankle});
+            armature.saveBindPose();
+            armature.saveInitialPose();
+            AnimComposer composer = new AnimComposer();
+            actor.addControl(composer);
+            actor.addControl(new SkinningControl(armature));
+            CharacterRig rig = new CharacterRig();
+            var leg = CharacterRig.create(actor, actor, ankle, CharacterRig.Kind.TWO_BONE);
+            leg.space = CharacterRig.Space.GROUND;
+            leg.fade = 0f;
+            rig.constraints.add(leg);
+            viewer.updateGeometricState();
+            sync.flush(space, preview);
+            for (var mode : new CharacterRig.GroundMode[]{
+                    CharacterRig.GroundMode.PHYSICS, CharacterRig.GroundMode.AUTO}) {
+                leg.groundMode = mode;
+                composer.setRig(rig);
+                sync.updateControls(() -> viewer.updateLogicalState(1f / 60f));
+                check(Math.abs(ankle.getModelTransform().getTranslation().y - 0.28f) < 0.001f,
+                        mode + " did not find the preview floor");
+            }
+            preview.restore(space);
+            check(viewer.getControl(PreviewFootGroundQuery.class) == null, "Reset retained a live physics query");
+            viewer.updateLogicalState(1f / 60f);
+            check(Math.abs(ankle.getModelTransform().getTranslation().y - 0.08f) < 0.001f, "Reset retained foot IK");
         } finally {
             space.destroy();
         }

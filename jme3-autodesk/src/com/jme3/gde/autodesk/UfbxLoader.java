@@ -37,8 +37,12 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.openide.modules.InstalledFileLocator;
 
 /**
@@ -50,6 +54,8 @@ import org.openide.modules.InstalledFileLocator;
  * 第二步：在项目资产目录中放入 FBX 和其外置纹理，右键 Convert to J3O。
  * 外置纹理可使用模型相对路径、同级 textures/Textures 子目录或同级文件名。
  * 第三步：用动画面板检查导入的片段，纹理 DDS 由 SDK 在保存模型时生成。
+ * 同一套源骨骼的多个网格共享一个 SkinningControl，给角色配置一对脚部 IK 即可。
+ * 独立骨架保持独立。旧 J3O 不会自动重组。
  * 第四步：需要旧导入器时，以 -J-Djme.sdk.fbx.backend=legacy 重启 SDK。
  * </pre>
  */
@@ -112,7 +118,7 @@ public final class UfbxLoader implements AssetLoader {
     private static final class SceneReader {
         private final AssetInfo info;
         private final DataInputStream input;
-        private final List<Joint[]> rigs = new ArrayList<>();
+        private final Map<Integer, List<Joint>> animatedJoints = new HashMap<>();
         private Node[] nodes;
         private int[] parents;
         private SourceTexture[] images;
@@ -148,8 +154,13 @@ public final class UfbxLoader implements AssetLoader {
                 materials[i] = material();
             }
             int meshCount = count(12);
+            int[] groups = skinGroups(meshCount);
+            Map<Integer, Rig> rigs = new LinkedHashMap<>();
             for (int i = 0; i < meshCount; ++i) {
-                mesh(root);
+                mesh(root, groups[i], rigs);
+            }
+            for (Rig rig : rigs.values()) {
+                rig.finish();
             }
             animations(root);
             if (input.read() != -1) {
@@ -275,34 +286,153 @@ public final class UfbxLoader implements AssetLoader {
             return info.getManager().loadTexture(key);
         }
 
-        private void mesh(Node root) throws IOException {
-            int nodeId = input.readInt();
-            Node source = nodes[nodeId];
+        // A later mesh may bridge two earlier skins. Read just the cluster IDs
+        // before allocating palettes, skipping vertices in the in-memory packet.
+        private int[] skinGroups(int meshes) throws IOException {
+            int[] component = new int[nodes.length];
+            Arrays.fill(component, -1);
+            int[] groups = new int[meshes];
+            input.mark(input.available());
+            for (int i = 0; i < meshes; i++) {
+                int source = nodeId();
+                int bindings = count(52);
+                groups[i] = ~source;
+                for (int j = 0; j < bindings; j++) {
+                    int bone = nodeId();
+                    input.skipNBytes(48);
+                    // UfbxBridge appends a mesh-local fallback for unweighted
+                    // vertices. It is not evidence that two skeletons are one.
+                    if (j == bindings - 1) {
+                        continue;
+                    }
+                    if (component[bone] < 0) {
+                        component[bone] = bone;
+                    }
+                    if (j == 0) {
+                        groups[i] = bone;
+                    } else {
+                        component[leader(component, bone)] = leader(component, groups[i]);
+                    }
+                }
+                int parts = count(8);
+                int stride = bindings == 0 ? 32 : 64;
+                for (int part = 0; part < parts; part++) {
+                    input.readInt();
+                    input.skipNBytes((long) count(stride) * stride);
+                }
+            }
+            input.reset();
+            // A mesh may weight only a descendant (e.g. a hand). Only an
+            // actual cluster ancestor can join it to another mesh. Names and
+            // common scene/group transforms do not identify a skeleton.
+            for (int bone = 0; bone < component.length; bone++) {
+                if (component[bone] < 0) {
+                    continue;
+                }
+                for (int parent = parents[bone]; parent >= 0; parent = parents[parent]) {
+                    if (component[parent] >= 0) {
+                        component[leader(component, bone)] = leader(component, parent);
+                        break;
+                    }
+                }
+            }
+            for (int i = 0; i < groups.length; i++) {
+                if (groups[i] >= 0) {
+                    groups[i] = leader(component, groups[i]);
+                }
+            }
+            return groups;
+        }
+
+        private static int leader(int[] component, int bone) {
+            while (bone != component[bone]) {
+                component[bone] = component[component[bone]];
+                bone = component[bone];
+            }
+            return bone;
+        }
+
+        private int nodeId() throws IOException {
+            int value = input.readInt();
+            if (value < 0 || value >= nodes.length) {
+                throw new IOException("Invalid FBX node index");
+            }
+            return value;
+        }
+
+        private record Binding(int bone, Matrix4f inverseBind) {
+        }
+
+        private final class Rig {
+            final Node target;
+            private final Map<Integer, Joint> sources = new HashMap<>();
+            private final List<Joint> joints = new ArrayList<>();
+            private final Map<Binding, Integer> palette = new HashMap<>();
+
+            Rig(Node source) {
+                target = new Node(source.getName() + " skin");
+            }
+
+            int bind(int bone, Matrix4f inverseBind) throws IOException {
+                // FBX stores inverse binds per mesh cluster, not per bone.
+                // Share a palette entry only when BOTH source and bind match.
+                Binding key = new Binding(bone, inverseBind);
+                Integer existing = palette.get(key);
+                if (existing != null) {
+                    return existing;
+                }
+                Joint parent = joint(bone);
+                Joint binding = new Joint(parent.getName() + " binding " + palette.size());
+                parent.addChild(binding);
+                binding.setInverseModelBindMatrix(inverseBind);
+                int index = joints.size();
+                if (index >= Short.MAX_VALUE) {
+                    throw new IOException("FBX skin has too many joints");
+                }
+                palette.put(key, index);
+                joints.add(binding);
+                return index;
+            }
+
+            private Joint joint(int index) {
+                Joint known = sources.get(index);
+                if (known != null) {
+                    return known;
+                }
+                Node node = nodes[index];
+                Joint result = new Joint(node.getName());
+                result.setLocalTransform(node.getLocalTransform().clone());
+                int parent = parents[index];
+                if (parent >= 0) {
+                    joint(parent).addChild(result);
+                }
+                joints.add(result);
+                sources.put(index, result);
+                animatedJoints.computeIfAbsent(index, ignored -> new ArrayList<>()).add(result);
+                return result;
+            }
+
+            void finish() {
+                Armature armature = new Armature(joints.toArray(Joint[]::new));
+                armature.saveInitialPose();
+                target.addControl(new SkinningControl(armature));
+            }
+        }
+
+        private void mesh(Node root, int group, Map<Integer, Rig> rigs) throws IOException {
+            Node source = nodes[nodeId()];
             int bindings = count(52);
             Node target = source;
             int[] boneIndices = new int[bindings];
             if (bindings > 0) {
-                target = new Node(source.getName() + " skin");
-                root.attachChild(target);
-                Joint[] sourceJoints = new Joint[nodes.length];
-                List<Joint> joints = new ArrayList<>();
+                Rig rig = rigs.computeIfAbsent(group, ignored -> new Rig(source));
+                target = rig.target;
+                if (target.getParent() == null) {
+                    root.attachChild(target);
+                }
                 for (int i = 0; i < bindings; ++i) {
-                    int bone = input.readInt();
-                    Joint parent = joint(bone, sourceJoints, joints);
-                    Joint binding = new Joint(parent.getName() + " binding " + i);
-                    parent.addChild(binding);
-                    binding.setInverseModelBindMatrix(matrix());
-                    boneIndices[i] = joints.size();
-                    joints.add(binding);
+                    boneIndices[i] = rig.bind(nodeId(), matrix());
                 }
-                if (joints.size() > 32767) {
-                    throw new IOException("FBX skin has too many joints");
-                }
-                Armature armature = new Armature(joints.toArray(Joint[]::new));
-                armature.saveInitialPose();
-                SkinningControl skinning = new SkinningControl(armature);
-                rigs.add(sourceJoints);
-                target.addControl(skinning);
             }
             int parts = count(8);
             for (int i = 0; i < parts; ++i) {
@@ -318,22 +448,6 @@ public final class UfbxLoader implements AssetLoader {
                     target.attachChild(geometry);
                 }
             }
-        }
-
-        private Joint joint(int index, Joint[] known, List<Joint> joints) {
-            if (known[index] != null) {
-                return known[index];
-            }
-            Node node = nodes[index];
-            Joint result = new Joint(node.getName());
-            result.setLocalTransform(node.getLocalTransform().clone());
-            int parent = parents[index];
-            if (parent >= 0) {
-                joint(parent, known, joints).addChild(result);
-            }
-            joints.add(result);
-            known[index] = result;
-            return result;
         }
 
         private Mesh geometry(int vertices, int[] boneIndices, Material material) throws IOException {
@@ -355,7 +469,11 @@ public final class UfbxLoader implements AssetLoader {
                 indices.put(i);
                 if (skinned) {
                     for (int weight = 0; weight < 4; ++weight) {
-                        bones.put((short) boneIndices[input.readInt()]);
+                        int cluster = input.readInt();
+                        if (cluster < 0 || cluster >= boneIndices.length) {
+                            throw new IOException("Invalid FBX skin cluster index");
+                        }
+                        bones.put((short) boneIndices[cluster]);
                         weights.put(input.readFloat());
                     }
                 }
@@ -413,10 +531,8 @@ public final class UfbxLoader implements AssetLoader {
                         scales[frame] = vector();
                     }
                     track(tracks, nodes[node], times, positions, rotations, scales);
-                    for (Joint[] rig : rigs) {
-                        if (rig[node] != null) {
-                            track(tracks, rig[node], times, positions, rotations, scales);
-                        }
+                    for (Joint joint : animatedJoints.getOrDefault(node, List.of())) {
+                        track(tracks, joint, times, positions, rotations, scales);
                     }
                 }
                 AnimClip clip = new AnimClip(name);

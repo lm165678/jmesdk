@@ -4,6 +4,7 @@ import com.jme3.anim.SkinningControl;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.bounding.BoundingVolume;
 import com.jme3.math.Matrix4f;
+import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Spatial;
@@ -51,9 +52,24 @@ public final class SkinnedPreviewBounds {
     }
 
     private static BoundingVolume poseBounds(Geometry geometry, Spatial model) {
+        Transform transform = geometry.isIgnoreTransform() ? Transform.IDENTITY : geometry.getWorldTransform();
+        BoundingBox bounds = skinnedBounds(geometry, transform);
+        if (bounds == null) {
+            return geometry.getWorldBound();
+        }
+        for (Spatial node = geometry; node != model; node = node.getParent()) {
+            node.setCullHint(Spatial.CullHint.Never);
+        }
+        model.setCullHint(Spatial.CullHint.Never);
+        return bounds;
+    }
+
+    // Collision authoring supplies an owner-relative transform and must not
+    // change the source model's culling flags or store preview-only controls.
+    static BoundingBox skinnedBounds(Geometry geometry, Transform transform) {
         var mesh = geometry.getMesh();
         if (mesh == null) {
-            return geometry.getWorldBound();
+            return null;
         }
         VertexBuffer positions = mesh.getBuffer(VertexBuffer.Type.BindPosePosition);
         VertexBuffer indices = mesh.getBuffer(VertexBuffer.Type.BoneIndex);
@@ -61,21 +77,21 @@ public final class SkinnedPreviewBounds {
         if (positions == null || indices == null || weights == null
                 || !(positions.getData() instanceof FloatBuffer vertices)
                 || !(weights.getData() instanceof FloatBuffer weightData)) {
-            return geometry.getWorldBound();
+            return null;
         }
         var indexData = indices.getData();
         int components = indices.getNumComponents();
         if (!(indexData instanceof ByteBuffer || indexData instanceof ShortBuffer)
                 || components < 1 || components != weights.getNumComponents()
                 || vertices.limit() / 3 > Math.min(indexData.limit(), weightData.limit()) / components) {
-            return geometry.getWorldBound();
+            return null;
         }
         SkinningControl skin = null;
         for (Spatial node = geometry; node != null && skin == null; node = node.getParent()) {
             skin = node.getControl(SkinningControl.class);
         }
         if (skin == null) {
-            return geometry.getWorldBound();
+            return null;
         }
         var armature = skin.getArmature();
         armature.update();
@@ -96,7 +112,7 @@ public final class SkinnedPreviewBounds {
                     int joint = indexData instanceof ByteBuffer bytes ? bytes.get(offset) & 255
                             : ((ShortBuffer) indexData).get(offset) & 65535;
                     if (joint >= palette.length) {
-                        return geometry.getWorldBound();
+                        return null;
                     }
                     palette[joint].mult(bind, transformed);
                     blended.addLocal(transformed.multLocal(weight));
@@ -106,19 +122,13 @@ public final class SkinnedPreviewBounds {
             if (!influenced) {
                 blended.set(bind);
             }
-            if (!geometry.isIgnoreTransform()) {
-                geometry.localToWorld(blended, blended);
-            }
+            transform.transformVector(blended, blended);
             low.minLocal(blended);
             high.maxLocal(blended);
         }
         if (!Vector3f.isValidVector(low) || !Vector3f.isValidVector(high)) {
-            return geometry.getWorldBound();
+            return null;
         }
-        for (Spatial node = geometry; node != model; node = node.getParent()) {
-            node.setCullHint(Spatial.CullHint.Never);
-        }
-        model.setCullHint(Spatial.CullHint.Never);
         BoundingBox result = new BoundingBox();
         result.setMinMax(low, high);
         return result;

@@ -31,7 +31,7 @@
  */
 package com.jme3.gde.core.sceneexplorer.nodes.actions.impl;
 
-import com.jme3.bullet.collision.shapes.CapsuleCollisionShape;
+import com.jme3.gde.core.scene.CharacterCapsule;
 import com.jme3.bullet.control.CharacterControl;
 import com.jme3.gde.core.sceneexplorer.nodes.actions.AbstractNewControlAction;
 import com.jme3.gde.core.sceneexplorer.nodes.actions.NewControlAction;
@@ -58,7 +58,8 @@ public class NewCharacterAction extends AbstractNewControlAction {
         }
         Node parent = spatial.getParent();
         spatial.removeFromParent();
-        control = new CharacterControl(new CapsuleCollisionShape(0.6f, 1.8f), 0.03f);
+        control = new CharacterControl(CharacterCapsule.rebuild(null, 0.6f, 1.8f, 0f), 0.03f);
+        control.setSimulationEnabled(false);
         if (parent != null) {
             parent.attachChild(spatial);
         }

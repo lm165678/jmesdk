@@ -3,13 +3,14 @@ package com.jme3.gde.core.assets;
 import com.jme3.anim.SkinningControl;
 import com.jme3.animation.SkeletonControl;
 import com.jme3.bounding.BoundingBox;
-import com.jme3.bullet.collision.shapes.CapsuleCollisionShape;
 import com.jme3.bullet.collision.shapes.MeshCollisionShape;
+import com.jme3.bullet.collision.shapes.MultiSphere;
 import com.jme3.bullet.collision.shapes.infos.IndexedMesh;
 import com.jme3.bullet.control.CharacterControl;
 import com.jme3.bullet.control.PhysicsControl;
 import com.jme3.bullet.control.RigidBodyControl;
 import com.jme3.bullet.util.CollisionShapeFactory;
+import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
@@ -26,12 +27,30 @@ import java.util.logging.Logger;
 /**
  * Conversion-only physics defaults. Existing controls/owned subtrees are kept.
  * Static subtrees use mesh shapes (the factory uses heightfields for terrains).
- * Skeleton/armature roots receive a Y-up capsule CharacterControl, fitted to
- * bind-pose bounds; animation is not a per-frame triangle collider. Capsule
- * dimensions are estimates and can be rebuilt in Properties. No PhysicsSpace is
- * created or started during conversion; applications register controls themselves.
- * 第一步：保留默认 Mesh 碰撞转换含镜像缩放的模型。
- * 第二步：静态网格将镜像写入碰撞顶点，渲染变换和源网格不变。
+ * Mesh conversion fits one offset Y-up capsule to the skinned model by
+ * default. Independent skin nodes may opt into separate controllers. This
+ * takes precedence over static mesh splitting. Rigid accessories then follow
+ * the actor. If authored physics prevents adding a root controller, keep
+ * existing bodies and still process unowned static branches.
+ * Use on an exclusively owned conversion model or on the scene update thread.
+ * Imported controls start disabled, with collision-only mode selected.
+ * Enable simulation explicitly to hand movement to Bullet during Play.
+ * <pre>{@code
+ * // 第一步：转换时选择 Mesh。默认只在角色根节点添加一个控制器。
+ * ModelCollisionPreparation.addMissing(model, ModelConversionOptions.Collision.MESH, false, true);
+ * // 第二步：需要多个独立角色时，在未加物理的原模型上将最后一个参数改为 false。
+ * // 第三步：游戏中将角色放到地面附近，注册物理空间后启用。普通动画预览不需要这一步。
+ * CharacterControl actor = model.getControl(CharacterControl.class);
+ * if (actor != null) {
+ *     // 仅碰撞时由角色动画或脚本移动，重力落地时才打开模拟。
+ *     actor.setSimulationEnabled(true);
+ *     actor.setPhysicsSpace(space);
+ *     actor.setEnabled(true);
+ *     // 第四步：退出物理时先停用，再解除注册。
+ *     actor.setEnabled(false);
+ *     actor.setPhysicsSpace(null);
+ * }
+ * }</pre>
  */
 final class ModelCollisionPreparation {
     private static final Logger LOG = Logger.getLogger(ModelCollisionPreparation.class.getName());
@@ -45,40 +64,46 @@ final class ModelCollisionPreparation {
     }
 
     static void addMissing(Spatial spatial, ModelConversionOptions.Collision type, boolean separate) {
+        addMissing(spatial, type, separate, true);
+    }
+
+    static void addMissing(Spatial spatial, ModelConversionOptions.Collision type,
+            boolean separate, boolean singleRootCharacter) {
+        if (type == ModelConversionOptions.Collision.MESH && singleRootCharacter
+                && addCharacter(spatial)) {
+            return;
+        }
         if (separate) {
-            addSeparate(spatial, type);
+            addSeparate(spatial, type, singleRootCharacter);
         } else {
-            addCombined(spatial, type);
+            addCombined(spatial, type, singleRootCharacter);
         }
     }
 
-    private static void addSeparate(Spatial spatial, ModelConversionOptions.Collision type) {
+    private static void addSeparate(Spatial spatial, ModelConversionOptions.Collision type,
+            boolean singleRootCharacter) {
         if (hasPhysics(spatial) || Boolean.TRUE.equals(spatial.getUserData(UserData.JME_PHYSICSIGNORE))) {
             return;
         }
         if (isSkinned(spatial) || spatial instanceof Terrain) {
-            addCombined(spatial, type);
+            addCombined(spatial, type, singleRootCharacter);
         } else if (spatial instanceof Geometry geometry && hasTriangles(geometry)) {
             addStatic(geometry, type);
         } else if (spatial instanceof Node node) {
             for (Spatial child : node.getChildren()) {
-                addSeparate(child, type);
+                addSeparate(child, type, singleRootCharacter);
             }
         }
     }
 
-    private static void addCombined(Spatial spatial, ModelConversionOptions.Collision type) {
-        if (hasPhysics(spatial)) {
+    private static void addCombined(Spatial spatial, ModelConversionOptions.Collision type,
+            boolean singleRootCharacter) {
+        if (hasPhysics(spatial) || Boolean.TRUE.equals(spatial.getUserData(UserData.JME_PHYSICSIGNORE))) {
             return;
         }
         if (type == ModelConversionOptions.Collision.MESH && isSkinned(spatial)) {
-            spatial.updateGeometricState();
-            if (spatial.getWorldBound() instanceof BoundingBox box) {
-                float radius = Math.max(.01f, Math.max(box.getXExtent(), box.getZExtent()));
-                float cylinder = Math.max(.01f, box.getYExtent() * 2 - radius * 2);
-                CharacterControl character = new CharacterControl(new CapsuleCollisionShape(radius, cylinder), radius * .2f);
-                spatial.addControl(character);
-                LOG.info("Generated character capsule (review dimensions/pivot): " + spatial.getName());
+            if (!singleRootCharacter) {
+                addCharacter(spatial);
             }
             return;
         }
@@ -90,7 +115,7 @@ final class ModelCollisionPreparation {
         });
         if (specialChild[0] && spatial instanceof Node node) {
             for (Spatial child : node.getChildren()) {
-                addCombined(child, type);
+                addCombined(child, type, singleRootCharacter);
             }
             return;
         }
@@ -102,6 +127,88 @@ final class ModelCollisionPreparation {
         });
         if (triangles[0]) {
             addStatic(spatial, type);
+        }
+    }
+
+    private static boolean addCharacter(Spatial owner) {
+        CharacterFit fit = new CharacterFit();
+        fit.collect(owner, owner);
+        if (!fit.skinned) {
+            return false;
+        }
+        // A root body would also drive branches already owned by authored controls.
+        if (fit.owned || fit.bounds == null) {
+            LOG.info("Skipping character generation for " + owner.getName()
+                    + (fit.owned ? " (existing physics)" : " (no skinned bounds)"));
+            return false;
+        }
+        BoundingBox box = fit.bounds;
+        float height = Math.max(.02f, box.getYExtent() * 2);
+        // Outstretched arms and hand-held props must not determine torso girth.
+        float radius = Math.max(.005f, Math.min(height * .18f, Math.max(box.getXExtent(), box.getZExtent())));
+        float bottom = box.getCenter().y - height * .5f;
+        float x = Math.abs(box.getCenter().x) <= box.getXExtent() ? 0f : box.getCenter().x;
+        float z = Math.abs(box.getCenter().z) <= box.getZExtent() ? 0f : box.getCenter().z;
+        // Two equal spheres form a convex capsule. Minie's CharacterControl
+        // needs a convex shape, and CapsuleCollisionShape has no pivot offset.
+        var centers = new Vector3f[]{
+            new Vector3f(x, bottom + radius, z),
+            new Vector3f(x, bottom + height - radius, z)
+        };
+        var shape = new MultiSphere(centers, radius, radius);
+        Vector3f scale = owner.getWorldScale();
+        shape.setScale(new Vector3f(Math.max(.0001f, Math.abs(scale.x)),
+                Math.max(.0001f, Math.abs(scale.y)), Math.max(.0001f, Math.abs(scale.z))));
+        float worldRadius = radius * Math.max(.0001f, Math.abs(scale.y));
+        CharacterControl character = new CharacterControl(shape, worldRadius * .2f);
+        // Limit ground penetration relative to the character, without changing
+        // global sweep settings or shifting the authored pivot.
+        var body = character.getCharacter();
+        body.setMaxPenetrationDepth(Math.min(body.getMaxPenetrationDepth(), worldRadius * .01f));
+        character.setSimulationEnabled(false);
+        character.setEnabled(false);
+        owner.addControl(character);
+        LOG.info("Generated character capsule (review dimensions/pivot): " + owner.getName());
+        return true;
+    }
+
+    private static final class CharacterFit {
+        private BoundingBox bounds;
+        private boolean owned;
+        private boolean skinned;
+
+        void collect(Spatial spatial, Spatial owner) {
+            if (Boolean.TRUE.equals(spatial.getUserData(UserData.JME_PHYSICSIGNORE))) {
+                return;
+            }
+            owned |= hasPhysics(spatial);
+            skinned |= isSkinned(spatial);
+            if (spatial instanceof Geometry geometry && geometry.getMesh() != null
+                    && geometry.getMesh().getBuffer(VertexBuffer.Type.BoneWeight) != null && !owned) {
+                // Only skinned meshes need an owner-relative transform. Avoid
+                // allocating one per scene node on static imports.
+                Transform relative = new Transform();
+                for (Spatial part = geometry; part != owner; part = part.getParent()) {
+                    relative.combineWithParent(part.getLocalTransform());
+                }
+                var shape = SkinnedPreviewBounds.skinnedBounds(geometry, relative);
+                if (shape == null && geometry.getMesh().getBound() != null) {
+                    // Older SkeletonControl assets may only expose the mesh bound.
+                    var fallback = geometry.getMesh().getBound().transform(relative, null);
+                    shape = new BoundingBox(fallback.getCenter(), 0f, 0f, 0f);
+                    shape.mergeLocal(fallback);
+                }
+                if (bounds == null) {
+                    bounds = shape;
+                } else if (shape != null) {
+                    bounds.mergeLocal(shape);
+                }
+            }
+            if (spatial instanceof Node node) {
+                for (Spatial child : node.getChildren()) {
+                    collect(child, owner);
+                }
+            }
         }
     }
 

@@ -18,7 +18,7 @@ $entries = @("$engine/jme3-core/build/classes/java/main", "$engine/jme3-desktop/
 $classpath = $classes + ';' + (($entries | ForEach-Object { Join-Path $sdkRoot $_ }) -join ';')
 $sources = @('AnimationEditorSupport', 'AnimationEditorTopComponent', 'AnimationLayersPanel', 'AnimationEditorMessages', 'AnimationTargetOverlay', 'AnimationGraphComments', 'AssetDataNode',
     'AnimationRigPanel', 'AnimationRigPreview', 'SkinnedPreviewBounds', 'AnimationPreviewResources', 'AnimationToolbar',
-    'ModelConversionOptions', 'ModelConversionPreparation', 'ModelConversionAnalysis') | ForEach-Object {
+    'ModelConversionOptions', 'ModelConversionPreparation', 'ModelConversionAnalysis', 'ModelCollisionPreparation') | ForEach-Object {
     Join-Path $sdkRoot "jme3-core/src/com/jme3/gde/core/assets/$_.java"
 }
 $sources += "$sdkRoot/jme3-core/src/com/jme3/gde/core/sceneexplorer/nodes/ClipboardSpatial.java"
@@ -30,8 +30,10 @@ if ($Layers) {
     $testSources += "$PSScriptRoot/tests/AnimationLayersSmoke.java"
 }
 if ($SkipConversion) {
-    $sources = $sources | Where-Object { [IO.Path]::GetFileName($_) -notlike 'ModelConversion*' }
+    $sources = $sources | Where-Object { [IO.Path]::GetFileName($_) -notlike 'ModelConversion*' -and [IO.Path]::GetFileName($_) -ne 'ModelCollisionPreparation.java' }
 } else {
+    $sources += "$sdkRoot/patches/minie/com/jme3/bullet/control/CharacterControl.java"
+    $sources += "$sdkRoot/patches/minie/com/jme3/bullet/objects/PhysicsCharacter.java"
     $testSources += "$PSScriptRoot/tests/ModelConversionSmoke.java"
 }
 & "$jdk/bin/javac.exe" -encoding UTF-8 -proc:none -cp $classpath -d $classes $sources $testSources

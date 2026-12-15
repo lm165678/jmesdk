@@ -92,7 +92,23 @@ public final class AnimationRigSmoke {
             root.setLocalTranslation(new Vector3f(-1, 0, 0));
             mid.setLocalTranslation(new Vector3f(1, 0.4f, 0));
             tip.setLocalTranslation(new Vector3f(1, -0.4f, 0));
-            Armature armature = new Armature(new Joint[]{root, mid, tip});
+            var joints = new java.util.ArrayList<>(List.of(root, mid, tip));
+            Joint hips = new Joint("Hips");
+            hips.setLocalTranslation(new Vector3f(0, 1, 0));
+            joints.add(hips);
+            for (String side : List.of("Left", "Right")) {
+                Joint thigh = new Joint(side + "UpLeg");
+                Joint knee = new Joint(side + "Leg");
+                Joint ankle = new Joint(side + "Foot");
+                hips.addChild(thigh);
+                thigh.addChild(knee);
+                knee.addChild(ankle);
+                thigh.setLocalTranslation(new Vector3f(side.equals("Left") ? 0.12f : -0.12f, 0, 0));
+                knee.setLocalTranslation(new Vector3f(0, -0.45f, 0.08f));
+                ankle.setLocalTranslation(new Vector3f(0, -0.45f, -0.08f));
+                joints.addAll(List.of(thigh, knee, ankle));
+            }
+            Armature armature = new Armature(joints.toArray(Joint[]::new));
             armature.saveBindPose();
             armature.saveInitialPose();
             actor.addControl(new AnimComposer());
@@ -120,6 +136,7 @@ public final class AnimationRigSmoke {
                     window.add(editor);
                     window.setSize(1480, 920);
                     window.setLocation(-10000, -10000);
+                    window.setFocusableWindowState(false);
                     window.setVisible(true);
                 } catch (Exception ex) {
                     throw new RuntimeException(ex);
@@ -141,6 +158,10 @@ public final class AnimationRigSmoke {
                             "Existing tabs lost");
                     tabs.setSelectedComponent(panel);
                     JTree tree = (JTree) field(panel, "tree").get(panel);
+                    var skeleton = (JScrollPane) field(panel, "skeleton").get(panel);
+                    var border = (javax.swing.border.TitledBorder) skeleton.getBorder();
+                    require(border.getTitle().contains("1 armature") && tree.isExpanded(0),
+                            "A single armature must still open expanded");
                     tree.setSelectionRow(tree.getRowCount() - 1);
                     button(panel, "+ Two Bone").doClick();
                 } catch (Exception ex) {
@@ -201,6 +222,7 @@ public final class AnimationRigSmoke {
                 authored[0] = panel.draft();
             });
             settle();
+            authored[0] = verifyFeet();
             app.enqueue(() -> {
                 require(actor.getControl(AnimComposer.class).getRig() == null, "Preview modified source");
                 capture(640, 480);
@@ -210,6 +232,9 @@ public final class AnimationRigSmoke {
                 app.getAssetManager().registerLocator(dir.toString(), FileLocator.class);
                 Spatial loaded = app.getAssetManager().loadModel("Actor.j3o");
                 require(AnimationEditorSupport.owners(loaded).equals(List.of(loaded)), "Rig-only editor reopen");
+                var saved = loaded.getControl(AnimComposer.class).getRig().constraints;
+                require(saved.size() == 3 && saved.get(1).groundMode == CharacterRig.GroundMode.AUTO
+                        && saved.get(2).groundMode == CharacterRig.GroundMode.AUTO, "Saved foot modes");
                 loaded.updateLogicalState(0.016f);
                 Vector3f end = loaded.getControl(SkinningControl.class).getArmature().getJoint("Tip")
                         .getModelTransform().getTranslation();
@@ -228,6 +253,46 @@ public final class AnimationRigSmoke {
             }
         }
         System.exit(0);
+    }
+
+    private static CharacterRig verifyFeet() throws Exception {
+        CharacterRig[] pair = new CharacterRig[1];
+        SwingUtilities.invokeAndWait(() -> button(panel, "+ Foot IK").doClick());
+        settle();
+        SwingUtilities.invokeAndWait(() -> {
+            pair[0] = panel.draft();
+            require(pair[0].constraints.size() == 3, "Two feet appended after the existing constraint");
+            var foot = pair[0].constraints.get(1);
+            require(foot.space == CharacterRig.Space.GROUND && foot.groundMode == CharacterRig.GroundMode.AUTO
+                    && foot.tip.endsWith("LeftFoot") && foot.probeDistance > 0, "Automatic foot setup");
+            button(panel, "+ Foot IK").doClick();
+        });
+        settle();
+        SwingUtilities.invokeAndWait(() -> {
+            require(panel.draft() == pair[0], "Double click added duplicate feet or history");
+            for (var mode : CharacterRig.GroundMode.values()) {
+                ((JComboBox<?>) property("Ground Mode")).setSelectedItem(mode);
+                require(panel.draft().constraints.get(1).groundMode == mode, "Ground mode " + mode);
+                if (mode == CharacterRig.GroundMode.CUSTOM_NODE) {
+                    var group = (JPanel) property("Ground");
+                    var path = (JTextField) group.getComponent(0);
+                    require(path.getText().equals("../Ground"), "Initial custom path");
+                    path.setText("../Walkable");
+                    path.postActionEvent();
+                    require(panel.draft().constraints.get(1).source.equals("../Walkable"), "Edit ground path");
+                }
+            }
+            while (panel.draft() != pair[0] && editor.getUndoRedo().canUndo()) {
+                editor.getUndoRedo().undo();
+            }
+            editor.getUndoRedo().undo();
+            require(panel.draft().constraints.size() == 1, "Both feet undo as one edit");
+            editor.getUndoRedo().redo();
+            require(panel.draft() == pair[0], "Both feet redo as one edit");
+            System.out.println("IK_FOOT_PAIR_MODES_HISTORY_PASS");
+        });
+        settle();
+        return pair[0];
     }
 
     private static JComponent property(String name) {
@@ -361,6 +426,21 @@ public final class AnimationRigSmoke {
         SwingUtilities.invokeAndWait(() -> {
             try {
                 verifyColumns();
+                var tree = (JTree) field(panel, "tree").get(panel);
+                var root = (javax.swing.tree.DefaultMutableTreeNode) tree.getModel().getRoot();
+                if (root.getChildCount() > 1) {
+                    var skeleton = (JScrollPane) field(panel, "skeleton").get(panel);
+                    var border = (javax.swing.border.TitledBorder) skeleton.getBorder();
+                    require(border.getTitle().contains(root.getChildCount() + " armatures"), "Armature count");
+                    int expanded = 0;
+                    for (int i = 0; i < root.getChildCount(); i++) {
+                        var child = (javax.swing.tree.DefaultMutableTreeNode) root.getChildAt(i);
+                        if (tree.isExpanded(new javax.swing.tree.TreePath(child.getPath()))) {
+                            expanded++;
+                        }
+                    }
+                    require(expanded <= 1, "Unrelated armatures opened automatically");
+                }
                 JTabbedPane tabs = (JTabbedPane) field(editor, "tabs").get(editor);
                 var location = SwingUtilities.convertPoint(app.getPanel(), 0, 0, tabs);
                 var image = new BufferedImage(tabs.getWidth(), tabs.getHeight(), BufferedImage.TYPE_INT_RGB);
@@ -374,9 +454,86 @@ public final class AnimationRigSmoke {
                 throw new RuntimeException(ex);
             }
         });
+        var hand = source.owner().getControl(AnimComposer.class).getRig().constraints.get(0);
+        var skin = CharacterRig.resolve(source.owner(), hand.skin);
+        var joints = skin.getControl(SkinningControl.class).getArmature().getJointList();
+        if (joints.stream().anyMatch(j -> j.getName() != null && j.getName().endsWith("LeftFoot"))
+                && joints.stream().anyMatch(j -> j.getName() != null && j.getName().endsWith("RightFoot"))) {
+            verifyAssetFeet(source);
+        }
+    }
+
+    private static void verifyAssetFeet(AnimationEditorSupport.PreviewModel source) throws Exception {
+        CharacterRig[] authored = new CharacterRig[1];
+        var legacy = app.enqueue(() -> {
+            var detected = com.jme3.anim.FootIkSetup.createForModel(source.owner(), null);
+            if (detected.size() <= 2) {
+                return null;
+            }
+            CharacterRig draft = source.owner().getControl(AnimComposer.class).getRig();
+            for (var foot : detected.subList(0, 2)) {
+                Spatial skin = CharacterRig.resolve(source.owner(), foot.skin);
+                var armature = skin.getControl(SkinningControl.class).getArmature();
+                var joint = armature.getJointList().stream()
+                        .filter(j -> AnimationGraph.jointPath(j).equals(foot.tip)).findFirst().orElseThrow();
+                var old = CharacterRig.create(source.owner(), skin, joint, CharacterRig.Kind.TWO_BONE);
+                old.space = CharacterRig.Space.GROUND;
+                old.groundMode = CharacterRig.GroundMode.AUTO;
+                draft.constraints.add(old);
+            }
+            return draft;
+        }).get(30, TimeUnit.SECONDS);
+        if (legacy != null) {
+            SwingUtilities.invokeAndWait(() -> panel.showDraft(legacy, 1));
+            settle();
+        }
+        SwingUtilities.invokeAndWait(() -> button(panel, "+ Foot IK").doClick());
+        settle();
+        SwingUtilities.invokeAndWait(() -> {
+            var constraints = panel.draft().constraints;
+            require(constraints.size() >= 3 && constraints.size() % 2 == 1, "Expected complete pairs");
+            require(constraints.get(0).name.equals("LeftHandGrip"), "Existing hand was replaced");
+            if (legacy != null) {
+                require(constraints.get(1).rotationWeight == 1 && constraints.get(2).referenceScale > 0,
+                        "Existing default feet not upgraded");
+                require(legacy.constraints.get(1).rotationWeight == 0, "Changed the previous undo snapshot");
+                try {
+                    ((javax.swing.JList<?>) field(panel, "order").get(panel)).setSelectedIndex(1);
+                } catch (Exception ex) {
+                    throw new RuntimeException(ex);
+                }
+            }
+            ((JComboBox<?>) property("Ground Mode")).setSelectedItem(CharacterRig.GroundMode.CUSTOM_NODE);
+            var ground = (JTextField) ((JPanel) property("Ground")).getComponent(0);
+            ground.setText("../Rocks");
+            ground.postActionEvent();
+            for (int i = 1; i < constraints.size(); i += 2) {
+                var left = panel.draft().constraints.get(i);
+                var right = panel.draft().constraints.get(i + 1);
+                require(left.groundMode == CharacterRig.GroundMode.CUSTOM_NODE && left.source.equals("../Rocks"),
+                        "Link matching left feet across skins");
+                require(right.groundMode == CharacterRig.GroundMode.AUTO, "Changed the other foot");
+            }
+            ((JComboBox<?>) property("Ground Mode")).setSelectedItem(CharacterRig.GroundMode.AUTO);
+            authored[0] = panel.draft();
+        });
+        settle();
+        app.enqueue(() -> {
+            authored[0].validate(source.owner(), List.of());
+            source.owner().getControl(AnimComposer.class).setRig(authored[0]);
+            new com.jme3.export.binary.BinaryExporter().save(source.model(), new File(dir, "Feet.j3o"));
+            Spatial copy = app.getAssetManager().loadModel("Feet.j3o");
+            var owner = AnimationEditorSupport.owners(copy).stream()
+                    .filter(s -> s.getControl(AnimComposer.class).getRig() != null).findFirst().orElseThrow();
+            int count = owner.getControl(AnimComposer.class).getRig().constraints.size();
+            require(count == authored[0].constraints.size(), "Foot IK save and load");
+            System.out.println("IK_REAL_FOOT_MODES_RELOAD_PASS feet=" + (count - 1));
+            return null;
+        }).get(30, TimeUnit.SECONDS);
     }
 
     private static AnimationEditorSupport.PreviewModel loadAndSolve(String folder, String path) throws Exception {
+        com.jme3.system.NativeLibraryLoader.loadNativeLibrary("bulletjme", false);
         app.getAssetManager().registerLocator(folder, FileLocator.class);
         Spatial model = app.getAssetManager().loadModel(path);
         for (Spatial owner : AnimationEditorSupport.owners(model)) {

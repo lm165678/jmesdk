@@ -1050,6 +1050,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         vtPreview.close();
         giPreview.close();
         sdfGiPreview.close();
+        resetPhysicsInThread();
         fakeApp.stopFakeApp();
         initFailed = false;
         super.destroy();
@@ -1680,6 +1681,8 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
      * Controls scene physics preview on the render thread.
      * <pre>
      * 第一步：点 Play 开始。在本次预览中，Pause 保留停下时的姿态，Play 从该处继续。
+     * 已保存 Foot IK 的角色会在 Auto 或 Physics 模式下检测带刚体的地面。
+     * 暂停时仍可查询静止的碰撞体。Auto 在未命中时继续检测场景。
      * 第二步：点 Reset physics 恢复播放前的姿态和物理状态。
      * 第三步：保存场景时也会先 Reset。J3O 保留碰撞形体和其他编辑设置。
      * </pre>
@@ -1696,7 +1699,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                 physicsPreviewAsset = request.getDataObject();
                 physicsState = new BulletAppState();
                 getStateManager().attach(physicsState);
-                physicsState.getPhysicsSpace().addAll(rootNode);
+                physicsPreview.start(physicsState.getPhysicsSpace());
             }
             if (physicsState != null) {
                 physicsState.setEnabled(enabled);

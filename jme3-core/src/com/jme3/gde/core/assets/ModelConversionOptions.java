@@ -8,7 +8,10 @@ import com.jme3.gde.core.util.EditorMessages;
 /**
  * Options for source model conversion. Static models generate supported data
  * by default, including five LODs (counting the original) and mesh or character
- * collision. Turning generation off keeps the normals, LODs and physics controls
+ * collision. For skinned models, Mesh defaults to a single CharacterControl
+ * on the model root. Clear One root CharacterControl to generate a controller
+ * per skinned node instead. Separate collision bodies applies to static geometry.
+ * Turning generation off keeps the normals, LODs and physics controls
  * already supplied with the model. Import-materials false
  * replaces source materials with a neutral Lighting material in the export copy.
  * A project-relative J3O material source overrides the import checkbox. The
@@ -31,7 +34,8 @@ import com.jme3.gde.core.util.EditorMessages;
  * <pre>
  * 第一步：右键源模型选择 Convert to J3O，勾选需要的生成项目。
  * 第二步：设置 LOD 和碰撞形体。勾选 Separate collision bodies 时，按静态几何体分别生成刚体。
- * 默认合并生成。已有的物理控制、地形和骨骼角色沿用原有处理。
+ * 静态物体默认合并。蒙皮角色选择 Mesh / automatic character 时默认在根节点创建一个 CharacterControl。
+ * 取消 One root CharacterControl 可按蒙皮节点分别创建。重新勾选恢复默认，不替换已有控制器。
  * 第三步：普通保存 J3O 不重复生成；重新转换时可恢复 defaults()。
  * 第四步：导入结果有动画片段时默认勾选 Animated model，并显示实际 SkinnedMesh 状态。
  * 第五步：骨骼、动画或形变模型默认不勾选 Bake SDF 和 Bake surface attributes。
@@ -47,7 +51,8 @@ import com.jme3.gde.core.util.EditorMessages;
 public record ModelConversionOptions(boolean collision, Collision collisionShape,
         boolean lod, int lodLevels, boolean normals, boolean tangents,
         boolean sdf, boolean surface, boolean materials, AnimationEditorSupport.Preference editor, Bake bake,
-        boolean separateCollisionBodies, int desktopStartLevel, int mobileStartLevel, String materialSource, boolean lightmapUv) {
+        boolean separateCollisionBodies, int desktopStartLevel, int mobileStartLevel, String materialSource,
+        boolean lightmapUv, boolean singleRootCharacter) {
     /** Low-cost defaults; budgets describe output payload, not whole-process memory. */
     public record Bake(int sdfX, int sdfY, int sdfZ, int sdfMiB,
             int surfaceResolution, int surfaceMiB, boolean reduceSurface) {
@@ -105,6 +110,15 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
             int desktopStartLevel, int mobileStartLevel, String materialSource) {
         this(collision, collisionShape, lod, lodLevels, normals, tangents, sdf, surface, materials,
                 editor, bake, separateCollisionBodies, desktopStartLevel, mobileStartLevel, materialSource, false);
+    }
+
+    /** Existing conversion callers share the dialog's single-character default. */
+    public ModelConversionOptions(boolean collision, Collision collisionShape, boolean lod,
+            int lodLevels, boolean normals, boolean tangents, boolean sdf, boolean surface,
+            boolean materials, AnimationEditorSupport.Preference editor, Bake bake, boolean separateCollisionBodies,
+            int desktopStartLevel, int mobileStartLevel, String materialSource, boolean lightmapUv) {
+        this(collision, collisionShape, lod, lodLevels, normals, tangents, sdf, surface, materials,
+                editor, bake, separateCollisionBodies, desktopStartLevel, mobileStartLevel, materialSource, lightmapUv, true);
     }
 
     /** Uses animation detection by default, as for other new conversions. */
@@ -179,6 +193,7 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
         row(rows, "Shape", shape);
         JCheckBox separate = flag(rows, "SeparateCollisionBodies");
         separate.setSelected(false);
+        JCheckBox singleRoot = flag(rows, "SingleRootCharacter");
         JCheckBox lod = flag(rows, "Lod");
         JSpinner levels = new JSpinner(new SpinnerNumberModel(5, 1, 8, 1));
         row(rows, "Levels", levels);
@@ -245,10 +260,17 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
                 rows.add(note);
             }
         }
-        collision.addActionListener(e -> {
+        // A batch starting with static geometry may include characters later.
+        boolean mayHaveSkins = analysis == null || analysis.skinned() || hasMoreModels;
+        Runnable updateCollision = () -> {
             shape.setEnabled(collision.isSelected());
             separate.setEnabled(collision.isSelected());
-        });
+            singleRoot.setEnabled(collision.isSelected() && mayHaveSkins
+                    && shape.getSelectedIndex() == Collision.MESH.ordinal());
+        };
+        collision.addActionListener(event -> updateCollision.run());
+        shape.addActionListener(event -> updateCollision.run());
+        updateCollision.run();
         lod.addActionListener(e -> {
             levels.setEnabled(lod.isSelected());
             desktopStart.setEnabled(lod.isSelected());
@@ -281,7 +303,8 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
                                 : animated.isSelected() ? AnimationEditorSupport.Preference.ANIMATION
                                 : AnimationEditorSupport.Preference.SCENE, bake, separate.isSelected(),
                         lod.isSelected() ? value(desktopStart) : 0, lod.isSelected() ? value(mobileStart) : 0,
-                        materialSource.getText().isEmpty() ? null : materialSource.getText(), lightmapUv.isSelected());
+                        materialSource.getText().isEmpty() ? null : materialSource.getText(), lightmapUv.isSelected(),
+                        singleRoot.isSelected());
                 return new BatchChoice(options, retainSource != null && retainSource.isSelected(), applyToBatch);
             } catch (IllegalArgumentException | java.text.ParseException error) {
                 DialogDisplayer.getDefault().notify(new NotifyDescriptor.Message(error.getMessage(), NotifyDescriptor.ERROR_MESSAGE));
