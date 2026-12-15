@@ -22,6 +22,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * // 第三步：冻结探针检查可见度，恢复更新时可以重置历史。
  * preview.setFrozen(true);
  * preview.setMode(SdfGiPreview.Mode.VISIBILITY);
+ * // 查看实际体素单元，切回 PROJECT 恢复项目配置。
+ * preview.setMode(SdfGiPreview.Mode.VOXELS);
  * preview.setFrozen(false);
  * preview.resetHistory();
  * // 第四步：恢复项目默认值。所有可视化操作均不写项目或场景。
@@ -32,7 +34,7 @@ public final class SdfGiPreview {
     /** PROJECT follows Render → SDFGI. OFF disables the preview. Other modes force it on. */
     public enum Mode {
         PROJECT(0), OFF(0), LIGHTING(0), INDIRECT(1), CASCADES(2), VISIBILITY(3), COVERAGE(4),
-        POSITIONS(5), IRRADIANCE(6), MOMENTS(7);
+        POSITIONS(5), IRRADIANCE(6), MOMENTS(7), VOXELS(8);
 
         private final int debug;
 
@@ -143,7 +145,7 @@ public final class SdfGiPreview {
             applied = project;
         }
         state.setEnabled(true);
-        forwardOverlay = view.getRenderPath() == RenderPath.Forward && selection.debug >= 5;
+        forwardOverlay = view.getRenderPath() == RenderPath.Forward && selection.debug >= 5 && selection.debug <= 7;
         state.setDebugMode(forwardOverlay ? 0 : selection.debug);
         state.setFrozen(frozen);
         if (reset.getAndSet(false)) {

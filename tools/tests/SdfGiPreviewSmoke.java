@@ -39,7 +39,7 @@ import javax.swing.SwingUtilities;
 
 /**
  * Standalone OpenGL 4.3 / AWT diagnostic. Pass --vulkan to use the Vulkan
- * preview context. The native context renders a generated box to a 320x240
+ * preview context. The native context renders a generated box to a 1600x900
  * target and checks the actual SDFGI shader output.
  * 第一步：单独运行本类，使用与 SDK 匹配的引擎和资源目录。
  * 第二步：自动切换菜单、配置、冻结和场景，检查恢复后画面。
@@ -50,7 +50,7 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
     private final CompletableFuture<Void> done = new CompletableFuture<>();
     private final SDFGISettings project = new SDFGISettings();
     private final HashSet<Integer> sphereImages = new HashSet<>();
-    private final java.nio.ByteBuffer pixels = BufferUtils.createByteBuffer(320 * 240 * 4);
+    private final java.nio.ByteBuffer pixels = BufferUtils.createByteBuffer(1600 * 900 * 4);
     private Path assets;
     private FrameBuffer target;
     private int frame;
@@ -66,7 +66,7 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
         test.assets = Files.createTempDirectory("sdfgi-preview-");
         SwingUtilities.invokeAndWait(test::menu);
         AppSettings settings = new AppSettings(true);
-        settings.setResolution(320, 240);
+        settings.setResolution(1600, 900);
         settings.setAudioRenderer(null);
         settings.setUseInput(false);
         settings.setGammaCorrection(false);
@@ -77,7 +77,7 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
         test.context = panels;
         SwingUtilities.invokeAndWait(() -> {
             var panel = panels.createPanel(PaintMode.OnRequest);
-            panel.setSize(320, 240);
+            panel.setSize(1600, 900);
             panels.setInputSource(panel);
         });
         panels.setSystemListener(test);
@@ -129,7 +129,7 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
         super.initialize();
         check(SDFGIAppState.isSupported(renderer), "Requires desktop compute and deferred rendering");
         viewPort.setRenderPath(RenderPath.Deferred);
-        target = new FrameBuffer(320, 240, 1);
+        target = new FrameBuffer(1600, 900, 1);
         target.addColorTarget(FrameBuffer.FrameBufferTarget.newTarget(Image.Format.RGBA8));
         target.setDepthTarget(FrameBuffer.FrameBufferTarget.newTarget(Image.Format.Depth));
         viewPort.setOutputFrameBuffer(target);
@@ -170,6 +170,14 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
             frame++;
             switch (frame) {
                 case 3 -> preview.setMode(Mode.CASCADES);
+                case 4 -> {
+                    preview.setMode(Mode.VOXELS);
+                    viewPort.setRenderPath(RenderPath.Forward);
+                }
+                case 5 -> {
+                    preview.setMode(Mode.CASCADES);
+                    viewPort.setRenderPath(RenderPath.Deferred);
+                }
                 case 7 -> {
                     viewPort.setRenderPath(RenderPath.Forward);
                     preview.setFrozen(true);
@@ -192,6 +200,8 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
                 case 14 -> {
                     project.setEnabled(true);
                     project.setHalfResolution(true);
+                    project.setGpuDistanceField(true);
+                    project.setVoxelOcclusion(true);
                     project.setIntensity(2f);
                     preview.configure(project);
                 }
@@ -216,6 +226,10 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
             preview.publishStatus();
             if (frame == 2) {
                 original = center();
+            } else if (frame == 4) {
+                check(stateManager.getState(SDFGIAppState.class).getDebugMode() == 8,
+                        "Voxel debug did not reach Forward");
+                check(center() != original, "Missing cell visualization");
             } else if (frame == 6) {
                 checkDebug(2);
                 cascade = center();
@@ -244,6 +258,8 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
                 var active = stateManager.getState(SDFGIAppState.class).getEffectiveSettings();
                 check(active.getIntensity() == 2f && active.isHalfResolution(), "Project reload");
                 var binding = viewPort.getSdfGiLighting();
+                check((binding.features() & 1) != 0 && preview.getStatus().contains("GPU/cards"),
+                        "Project reload did not publish GPU near fields with voxel visibility");
                 check(binding.isHalfResolution(), "Half resolution request was not published");
                 preview.sync(stateManager, viewPort, true, true);
                 check(!preview.isRunning() && viewPort.getSdfGiLighting() == binding, "Hidden tab lost grid");
@@ -274,7 +290,7 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
     }
 
     private int center() {
-        int rgb = readPixels().getInt((320 * 120 + 160) * 4);
+        int rgb = readPixels().getInt((1600 * 450 + 800) * 4);
         System.out.printf("Center %08x%n", rgb);
         return rgb;
     }

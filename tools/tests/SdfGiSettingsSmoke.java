@@ -53,11 +53,15 @@ public final class SdfGiSettingsSmoke {
         SdfGiFields fields = new SdfGiFields(validations::incrementAndGet);
         fields.load(SDFGISettings.fromProperties(properties));
         check(!fields.snapshot().isEnabled() && !fields.snapshot().isHalfResolution()
+                && fields.snapshot().isFarField() && fields.snapshot().isSurfaceCards()
+                && !fields.snapshot().isGpuDistanceField() && !fields.snapshot().isVoxelOcclusion()
                 && validations.get() == 0, "Invalid project defaults");
         JButton restore = null;
         for (var component : fields.getComponents()) {
             if (component instanceof JCheckBox enabled) {
-                enabled.doClick();
+                if (!"farField".equals(enabled.getName())) {
+                    enabled.doClick();
+                }
             } else if (component instanceof JButton button) {
                 restore = button;
             } else if (component instanceof JTextField field) {
@@ -81,6 +85,10 @@ public final class SdfGiSettingsSmoke {
         fields.snapshot().writeTo(properties);
         fields.load(SDFGISettings.fromProperties(properties));
         check(fields.snapshot().getIntensity() == 3.5f, "Edited value did not reload");
+        SDFGISettings active = fields.snapshot();
+        check(active.isGpuDistanceField() && !active.isSurfaceCards() && active.isFarField()
+                && active.isAsyncFarField() && active.isVoxelOcclusion() && active.isSdfShadows(),
+                "Field sources or occlusion did not reload");
         for (var component : fields.getComponents()) {
             if (component instanceof JTextField field) {
                 String valid = field.getText();
