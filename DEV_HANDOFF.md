@@ -1,3 +1,41 @@
+## 2026-12-15 SDFGI project controls and 3DViewer
+
+Pair SDK `2407e727a75d` with engine `9b82a6deab42` on
+`dev_feature_sdfgi`. See `docs/SDFGI.md` in both repositories.
+
+- Java SE Project Properties → Build → Render edits 13 `sdfgi.*` options in
+  the asset root's Render/project.properties. Defaults are off and full
+  resolution, spacing 1, three cascades and 256 probes with 64 rays per
+  update. Apply refreshes the current project's viewer asynchronously.
+  The game reads the file on startup through the jme3-plugins provider.
+  For external proxies enter the relative index key and ship all chunks.
+  Proxy export is an offline engine API. Empty keys keep embedded bakes.
+- Use Deferred and Lit, then Visualize → SDFGI. Temporary lighting, seven
+  diagnostic modes, freeze and reset use a single SDFGIAppState on the
+  loaded root and main view. The default follows the project. Viewer-only
+  controls do not write J3O or properties. Hidden views keep their grid.
+  Forward or a diagnostic material pauses GI. A final close removes the
+  state before releasing the Vulkan device. Baked GI can take precedence.
+- Targeted javac and standalone SdfGiSettingsSmoke passed field edits,
+  invalid values, defaults and asset-manager reload. SdfGiPreviewSmoke
+  passed real AWT/OpenGL 4.3 on RTX 5080, 320×240 offscreen, with a baked
+  box, seven modes, distinct frozen sphere images, half-resolution request,
+  pause, restoration and removal. Replacing the embedded bakes with one
+  streamed proxy reported one active placement and zero load failures.
+  The final engine settings, template and offscreen AWT checks passed
+  again after changing the default spacing to 1 and adding GPU feedback.
+  Use a short writable temporary path on Windows. The final run used the
+  pre-extracted natives and omitted the optional SaferAllocator after its
+  native load failed locally.
+- Headless startup of a subclass of the SDK BasicGameProject.zip Main with
+  matching standalone engine JARs found SDFGI before simpleInitApp body
+  completion. Checked missing settings, directory and JAR assets, and both
+  plugin orders with VT enabled. Keep both service entries in custom fat
+  JARs. The SDK and project libraries already distribute independent JARs.
+- No SDK export, build, launch or installation. In-IDE project Apply/OK,
+  Vulkan editor presentation, large project interaction and timing remain
+  unverified. These checks do not measure displayed FPS.
+
 ## 2026-12-15 Retained virtual textures in 3DViewer
 
 SDK `d198cf655890` uses the VT session APIs from engine `489db93ceece`,
