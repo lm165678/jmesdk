@@ -1,3 +1,23 @@
+## 2026-12-16 Remove duplicate project Render registrations
+
+SDK `f478a23c43b2` uses the same engine API as SDK `c8238c22a6d7`
+and engine `15f6e46d69bd`. The current local export identifies the following
+engine documentation revision `db409689cdba`.
+
+- The old core module JAR and generated layer still registered PSO, Vt
+  and Render under Build. The next SDK build invalidates the core module
+  classes and layer once. Reprocessing all providers retains Build > Assets
+  and the single top-level Render group. No user profile reset is needed.
+- An isolated Ant fixture with the old layer and NetBeans annotation processor
+  reproduced the three obsolete entries, passed the migration and preserved
+  the clean result on a second incremental pass. RenderPropertiesSmoke now
+  accepts the path to jme3-core/build/classes/META-INF/generated-layer.xml.
+  It rejected the stale layer and passed in English and Chinese on the new one.
+- No SDK build or launch. Check the real Project Properties dialog after the
+  next user build. Concurrent SharedVoxelization edits require a fresh engine
+  export. Isolated javac found two missing methods with the existing plugin
+  JAR and passed with the corresponding local SDFGISettings source.
+
 ## 2026-12-16 SDFGI project controls and Viewer
 
 Use SDK `c8238c22a6d7` with engine `15f6e46d69bd` from
