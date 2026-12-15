@@ -1,3 +1,23 @@
+## 2026-12-16 Forward SDFGI markers and shared voxelization
+
+Local SDK `ee9646fa9b8f` on `master` pairs with engine `56e349b36065` on
+`dev_feature_opt_sdfgi`. No push or SDK build. The user owns SDK builds.
+Use `build-local-engine-sdk.bat` for the next build to refresh the engine
+export. Reusing the earlier engine plugin misses the new settings API.
+
+- Render → SDFGI stores `sdfgi.sharedVoxelization` (default false). GPU near
+  field and voxel visibility enable the control. The requested value survives
+  disabling prerequisites. Near surface cards remain independent. Independent
+  passes were faster in the single-axis crossing test on TestSDFGI2.
+- Lit → Visualize → SDFGI positions, irradiance and moment spheres now work
+  in Forward as well as deferred. Wait for the moment view to populate under
+  the probe budget. Restore Use project settings to leave the override.
+- Isolated settings round trip and OpenGL and Vulkan 1600x900 AWT checks
+  passed with the new engine. No IDE launch. See engine `docs/SDFGI.md`
+  for real scene results, remaining seam and return-motion limitations,
+  perf baselines and opt-in comparison steps. Keep build metadata and the
+  untracked terrain texture separate from this work.
+
 ## 2026-12-16 Remove duplicate project Render registrations
 
 SDK `f478a23c43b2` uses the same engine API as SDK `c8238c22a6d7`
