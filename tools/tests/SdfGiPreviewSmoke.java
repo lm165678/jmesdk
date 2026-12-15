@@ -38,8 +38,9 @@ import javax.swing.JRadioButtonMenuItem;
 import javax.swing.SwingUtilities;
 
 /**
- * Standalone OpenGL 4.3 / AWT diagnostic. The native context renders a generated
- * box to a 320x240 target and checks the actual SDFGI shader output.
+ * Standalone OpenGL 4.3 / AWT diagnostic. Pass --vulkan to use the Vulkan
+ * preview context. The native context renders a generated box to a 320x240
+ * target and checks the actual SDFGI shader output.
  * 第一步：单独运行本类，使用与 SDK 匹配的引擎和资源目录。
  * 第二步：自动切换菜单、配置、冻结和场景，检查恢复后画面。
  */
@@ -58,7 +59,8 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
     private int streamed;
 
     public static void main(String[] args) throws Exception {
-        System.setProperty("jme.sdk.previewRGI", "OpenGL");
+        boolean vulkan = java.util.Arrays.asList(args).contains("--vulkan");
+        System.setProperty("jme.sdk.previewRGI", vulkan ? "Vulkan" : "OpenGL");
         System.setProperty("jme.sdk.previewOpenGL", "4.3");
         SdfGiPreviewSmoke test = new SdfGiPreviewSmoke();
         test.assets = Files.createTempDirectory("sdfgi-preview-");
@@ -82,7 +84,7 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
         panels.create(false);
         try {
             test.done.get(90, TimeUnit.SECONDS);
-            System.out.println("SDFGI_PREVIEW_OPENGL_AWT_PASS");
+            System.out.println(vulkan ? "SDFGI_PREVIEW_VULKAN_AWT_PASS" : "SDFGI_PREVIEW_OPENGL_AWT_PASS");
         } finally {
             panels.destroy(true);
             try (var files = Files.walk(test.assets)) {
@@ -169,6 +171,7 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
             switch (frame) {
                 case 3 -> preview.setMode(Mode.CASCADES);
                 case 7 -> {
+                    viewPort.setRenderPath(RenderPath.Forward);
                     preview.setFrozen(true);
                     preview.setMode(Mode.COVERAGE);
                 }
@@ -179,6 +182,7 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
                 }
                 case 9 -> preview.setMode(Mode.INDIRECT);
                 case 10 -> {
+                    viewPort.setRenderPath(RenderPath.TiledDeferredGPU);
                     preview.setFrozen(true);
                     preview.setMode(Mode.POSITIONS);
                 }
@@ -218,6 +222,7 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
                 check(cascade != original, "No visible cascade output");
             } else if (frame == 7) {
                 checkDebug(4);
+                check((center() >>> 8) == 0xffffff, "Forward coverage was not white");
                 check(center() != cascade && stateManager.getState(SDFGIAppState.class).isFrozen(),
                         "Frozen coverage output");
             } else if (frame == 8) {

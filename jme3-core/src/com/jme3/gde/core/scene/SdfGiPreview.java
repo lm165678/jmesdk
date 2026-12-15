@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * changes and read the last reported status. The render thread owns the state,
  * the loaded scene and the project snapshot. Closing the scene discards overrides.
  * <pre>{@code
- * // 第一步：打开有 SDF 和表面缓存的场景，选择 Deferred 和 Lit。
+ * // 第一步：打开有 SDF 和表面缓存的场景，选择 Forward 或 Deferred 和 Lit。
  * SdfGiPreview preview = SceneApplication.getApplication().getSdfGiPreview();
  * // 第二步：Visualize → SDFGI → Indirect light，按项目参数临时开启并只显示间接光。
  * preview.setMode(SdfGiPreview.Mode.INDIRECT);
@@ -47,6 +47,7 @@ public final class SdfGiPreview {
     private volatile String status = "No open scene";
     private volatile boolean running;
     private volatile boolean requested;
+    private boolean forwardOverlay;
     private Spatial root;
     private SDFGISettings project = new SDFGISettings();
     private SDFGISettings applied;
@@ -87,7 +88,7 @@ public final class SdfGiPreview {
         return running;
     }
 
-    /** Includes paused previews and requests waiting for a deferred viewport. */
+    /** Includes paused previews and requests waiting for the Lit view. */
     public boolean isRequested() {
         return requested;
     }
@@ -121,12 +122,12 @@ public final class SdfGiPreview {
             status = "Viewer hidden";
             return;
         }
-        if (!lit || view.getRenderPath() == RenderPath.Forward) {
+        if (!lit) {
             if (state != null && state.isEnabled()) {
                 state.setEnabled(false);
             }
             running = false;
-            status = "Select Deferred rendering and the Lit view";
+            status = "Select the Lit view";
             return;
         }
         if (state == null || applied != project) {
@@ -142,7 +143,8 @@ public final class SdfGiPreview {
             applied = project;
         }
         state.setEnabled(true);
-        state.setDebugMode(selection.debug);
+        forwardOverlay = view.getRenderPath() == RenderPath.Forward && selection.debug >= 5;
+        state.setDebugMode(forwardOverlay ? 0 : selection.debug);
         state.setFrozen(frozen);
         if (reset.getAndSet(false)) {
             state.resetHistory();
@@ -152,7 +154,7 @@ public final class SdfGiPreview {
 
     void publishStatus() {
         if (running) {
-            status = state.getStatus();
+            status = forwardOverlay ? "Probe spheres require Deferred. Showing Forward lighting." : state.getStatus();
         }
     }
 

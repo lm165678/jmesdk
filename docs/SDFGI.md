@@ -1,8 +1,9 @@
 # SDFGI 项目配置和预览
 
 在桌面端使用配套的引擎和 `jme3-plugins`。设备需要支持计算着色器、
-SSBO、RGBA16F 颜色附件和至少 16 个片元纹理单元。用 Deferred 或 Tiled
-Deferred 检查不透明 PBR 材质。Forward 和缺少所需能力的设备沿用原有光照。
+SSBO、RGBA16F 颜色附件和至少 16 个片元纹理单元。内置 Lighting 和
+PBRLighting 在 Forward 和延迟视口共用同一组探针。延迟路径中 Lighting
+需要逐像素光照。设备能力或材质采样器预算不足时沿用原有光照。
 
 ## 开启
 
@@ -13,7 +14,7 @@ Deferred 检查不透明 PBR 材质。Forward 和缺少所需能力的设备沿�
 2. 打开 Java SE 项目属性，进入 **Build → Render**，勾选 **Enable SDFGI**。
    选 **Apply** 刷新当前项目的 3DViewer，或选 **OK** 保存设置。
    资产目录中的 `Render/project.properties` 同时供编辑器和游戏读取。
-3. 3DViewer 选择 **Render → Deferred** 和 **View → Lit**。在
+3. 3DViewer 选择 **View → Lit**，使用 Forward 或延迟渲染。在
    **Visualize → SDFGI** 查看状态。已绑定的烘焙探针和静态光照贴图可优先
    接管接收面。要单独检查 SDFGI，可暂时取消 **Apply baked GI**，对照后
    恢复原选择。
@@ -49,7 +50,7 @@ if (gi != null) {
 | Preview lighting | 临时开启当前场景的正常间接光 |
 | Indirect light | 只看接收面的间接光 |
 | Probe cascades | 用颜色检查级联范围和过渡 |
-| Visibility | 检查方向可见度和墙边遮挡 |
+| Visibility | 检查三线性混合的方向可见度。最终间接光还取决于探针朝向、受光和材质 |
 | Coverage | 检查有效探针覆盖程度 |
 | Probe positions and offsets | 正常探针按级联着色，橙色表示重定位，白色标记初始位置，红色表示无效 |
 | Irradiance spheres | 检查各方向存储的辐照度除以 π 的结果 |
@@ -59,10 +60,29 @@ if (gi != null) {
 
 鼠标悬停在工具栏状态或 SDFGI 菜单上可查看探针进度、实例数、缺页、
 候选溢出及上传量。探针球会被场景深度遮挡，细网格范围内的粗层探针
-自动隐藏。测量常规帧率前应退出所有调试图。
+自动隐藏。球体叠加仅在延迟视口显示，Forward 下显示正常光照并给出提示。
+切回延迟渲染可以继续看球体。测量常规帧率前应退出所有调试图。
 **View → SDF Global** 是独立的距离场检查工具，
 会切换至 Forward。要返回光照预览，请选择 Lit。调试开关随场景关闭清除，
 不会写入 J3O 或项目配置。隐藏标签页会保留已有探针网格。
+
+## 探针更新完成却看不到效果
+
+1. 选择 **Lit → Visualize → SDFGI → Coverage**，暂时解除冻结。
+   `scheduled` 统计已调度的探针，无法保证当前物体在网格内。每级有 16 个格点，
+   默认三级间距为 1、2、4，最外层每轴跨度 60，中心向外约 30 个世界单位，
+   边缘一格淡出。镜头离房间很远时，可走近或增大间距再看 Coverage。
+   约 56 单位宽的测试房间在室外机位可先试间距 4，小尺度室内继续优先使用细网格。
+2. 选 **Indirect light** 查看实际反弹光。Coverage 亮而间接光暗时，
+   再分别检查灯光、表面卡片、距离场精度和辐照度球。Visibility 与最终亮度含义不同。
+   一整栋复杂建筑只使用一份低分辨率无符号 SDF 时，薄墙和门洞可能难以区分。
+3. 选 **Preview lighting** 恢复正常预览，用 **Disabled in viewer** 对照。
+   选 **Use project settings** 恢复项目配置及更新。修改过的项目间距需在属性页还原并应用。
+
+透明队列始终使用 Forward，按本层表面位置全分辨率采样，保留材质透明度。
+半透明接收间接漫反射不会自动产生透射、折射或透明阴影。无光照材质及未接入
+的自定义着色器不会自动采样。引擎示例 `jme3test.sdf.TestSdfGi` 中按 P 切换
+渲染路径，按 T 显示或隐藏两块 50% 透明面板。
 
 ## 大世界代理
 
@@ -80,7 +100,7 @@ if (gi != null) {
 | 项目选项 | 默认值 | 调整方法 |
 |---|---:|---|
 | Enable SDFGI | 关 | 缺少项目文件时也保持关闭 |
-| Half resolution | 关 | 减半屏幕采样宽高。调试图或缺少两个额外纹理单元时使用全分辨率 |
+| Half resolution | 关 | 仅减半延迟接收的采样宽高。Forward、调试图或缺少两个额外纹理单元时使用全分辨率 |
 | Probe spacing | 1 | 最近一级的探针间距，世界单位。室内优先保持细网格，室外可按资产尺寸放大 |
 | Cascades | 3 | 每级间距翻倍，增加覆盖距离 |
 | Probes per frame | 256 | 每帧探针更新预算，减小会延长收敛时间 |
