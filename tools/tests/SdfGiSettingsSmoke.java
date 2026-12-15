@@ -1,0 +1,110 @@
+/* Copyright (c) 2009-2026 jMonkeyEngine. Licensed under the BSD 3-Clause license. */
+package com.jme3.gde.core.j2seproject;
+
+import com.jme3.asset.DesktopAssetManager;
+import com.jme3.asset.plugins.FileLocator;
+import com.jme3.renderer.DepthPrePassMode;
+import com.jme3.renderer.ProjectRenderSettings;
+import com.jme3.scene.plugins.sdf.SDFGISettings;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
+
+/** Standalone EDT and project asset round trip with no IDE or device startup. */
+public final class SdfGiSettingsSmoke {
+    public static void main(String[] args) throws Exception {
+        Path root = Files.createTempDirectory("sdfgi-settings-").toRealPath();
+        Path file = root.resolve(ProjectRenderSettings.ASSET);
+        Files.createDirectories(file.getParent());
+        Properties properties = new Properties();
+        properties.setProperty(ProjectRenderSettings.DEPTH_PRE_PASS, DepthPrePassMode.MaskedOnly.name());
+        properties.setProperty("custom", "unrelated");
+        ProjectAssetProperties.publish(file, properties);
+        Properties updated = ProjectAssetProperties.properties(file);
+        SwingUtilities.invokeAndWait(() -> edit(updated));
+        ProjectAssetProperties.publish(file, updated);
+        DesktopAssetManager assets = new DesktopAssetManager(false);
+        assets.registerLocator(root.toString(), FileLocator.class);
+        SDFGISettings settings = SDFGISettings.load(assets);
+        check(settings.isEnabled() && settings.isHalfResolution() && settings.getMaxTraceSteps() == 73
+                && settings.getWorldIndex().equals("GI/City,2.j3o") && settings.getStreamMiB() == 192
+                && settings.getGpuTargetMs() == 1.25f
+                && settings.getMaxProbesPerFrame() == 47 && settings.getProbeCascades() == 2
+                && settings.getBaseProbeSpacing() == 1.25f && settings.getIntensity() == 3.5f
+                && settings.getNormalBias() == 0.3f && settings.getHysteresis() == 0.6f
+                && settings.getRaysPerProbe() == 42, "Unexpected game settings");
+        check(ProjectRenderSettings.loadDepthMode(assets) == DepthPrePassMode.MaskedOnly,
+                "The depth mode changed");
+        check("unrelated".equals(ProjectAssetProperties.properties(file).getProperty("custom")),
+                "Unrelated project property lost");
+        Files.delete(file);
+        Files.delete(file.getParent());
+        Files.delete(root);
+        System.out.println("SDFGI_SETTINGS_PASS");
+    }
+
+    private static void edit(Properties properties) {
+        AtomicInteger validations = new AtomicInteger();
+        SdfGiFields fields = new SdfGiFields(validations::incrementAndGet);
+        fields.load(SDFGISettings.fromProperties(properties));
+        check(!fields.snapshot().isEnabled() && !fields.snapshot().isHalfResolution()
+                && validations.get() == 0, "Invalid project defaults");
+        JButton restore = null;
+        for (var component : fields.getComponents()) {
+            if (component instanceof JCheckBox enabled) {
+                enabled.doClick();
+            } else if (component instanceof JButton button) {
+                restore = button;
+            } else if (component instanceof JTextField field) {
+                field.setText(switch (field.getName()) {
+                    case "spacing" -> "1.25";
+                    case "cascades" -> "2";
+                    case "rays" -> "42";
+                    case "probes" -> "47";
+                    case "steps" -> "73";
+                    case "normalBias" -> "0.3";
+                    case "intensity" -> "3,5";
+                    case "hysteresis" -> "0.6";
+                    case "worldIndex" -> "GI/City,2.j3o";
+                    case "streamMiB" -> "192";
+                    case "gpuTargetMs" -> "1.25";
+                    default -> throw new AssertionError(field.getName());
+                });
+            }
+        }
+        check(validations.get() >= 11, "Text changes did not trigger validation");
+        fields.snapshot().writeTo(properties);
+        fields.load(SDFGISettings.fromProperties(properties));
+        check(fields.snapshot().getIntensity() == 3.5f, "Edited value did not reload");
+        for (var component : fields.getComponents()) {
+            if (component instanceof JTextField field) {
+                String valid = field.getText();
+                field.setText("worldIndex".equals(field.getName()) ? "../outside.j3o" : "-1");
+                try {
+                    fields.snapshot();
+                    throw new AssertionError("Invalid input accepted for " + field.getName());
+                } catch (IllegalArgumentException expected) {
+                    check(expected.getMessage().contains(field.getToolTipText()), "Missing range guidance");
+                }
+                field.setText(valid);
+            }
+        }
+        restore.doClick();
+        Properties defaults = new Properties();
+        new SDFGISettings().writeTo(defaults);
+        Properties restored = new Properties();
+        fields.snapshot().writeTo(restored);
+        check(defaults.equals(restored), "Restore left edited values behind");
+    }
+
+    private static void check(boolean value, String message) {
+        if (!value) {
+            throw new AssertionError(message);
+        }
+    }
+}

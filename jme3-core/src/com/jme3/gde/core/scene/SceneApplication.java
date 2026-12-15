@@ -59,6 +59,7 @@ import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue.Bucket;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.plugins.sdf.SDFGISettings;
 import com.jme3.scene.world.WorldNode;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.Spatial.CullHint;
@@ -198,6 +199,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     }
 
     private final GiPreview giPreview = new GiPreview();
+    private final SdfGiPreview sdfGiPreview = new SdfGiPreview();
     private final VirtualTexturePreview vtPreview = new VirtualTexturePreview();
     private volatile boolean vtPreviewEnabled;
     private boolean vtPageOverlay;
@@ -254,7 +256,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     /**
      * Reload the open project's render defaults after Apply. IO stays off
      * the EDT and the render thread. A later selection supersedes pending IO.
-     * 第一步：项目属性 Build → Render 修改深度预绘制。第二步：应用后刷新当前场景。
+     * 第一步：项目属性 Build → Render 修改深度预绘制和 SDFGI。第二步：应用后刷新当前场景。
      */
     public void refreshRenderSettings(org.netbeans.api.project.Project project) {
         enqueue(() -> {
@@ -271,14 +273,23 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         long version = ++renderSettingsVersion;
         var assets = request.getManager();
         if (assets != null) {
-            java.util.concurrent.CompletableFuture.supplyAsync(() -> ProjectRenderSettings.loadDepthMode(assets))
-                    .thenAccept(mode -> enqueue(() -> {
-                        if (currentSceneRequest == request && version == renderSettingsVersion) {
-                            viewPort.setProjectDepthPrePassMode(mode);
-                        }
-                        return null;
-                    }));
+            java.util.concurrent.CompletableFuture.runAsync(() -> {
+                var mode = ProjectRenderSettings.loadDepthMode(assets);
+                var sdfgi = SDFGISettings.load(assets);
+                enqueuePreviewTask(() -> {
+                    if (currentSceneRequest == request && version == renderSettingsVersion) {
+                        viewPort.setProjectDepthPrePassMode(mode);
+                        sdfGiPreview.configure(sdfgi);
+                    }
+                    return null;
+                });
+            });
         }
+    }
+
+    /** Temporary controls for the 3DViewer. See {@link SdfGiPreview} for usage and restoration. */
+    public SdfGiPreview getSdfGiPreview() {
+        return sdfGiPreview;
     }
 
     /**
@@ -1038,6 +1049,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         }
         vtPreview.close();
         giPreview.close();
+        sdfGiPreview.close();
         fakeApp.stopFakeApp();
         initFailed = false;
         super.destroy();
@@ -1089,7 +1101,8 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                     fpsSampleFrames++;
                 }
                 long elapsed = sampleNow - fpsSampleStart;
-                if (!hidden && elapsed >= 500_000_000L) {
+                boolean sampleStats = !hidden && elapsed >= 500_000_000L;
+                if (sampleStats) {
                     measuredPreviewFps = fpsSampleFrames * 1_000_000_000.0 / elapsed;
                     fpsSampleFrames = 0;
                     fpsSampleStart = sampleNow;
@@ -1104,6 +1117,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                     secondCounter = 0.0f;
                 }
                 flushEditorCollision();
+                sdfGiPreview.sync(getStateManager(), viewPort, litPreview, hidden);
                 getStateManager().update(tpf);
                 toolsNode.updateLogicalState(tpf);
                 if (fakap != null) {
@@ -1158,6 +1172,9 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                     renderPreviewFrame(tpf);
                 }
                 getStateManager().postRender();
+                if (sampleStats) {
+                    sdfGiPreview.publishStatus();
+                }
                 if (opening != null && opening == openingScene
                         && opening.request == currentSceneRequest && context.isRenderable()) {
                     opening.rendered(panel);
@@ -1284,6 +1301,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             viewPort.setProjectDepthPrePassMode(null);
             loadRenderSettings(request);
             Spatial model = request.getRootNode();
+            sdfGiPreview.open(model);
             //TODO: use FakeApp internal root node, don't handle model vs clean scene here
             if (model != null && model != rootNode) {
                 rootNode.attachChild(model);
@@ -1392,6 +1410,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             viewPort.setProjectDepthPrePassMode(null);
             vtPreview.close();
             giPreview.close();
+            sdfGiPreview.close();
             sdfPreviewSelection = null;
             previewLodTarget = null;
             previewLodLevel = -1;

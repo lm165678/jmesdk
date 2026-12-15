@@ -1,0 +1,288 @@
+/* Copyright (c) 2009-2026 jMonkeyEngine. Licensed under the BSD 3-Clause license. */
+package com.jme3.gde.core.scene;
+
+import com.jme3.app.LegacyApplication;
+import com.jme3.asset.plugins.FileLocator;
+import com.jme3.gde.core.scene.SdfGiPreview.Mode;
+import com.jme3.light.DirectionalLight;
+import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector3f;
+import com.jme3.renderer.RenderPath;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.Node;
+import com.jme3.scene.plugins.sdf.SDFGIAppState;
+import com.jme3.scene.plugins.sdf.SDFGISettings;
+import com.jme3.scene.plugins.sdf.SdfGiWorld;
+import com.jme3.scene.plugins.sdf.SdfGenerator;
+import com.jme3.scene.plugins.sdf.SdfSettings;
+import com.jme3.scene.plugins.sdf.SdfVolume;
+import com.jme3.scene.plugins.sdf.SurfaceAttributeBaker;
+import com.jme3.scene.plugins.sdf.SurfaceBakeData;
+import com.jme3.scene.shape.Box;
+import com.jme3.system.AppSettings;
+import com.jme3.system.JmeContext;
+import com.jme3.system.JmeSystem;
+import com.jme3.system.awt.PaintMode;
+import com.jme3.texture.FrameBuffer;
+import com.jme3.texture.Image;
+import com.jme3.util.BufferUtils;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import javax.swing.JMenu;
+import javax.swing.JRadioButtonMenuItem;
+import javax.swing.SwingUtilities;
+
+/**
+ * Standalone OpenGL 4.3 / AWT diagnostic. The native context renders a generated
+ * box to a 320x240 target and checks the actual SDFGI shader output.
+ * 第一步：单独运行本类，使用与 SDK 匹配的引擎和资源目录。
+ * 第二步：自动切换菜单、配置、冻结和场景，检查恢复后画面。
+ */
+public final class SdfGiPreviewSmoke extends LegacyApplication {
+    private final SdfGiPreview preview = new SdfGiPreview();
+    private final Node root = new Node("scene");
+    private final CompletableFuture<Void> done = new CompletableFuture<>();
+    private final SDFGISettings project = new SDFGISettings();
+    private final HashSet<Integer> sphereImages = new HashSet<>();
+    private final java.nio.ByteBuffer pixels = BufferUtils.createByteBuffer(320 * 240 * 4);
+    private Path assets;
+    private FrameBuffer target;
+    private int frame;
+    private int original;
+    private int cascade;
+    private int streamed;
+
+    public static void main(String[] args) throws Exception {
+        System.setProperty("jme.sdk.previewRGI", "OpenGL");
+        System.setProperty("jme.sdk.previewOpenGL", "4.3");
+        SdfGiPreviewSmoke test = new SdfGiPreviewSmoke();
+        test.assets = Files.createTempDirectory("sdfgi-preview-");
+        SwingUtilities.invokeAndWait(test::menu);
+        AppSettings settings = new AppSettings(true);
+        settings.setResolution(320, 240);
+        settings.setAudioRenderer(null);
+        settings.setUseInput(false);
+        settings.setGammaCorrection(false);
+        settings.setCustomRenderer(PreviewPanelsContext.class);
+        test.setSettings(settings);
+        PreviewPanelsContext panels = (PreviewPanelsContext) JmeSystem.newContext(
+                settings, JmeContext.Type.OffscreenSurface);
+        test.context = panels;
+        SwingUtilities.invokeAndWait(() -> {
+            var panel = panels.createPanel(PaintMode.OnRequest);
+            panel.setSize(320, 240);
+            panels.setInputSource(panel);
+        });
+        panels.setSystemListener(test);
+        panels.create(false);
+        try {
+            test.done.get(90, TimeUnit.SECONDS);
+            System.out.println("SDFGI_PREVIEW_OPENGL_AWT_PASS");
+        } finally {
+            panels.destroy(true);
+            try (var files = Files.walk(test.assets)) {
+                for (Path path : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                    Files.delete(path);
+                }
+            }
+        }
+    }
+
+    private void menu() {
+        try {
+            var type = Class.forName("com.jme3.gde.core.sceneviewer.SdfGiMenu");
+            var constructor = type.getDeclaredConstructor(SdfGiPreview.class, Runnable.class);
+            constructor.setAccessible(true);
+            var showLit = new java.util.concurrent.atomic.AtomicInteger();
+            JMenu menu = (JMenu) constructor.newInstance(preview, (Runnable) showLit::incrementAndGet);
+            int index = 0;
+            for (var item : menu.getMenuComponents()) {
+                if (item instanceof JRadioButtonMenuItem radio) {
+                    radio.doClick();
+                    check(preview.getMode() == Mode.values()[index++], "Wrong menu mode");
+                }
+            }
+            check(index == Mode.values().length && showLit.get() == index - 2, "Menu entries");
+            menu.getItem(0).doClick();
+        } catch (ReflectiveOperationException error) {
+            throw new AssertionError(error);
+        }
+    }
+
+    @Override
+    public void initialize() {
+        try {
+            prepareScene();
+        } catch (Throwable failure) {
+            done.completeExceptionally(failure);
+        }
+    }
+
+    private void prepareScene() {
+        super.initialize();
+        check(SDFGIAppState.isSupported(renderer), "Requires desktop compute and deferred rendering");
+        viewPort.setRenderPath(RenderPath.Deferred);
+        target = new FrameBuffer(320, 240, 1);
+        target.addColorTarget(FrameBuffer.FrameBufferTarget.newTarget(Image.Format.RGBA8));
+        target.setDepthTarget(FrameBuffer.FrameBufferTarget.newTarget(Image.Format.Depth));
+        viewPort.setOutputFrameBuffer(target);
+        viewPort.attachScene(root);
+        cam.setLocation(new Vector3f(0, 0, 5));
+        Geometry box = new Geometry("Surface", new Box(1f, 1f, 1f));
+        Material material = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
+        material.setColor("BaseColor", new ColorRGBA(.7f, .4f, .2f, 1f));
+        box.setMaterial(material);
+        box.updateGeometricState();
+        SdfGenerator.bake(box, new SdfSettings(24, 24, 24, .1f, SdfSettings.SignMode.UNSIGNED), null)
+                .attachTo(box);
+        SurfaceAttributeBaker.bake(box, "fixture", renderManager, viewPort, 16, null).attachTo(box);
+        try {
+            SdfGiWorld world = new SdfGiWorld();
+            world.add(box, assets, "GI/Chunks");
+            world.save(assets.resolve("GI/Box.j3o"));
+        } catch (IOException error) {
+            throw new AssertionError(error);
+        }
+        assetManager.registerLocator(assets.toString(), FileLocator.class);
+        root.attachChild(box);
+        root.addLight(new DirectionalLight(new Vector3f(.4f, -.3f, -1f).normalizeLocal()));
+        project.setProbeCascades(1);
+        project.setRaysPerProbe(8);
+        project.setMaxProbesPerFrame(4096);
+        preview.open(root);
+        preview.configure(project);
+    }
+
+    @Override
+    public void update() {
+        if (done.isDone()) {
+            return;
+        }
+        try {
+            super.update();
+            frame++;
+            switch (frame) {
+                case 3 -> preview.setMode(Mode.CASCADES);
+                case 7 -> {
+                    preview.setFrozen(true);
+                    preview.setMode(Mode.COVERAGE);
+                }
+                case 8 -> {
+                    preview.setMode(Mode.VISIBILITY);
+                    preview.resetHistory();
+                    preview.setFrozen(false);
+                }
+                case 9 -> preview.setMode(Mode.INDIRECT);
+                case 10 -> {
+                    preview.setFrozen(true);
+                    preview.setMode(Mode.POSITIONS);
+                }
+                case 11 -> preview.setMode(Mode.IRRADIANCE);
+                case 12 -> preview.setMode(Mode.MOMENTS);
+                case 13 -> preview.setMode(Mode.PROJECT);
+                case 14 -> {
+                    project.setEnabled(true);
+                    project.setHalfResolution(true);
+                    project.setIntensity(2f);
+                    preview.configure(project);
+                }
+                case 17 -> {
+                    root.getChild(0).setUserData(SdfVolume.USER_DATA_KEY, null);
+                    root.getChild(0).setUserData(SurfaceBakeData.USER_DATA_KEY, null);
+                    project.setWorldIndex("GI/Box.j3o");
+                    project.setStreamMiB(8);
+                    preview.configure(project);
+                }
+            }
+            if (streamed > 0) {
+                preview.close();
+            }
+            preview.sync(stateManager, viewPort, frame != 15, false);
+            stateManager.update(.016f);
+            root.updateLogicalState(.016f);
+            root.updateGeometricState();
+            stateManager.render(renderManager);
+            renderManager.render(.016f, true);
+            stateManager.postRender();
+            preview.publishStatus();
+            if (frame == 2) {
+                original = center();
+            } else if (frame == 6) {
+                checkDebug(2);
+                cascade = center();
+                check(cascade != original, "No visible cascade output");
+            } else if (frame == 7) {
+                checkDebug(4);
+                check(center() != cascade && stateManager.getState(SDFGIAppState.class).isFrozen(),
+                        "Frozen coverage output");
+            } else if (frame == 8) {
+                checkDebug(3);
+            } else if (frame == 9) {
+                checkDebug(1);
+            } else if (frame >= 10 && frame <= 12) {
+                checkDebug(frame - 5);
+                check(sphereImages.add(readPixels().hashCode()), "Identical sphere overlays");
+            } else if (frame == 13 || streamed > 0) {
+                check(stateManager.getState(SDFGIAppState.class) == null && viewPort.getSdfGiLighting() == null,
+                        "Detached state retained a binding");
+                check(center() == original, "Lighting not restored");
+                if (streamed > 0) {
+                    done.complete(null);
+                }
+            } else if (frame == 14 || frame == 16) {
+                checkDebug(0);
+                var active = stateManager.getState(SDFGIAppState.class).getEffectiveSettings();
+                check(active.getIntensity() == 2f && active.isHalfResolution(), "Project reload");
+                var binding = viewPort.getSdfGiLighting();
+                check(binding.isHalfResolution(), "Half resolution request was not published");
+                preview.sync(stateManager, viewPort, true, true);
+                check(!preview.isRunning() && viewPort.getSdfGiLighting() == binding, "Hidden tab lost grid");
+            } else if (frame == 15) {
+                check(viewPort.getSdfGiLighting() == null, "Diagnostic mode retained the binding");
+            } else if (frame >= 17) {
+                check(frame < 100, "GI proxy never loaded. " + preview.getStatus());
+                if (viewPort.getSdfGiLighting() != null && preview.getStatus().contains("active=1")) {
+                    checkDebug(0);
+                    streamed = frame;
+                }
+            }
+        } catch (Throwable error) {
+            done.completeExceptionally(error);
+        }
+    }
+
+    private void checkDebug(int mode) {
+        System.out.println(frame + " " + preview.getStatus());
+        var binding = viewPort.getSdfGiLighting();
+        check(binding != null && binding.getDebugMode() == mode, "Debug mode " + mode);
+    }
+
+    private java.nio.ByteBuffer readPixels() {
+        pixels.clear();
+        renderer.readFrameBufferWithFormat(target, pixels, Image.Format.RGBA8);
+        return pixels.clear();
+    }
+
+    private int center() {
+        int rgb = readPixels().getInt((320 * 120 + 160) * 4);
+        System.out.printf("Center %08x%n", rgb);
+        return rgb;
+    }
+
+    private static void check(boolean value, String message) {
+        if (!value) {
+            throw new AssertionError(message);
+        }
+    }
+
+    @Override
+    public void handleError(String message, Throwable failure) {
+        failure.printStackTrace();
+        done.completeExceptionally(new AssertionError(message, failure));
+    }
+}

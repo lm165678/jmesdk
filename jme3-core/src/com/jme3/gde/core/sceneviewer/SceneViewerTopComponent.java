@@ -612,8 +612,15 @@ public final class SceneViewerTopComponent extends TopComponent {
                     || mode == Mode.Wireframe
                     || mode == Mode.Unlit)) {
                 String label = app.getVtPreviewLabel();
+                String tip = label.isBlank() ? mode.toString() : app.getVtPreviewStatus();
+                var preview = app.getSdfGiPreview();
+                if (preview.isRequested()) {
+                    String giLabel = preview.isRunning() ? "SDFGI" : "SDFGI paused";
+                    label = label.isBlank() ? giLabel : label + " · " + giLabel;
+                    tip = tip + " | " + preview.getStatus();
+                }
                 status.setText(label.isBlank() ? "ⓘ" : label);
-                status.setToolTipText(label.isBlank() ? mode.toString() : app.getVtPreviewStatus());
+                status.setToolTipText(tip);
             }
         });
         addHierarchyListener(event -> {
@@ -681,6 +688,12 @@ public final class SceneViewerTopComponent extends TopComponent {
         giMenu.add(showGi);
         ProbeDisplayMenu probeDisplay = new ProbeDisplayMenu(app);
         giMenu.add(probeDisplay);
+        SdfGiMenu sdfGi = new SdfGiMenu(app.getSdfGiPreview(), () -> {
+            if (modes.getSelectedItem() != Mode.Lit) {
+                modes.setSelectedItem(Mode.Lit);
+            }
+        });
+        giMenu.add(sdfGi);
         for (com.jme3.light.Light.Type type : new com.jme3.light.Light.Type[]{
                 com.jme3.light.Light.Type.Probe, com.jme3.light.Light.Type.Directional,
                 com.jme3.light.Light.Type.Point, com.jme3.light.Light.Type.Spot}) {
@@ -701,6 +714,7 @@ public final class SceneViewerTopComponent extends TopComponent {
         gi.addActionListener(event -> {
             showGi.setSelected(app.isGiVolumesVisible());
             probeDisplay.refreshSelection();
+            sdfGi.refresh();
             applyGi.setSelected(app.isGiPreviewEnabled());
             gbuffer.setSelected(app.isGBufferVisible());
             vtPages.setToolTipText(modes.getSelectedItem() == pages && !app.getVtPreviewStatus().isBlank()

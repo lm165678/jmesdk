@@ -1,0 +1,171 @@
+/* Copyright (c) 2009-2026 jMonkeyEngine. Licensed under the BSD 3-Clause license. */
+package com.jme3.gde.core.j2seproject;
+
+import com.jme3.scene.plugins.sdf.SDFGISettings;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JTextField;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
+
+/**
+ * Project settings, owned by the EDT. Use the engine's validation and serialization
+ * so a game and the editor apply the same limits, even when the editor has no scene.
+ * <pre>
+ * 第一步：在项目属性 Build → Render 勾选 SDFGI。场景需要烘焙 SDF 和表面数据。
+ * 第二步：调整探针间距和级联数，用每帧探针数、每探针射线数和最大步数控制追踪量。
+ * 如需降低屏幕采样成本，勾选 Half resolution。取消勾选恢复全分辨率。
+ * 需要自动调整更新量时设置 GPU target，填 0 恢复固定预算。
+ * 大世界使用独立代理时，在 World index 填相对资源键并设定 CPU 预算。普通场景留空。
+ * 第三步：Apply 后在 3DViewer 选择 Deferred 和 Lit，打开 Visualize → SDFGI 查看。
+ * 第四步：取消勾选并应用可关闭功能。Restore defaults 只重置本组，应用后保存。
+ * </pre>
+ */
+final class SdfGiFields extends JPanel {
+    private final JCheckBox enabled = new JCheckBox(message("Render.sdfgi.enabled"));
+    private final JCheckBox halfResolution = new JCheckBox(message("Render.sdfgi.half"));
+    private final JButton defaults = new JButton(message("Render.sdfgi.defaults"));
+    private final JTextField spacing = field("spacing", 0, 1);
+    private final JTextField cascades = field("cascades", 0, 2);
+    private final JTextField intensity = field("intensity", 0, 3);
+    private final JTextField bias = field("normalBias", 0, 4);
+    private final JTextField probes = field("probes", 2, 1);
+    private final JTextField rays = field("rays", 2, 2);
+    private final JTextField steps = field("steps", 2, 3);
+    private final JTextField history = field("hysteresis", 2, 4);
+    private final JTextField worldIndex = field("worldIndex", 0, 5);
+    private final JTextField streamMiB = field("streamMiB", 0, 6);
+    private final JTextField gpuTargetMs = field("gpuTargetMs", 2, 6);
+    private boolean changing;
+
+    SdfGiFields(Runnable validate) {
+        super(new GridBagLayout());
+        setBorder(BorderFactory.createTitledBorder("SDFGI"));
+        GridBagConstraints header = constraints(0, 0);
+        header.gridwidth = 2;
+        add(enabled, header);
+        header.gridx = 2;
+        halfResolution.setToolTipText(message("Render.sdfgi.half.tip"));
+        add(halfResolution, header);
+        header.gridy = 7;
+        header.anchor = GridBagConstraints.LINE_END;
+        add(defaults, header);
+        DocumentListener listener = new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent event) {
+                if (!changing) {
+                    validate.run();
+                }
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent event) {
+                insertUpdate(event);
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent event) {
+                insertUpdate(event);
+            }
+        };
+        for (var component : getComponents()) {
+            if (component instanceof JTextField input) {
+                input.getDocument().addDocumentListener(listener);
+            }
+        }
+        defaults.addActionListener(event -> {
+            load(new SDFGISettings());
+            validate.run();
+        });
+    }
+
+    private static GridBagConstraints constraints(int x, int y) {
+        GridBagConstraints cell = new GridBagConstraints();
+        cell.gridx = x;
+        cell.gridy = y;
+        cell.insets = new Insets(3, 6, 3, 6);
+        cell.anchor = GridBagConstraints.LINE_START;
+        return cell;
+    }
+
+    private JTextField field(String key, int column, int row) {
+        JLabel label = new JLabel(message("Render.sdfgi." + key));
+        JTextField value = new JTextField(7);
+        label.setLabelFor(value);
+        value.setName(key);
+        String tip = message("Render.sdfgi." + key + ".tip");
+        label.setToolTipText(tip);
+        value.setToolTipText(tip);
+        add(label, constraints(column, row));
+        GridBagConstraints cell = constraints(column + 1, row);
+        if ("worldIndex".equals(key)) {
+            cell.gridwidth = 3;
+        }
+        cell.weightx = 1;
+        cell.fill = GridBagConstraints.HORIZONTAL;
+        add(value, cell);
+        return value;
+    }
+
+    void setEditable(boolean editable) {
+        for (var component : getComponents()) {
+            component.setEnabled(editable);
+        }
+    }
+
+    void load(SDFGISettings settings) {
+        changing = true;
+        try {
+            enabled.setSelected(settings.isEnabled());
+            halfResolution.setSelected(settings.isHalfResolution());
+            spacing.setText(Float.toString(settings.getBaseProbeSpacing()));
+            cascades.setText(Integer.toString(settings.getProbeCascades()));
+            probes.setText(Integer.toString(settings.getMaxProbesPerFrame()));
+            rays.setText(Integer.toString(settings.getRaysPerProbe()));
+            steps.setText(Integer.toString(settings.getMaxTraceSteps()));
+            intensity.setText(Float.toString(settings.getIntensity()));
+            history.setText(Float.toString(settings.getHysteresis()));
+            bias.setText(Float.toString(settings.getNormalBias()));
+            worldIndex.setText(settings.getWorldIndex());
+            streamMiB.setText(Integer.toString(settings.getStreamMiB()));
+            gpuTargetMs.setText(Float.toString(settings.getGpuTargetMs()));
+        } finally {
+            changing = false;
+        }
+    }
+
+    SDFGISettings snapshot() {
+        SDFGISettings settings = new SDFGISettings();
+        settings.setEnabled(enabled.isSelected());
+        settings.setHalfResolution(halfResolution.isSelected());
+        read(spacing, value -> settings.setBaseProbeSpacing(Float.parseFloat(value)));
+        read(cascades, value -> settings.setProbeCascades(Integer.parseInt(value)));
+        read(probes, value -> settings.setMaxProbesPerFrame(Integer.parseInt(value)));
+        read(rays, value -> settings.setRaysPerProbe(Integer.parseInt(value)));
+        read(steps, value -> settings.setMaxTraceSteps(Integer.parseInt(value)));
+        read(intensity, value -> settings.setIntensity(Float.parseFloat(value)));
+        read(history, value -> settings.setHysteresis(Float.parseFloat(value)));
+        read(bias, value -> settings.setNormalBias(Float.parseFloat(value)));
+        read(worldIndex, settings::setWorldIndex);
+        read(streamMiB, value -> settings.setStreamMiB(Integer.parseInt(value)));
+        read(gpuTargetMs, value -> settings.setGpuTargetMs(Float.parseFloat(value)));
+        return settings;
+    }
+
+    private static void read(JTextField field, java.util.function.Consumer<String> setter) {
+        try {
+            String value = field.getText().strip();
+            setter.accept("worldIndex".equals(field.getName()) ? value : value.replace(',', '.'));
+        } catch (IllegalArgumentException error) {
+            throw new IllegalArgumentException(message("Render.sdfgi.invalid",
+                    message("Render.sdfgi." + field.getName()), field.getToolTipText()), error);
+        }
+    }
+}
