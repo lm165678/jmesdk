@@ -1,3 +1,23 @@
+## 2026-12-15 Merged development baseline
+
+Use SDK `506132bc7b6b` with engine `0bd52303dd58` on `master`. Start new
+branches from the updated master of each fork. Earlier pairs below refer
+to the features before integration.
+
+- The SDK combines the local SDFGI controls and preview with shared FBX
+  rigs, Foot IK, character physics and VT controls from `d576406cf5f0`.
+  SceneApplication closes the SDFGI preview and resets physics on the
+  render thread before stopping the fake application.
+- A targeted javac check of 25 sources passed. Standalone checks passed
+  for SDFGI settings, VT project controls and persistence, AWT/OpenGL
+  SDFGI preview and editor physics including character modes. The paired
+  engine passed 174 selected tests plus OpenGL and Vulkan SDFGI room and
+  terrain checks.
+- No SDK export, build, installation or launch. Refresh the engine before
+  the user builds the SDK. Keep the matching Minie patches for editor and
+  game. Check project Apply, viewer shutdown and Vulkan presentation in
+  the IDE next. External TestGame assets are separate from these forks.
+
 ## 2026-12-15 SDFGI project controls and 3DViewer
 
 Pair SDK `2407e727a75d` with engine `9b82a6deab42` on
