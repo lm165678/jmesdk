@@ -42,7 +42,7 @@ import javax.swing.SwingUtilities;
  * preview context. The native context renders a generated box to a 1600x900
  * target and checks the actual SDFGI shader output.
  * 第一步：单独运行本类，使用与 SDK 匹配的引擎和资源目录。
- * 第二步：自动切换菜单、配置、冻结和场景，检查恢复后画面。
+ * 第二步：自动切换菜单、共享体素化和场景，检查两条路径的探针球与冻结恢复画面。
  */
 public final class SdfGiPreviewSmoke extends LegacyApplication {
     private final SdfGiPreview preview = new SdfGiPreview();
@@ -56,6 +56,7 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
     private int frame;
     private int original;
     private int cascade;
+    private int forwardLighting;
     private int streamed;
 
     public static void main(String[] args) throws Exception {
@@ -127,7 +128,7 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
 
     private void prepareScene() {
         super.initialize();
-        check(SDFGIAppState.isSupported(renderer), "Requires desktop compute and deferred rendering");
+        check(SDFGIAppState.isSupported(renderer), "Requires desktop compute and SDFGI receivers");
         viewPort.setRenderPath(RenderPath.Deferred);
         target = new FrameBuffer(1600, 900, 1);
         target.addColorTarget(FrameBuffer.FrameBufferTarget.newTarget(Image.Format.RGBA8));
@@ -202,10 +203,34 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
                     project.setHalfResolution(true);
                     project.setGpuDistanceField(true);
                     project.setVoxelOcclusion(true);
+                    project.setSharedVoxelization(true);
                     project.setIntensity(2f);
                     preview.configure(project);
                 }
                 case 17 -> {
+                    viewPort.setRenderPath(RenderPath.Forward);
+                    preview.setMode(Mode.LIGHTING);
+                }
+                case 18 -> {
+                    preview.setFrozen(true);
+                    preview.setMode(Mode.POSITIONS);
+                }
+                case 19 -> preview.setMode(Mode.IRRADIANCE);
+                case 20 -> preview.setMode(Mode.MOMENTS);
+                case 23 -> preview.setMode(Mode.LIGHTING);
+                case 24 -> {
+                    preview.setMode(Mode.PROJECT);
+                    viewPort.setRenderPath(RenderPath.TiledDeferredGPU);
+                    project.setSharedVoxelization(false);
+                    preview.configure(project);
+                }
+                case 25 -> {
+                    project.setSharedVoxelization(true);
+                    project.setSurfaceCards(false);
+                    preview.configure(project);
+                }
+                case 26 -> {
+                    project.setSurfaceCards(true);
                     root.getChild(0).setUserData(SdfVolume.USER_DATA_KEY, null);
                     root.getChild(0).setUserData(SurfaceBakeData.USER_DATA_KEY, null);
                     project.setWorldIndex("GI/Box.j3o");
@@ -256,7 +281,8 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
             } else if (frame == 14 || frame == 16) {
                 checkDebug(0);
                 var active = stateManager.getState(SDFGIAppState.class).getEffectiveSettings();
-                check(active.getIntensity() == 2f && active.isHalfResolution(), "Project reload");
+                check(active.getIntensity() == 2f && active.isHalfResolution() && active.isSharedVoxelization(),
+                        "Project reload");
                 var binding = viewPort.getSdfGiLighting();
                 check((binding.features() & 1) != 0 && preview.getStatus().contains("GPU/cards"),
                         "Project reload did not publish GPU near fields with voxel visibility");
@@ -265,7 +291,27 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
                 check(!preview.isRunning() && viewPort.getSdfGiLighting() == binding, "Hidden tab lost grid");
             } else if (frame == 15) {
                 check(viewPort.getSdfGiLighting() == null, "Diagnostic mode retained the binding");
-            } else if (frame >= 17) {
+            } else if (frame == 17) {
+                checkDebug(0);
+                sphereImages.clear();
+                forwardLighting = readPixels().hashCode();
+                sphereImages.add(forwardLighting);
+            } else if (frame == 18 || frame == 19 || frame == 22) {
+                int mode = frame == 22 ? 7 : frame - 13;
+                checkDebug(mode);
+                check(preview.isFrozen(), "Forward overlays changed the freeze flag");
+                check(sphereImages.add(readPixels().hashCode()), "Missing or identical Forward overlay " + mode);
+            } else if (frame == 23) {
+                checkDebug(0);
+                check((viewPort.getSdfGiLighting().features() & 1) != 0, "Voxel visibility not restored");
+                check(readPixels().hashCode() == forwardLighting, "Forward overlay changed frozen lighting");
+            } else if (frame == 24 || frame == 25) {
+                checkDebug(0);
+                var active = stateManager.getState(SDFGIAppState.class).getEffectiveSettings();
+                check(active.isSharedVoxelization() == (frame == 25), "Live sharing switch did not update");
+                check(active.isSurfaceCards() == (frame == 24), "Surface source did not switch");
+                check((viewPort.getSdfGiLighting().features() & 1) != 0, "Switch lost voxel visibility");
+            } else if (frame >= 26) {
                 check(frame < 100, "GI proxy never loaded. " + preview.getStatus());
                 if (viewPort.getSdfGiLighting() != null && preview.getStatus().contains("active=1")) {
                     checkDebug(0);

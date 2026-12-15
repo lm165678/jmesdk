@@ -2,7 +2,6 @@
 package com.jme3.gde.core.scene;
 
 import com.jme3.app.state.AppStateManager;
-import com.jme3.renderer.RenderPath;
 import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.plugins.sdf.SDFGIAppState;
@@ -22,6 +21,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * // 第三步：冻结探针检查可见度，恢复更新时可以重置历史。
  * preview.setFrozen(true);
  * preview.setMode(SdfGiPreview.Mode.VISIBILITY);
+ * // Forward 和 Deferred 均可查看探针球，使用 POSITIONS、IRRADIANCE 或 MOMENTS。
+ * preview.setMode(SdfGiPreview.Mode.IRRADIANCE);
  * // 查看实际体素单元，切回 PROJECT 恢复项目配置。
  * preview.setMode(SdfGiPreview.Mode.VOXELS);
  * preview.setFrozen(false);
@@ -49,7 +50,6 @@ public final class SdfGiPreview {
     private volatile String status = "No open scene";
     private volatile boolean running;
     private volatile boolean requested;
-    private boolean forwardOverlay;
     private Spatial root;
     private SDFGISettings project = new SDFGISettings();
     private SDFGISettings applied;
@@ -145,8 +145,7 @@ public final class SdfGiPreview {
             applied = project;
         }
         state.setEnabled(true);
-        forwardOverlay = view.getRenderPath() == RenderPath.Forward && selection.debug >= 5 && selection.debug <= 7;
-        state.setDebugMode(forwardOverlay ? 0 : selection.debug);
+        state.setDebugMode(selection.debug);
         state.setFrozen(frozen);
         if (reset.getAndSet(false)) {
             state.resetHistory();
@@ -156,7 +155,7 @@ public final class SdfGiPreview {
 
     void publishStatus() {
         if (running) {
-            status = forwardOverlay ? "Probe spheres require Deferred. Showing Forward lighting." : state.getStatus();
+            status = state.getStatus();
         }
     }
 

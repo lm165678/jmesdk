@@ -8,6 +8,7 @@ import com.jme3.renderer.ProjectRenderSettings;
 import com.jme3.scene.plugins.sdf.SDFGISettings;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.swing.JButton;
@@ -32,6 +33,8 @@ public final class SdfGiSettingsSmoke {
         assets.registerLocator(root.toString(), FileLocator.class);
         SDFGISettings settings = SDFGISettings.load(assets);
         check(settings.isEnabled() && settings.isHalfResolution() && settings.getMaxTraceSteps() == 73
+                && settings.isGpuDistanceField() && settings.isSurfaceCards()
+                && settings.isVoxelOcclusion() && settings.isSharedVoxelization()
                 && settings.getWorldIndex().equals("GI/City,2.j3o") && settings.getStreamMiB() == 192
                 && settings.getGpuTargetMs() == 1.25f
                 && settings.getMaxProbesPerFrame() == 47 && settings.getProbeCascades() == 2
@@ -55,11 +58,14 @@ public final class SdfGiSettingsSmoke {
         check(!fields.snapshot().isEnabled() && !fields.snapshot().isHalfResolution()
                 && fields.snapshot().isFarField() && fields.snapshot().isSurfaceCards()
                 && !fields.snapshot().isGpuDistanceField() && !fields.snapshot().isVoxelOcclusion()
+                && !fields.snapshot().isSharedVoxelization()
                 && validations.get() == 0, "Invalid project defaults");
         JButton restore = null;
+        var options = new HashMap<String, JCheckBox>();
         for (var component : fields.getComponents()) {
             if (component instanceof JCheckBox enabled) {
-                if (!"farField".equals(enabled.getName())) {
+                options.put(enabled.getName(), enabled);
+                if (!"farField".equals(enabled.getName()) && !"sharedVoxelization".equals(enabled.getName())) {
                     enabled.doClick();
                 }
             } else if (component instanceof JButton button) {
@@ -89,6 +95,23 @@ public final class SdfGiSettingsSmoke {
         check(active.isGpuDistanceField() && !active.isSurfaceCards() && active.isFarField()
                 && active.isAsyncFarField() && active.isVoxelOcclusion() && active.isSdfShadows(),
                 "Field sources or occlusion did not reload");
+        JCheckBox shared = options.get("sharedVoxelization");
+        check(shared.isEnabled(), "Sharing is unavailable for mesh surfaces");
+        shared.doClick();
+        options.get("surfaceCards").doClick();
+        check(shared.isEnabled() && shared.isSelected(), "Card switch affected sharing");
+        for (String required : new String[]{"gpuDistanceField", "voxelOcclusion"}) {
+            options.get(required).doClick();
+            check(!shared.isEnabled() && shared.isSelected(), "Missing prerequisite " + required);
+            options.get(required).doClick();
+            check(shared.isEnabled() && shared.isSelected(), "Lost sharing choice after " + required);
+        }
+        fields.setEditable(false);
+        check(!shared.isEnabled(), "Sharing was editable in read-only mode");
+        fields.setEditable(true);
+        fields.snapshot().writeTo(properties);
+        fields.load(SDFGISettings.fromProperties(properties));
+        check(shared.isEnabled() && shared.isSelected(), "Sharing did not reload");
         for (var component : fields.getComponents()) {
             if (component instanceof JTextField field) {
                 String valid = field.getText();

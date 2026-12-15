@@ -24,6 +24,8 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * 如需降低屏幕采样成本，勾选 Half resolution。取消勾选恢复全分辨率。
  * 近景选择 GPU 后可继续用六向卡片，也可取消卡片改用网格材质色。远景由 CPU 和卡片负责。
  * 通过 Voxel visibility 比较体素和切比雪夫遮挡，Visualize → SDFGI → Voxel cells 查看单元。
+ * 同时勾选 GPU near field 和 Voxel visibility 后，可用 Shared voxelization 比较共享体素化效果。
+ * 取消勾选后分别生成，缺少前置条件时保留选择。近景表面卡片可独立切换。
  * 需要自动调整更新量时设置 GPU target，填 0 恢复固定预算。
  * 大世界使用独立代理时，在 World index 填相对资源键并设定 CPU 预算。普通场景留空。
  * 第三步：Apply 后在 3DViewer 选择 Lit，打开 Visualize → SDFGI 查看。
@@ -39,6 +41,7 @@ final class SdfGiFields extends JPanel {
     private final JCheckBox asyncFarField = option("asyncFarField", 2, 8);
     private final JCheckBox voxelOcclusion = option("voxelOcclusion", 0, 9);
     private final JCheckBox sdfShadows = option("sdfShadows", 2, 9);
+    private final JCheckBox sharedVoxelization = option("sharedVoxelization", 0, 10);
     private final JButton defaults = new JButton(message("Render.sdfgi.defaults"));
     private final JTextField spacing = field("spacing", 0, 1);
     private final JTextField cascades = field("cascades", 0, 2);
@@ -89,6 +92,7 @@ final class SdfGiFields extends JPanel {
             }
         }
         gpuDistanceField.addActionListener(event -> updateOptions());
+        voxelOcclusion.addActionListener(event -> updateOptions());
         farField.addActionListener(event -> updateOptions());
         defaults.addActionListener(event -> {
             load(new SDFGISettings());
@@ -117,6 +121,8 @@ final class SdfGiFields extends JPanel {
 
     private void updateOptions() {
         surfaceCards.setEnabled(enabled.isEnabled() && gpuDistanceField.isSelected());
+        sharedVoxelization.setEnabled(enabled.isEnabled() && gpuDistanceField.isSelected()
+                && voxelOcclusion.isSelected());
         asyncFarField.setEnabled(enabled.isEnabled() && farField.isSelected());
     }
 
@@ -156,6 +162,7 @@ final class SdfGiFields extends JPanel {
             farField.setSelected(settings.isFarField());
             asyncFarField.setSelected(settings.isAsyncFarField());
             voxelOcclusion.setSelected(settings.isVoxelOcclusion());
+            sharedVoxelization.setSelected(settings.isSharedVoxelization());
             sdfShadows.setSelected(settings.isSdfShadows());
             updateOptions();
             spacing.setText(Float.toString(settings.getBaseProbeSpacing()));
@@ -183,6 +190,7 @@ final class SdfGiFields extends JPanel {
         settings.setFarField(farField.isSelected());
         settings.setAsyncFarField(asyncFarField.isSelected());
         settings.setVoxelOcclusion(voxelOcclusion.isSelected());
+        settings.setSharedVoxelization(sharedVoxelization.isSelected());
         settings.setSdfShadows(sdfShadows.isSelected());
         read(spacing, value -> settings.setBaseProbeSpacing(Float.parseFloat(value)));
         read(cascades, value -> settings.setProbeCascades(Integer.parseInt(value)));
