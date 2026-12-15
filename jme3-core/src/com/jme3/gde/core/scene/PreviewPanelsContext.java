@@ -97,6 +97,16 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
 
     @Override
     protected AwtPanel newPanel(PaintMode paintMode, boolean srgb, int bitsPerPixel) {
+        if (paintMode == PaintMode.Repaint && listener instanceof com.jme3.gde.core.editor.SceneApplication) {
+            // Standalone editors always paint the whole image. Canvas.update()
+            // otherwise exposes a cleared rectangle between consecutive frames.
+            return new AwtPanel(paintMode, srgb, bitsPerPixel) {
+                @Override
+                public void update(Graphics graphics) {
+                    paint(graphics);
+                }
+            };
+        }
         if (PreviewRgi.active() == PreviewRgi.Backend.Vulkan) {
             return new ViewerPanel(paintMode, srgb, bitsPerPixel);
         }

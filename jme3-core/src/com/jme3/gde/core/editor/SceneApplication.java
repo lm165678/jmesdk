@@ -9,13 +9,11 @@ import com.jme3.system.awt.AwtPanel;
 import com.jme3.system.awt.AwtPanelsContext;
 import com.jme3.system.awt.PaintMode;
 import java.awt.event.HierarchyEvent;
-import java.util.concurrent.Callable;
 
 /**
  *
  * @author normenhansen
  */
-@SuppressWarnings({"unchecked", "rawtypes"})
 public class SceneApplication extends SimpleApplication {
 
     private AwtPanel panel;
@@ -35,9 +33,18 @@ public class SceneApplication extends SimpleApplication {
         setShowSettings(false);
     }
 
+    /**
+     * Returns this editor's single preview. Call on the EDT after startup.
+     * The panel owns its offscreen target on both OpenGL and Vulkan. Moving it
+     * between docks replaces only the AWT peer and keeps the scene loaded.
+     *
+     * @return the panel to mount in the visible editor
+     */
     public AwtPanel getPanel() {
         if (panel == null) {
-             panel = ((AwtPanelsContext) getContext()).createPanel(PaintMode.Accelerated);
+            // Docking can replace the Canvas peer. Repaint on the EDT so a
+            // render-thread BufferStrategy cannot outlive the old peer.
+            panel = ((AwtPanelsContext) getContext()).createPanel(PaintMode.Repaint);
             panel.addHierarchyListener(event -> {
                 if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) {
                     previewShowing = panel.isShowing();
@@ -45,7 +52,9 @@ public class SceneApplication extends SimpleApplication {
             });
             previewShowing = panel.isShowing();
             ((AwtPanelsContext) getContext()).setInputSource(panel);
-            attachPanel();
+            // Standalone previews have no main Viewer3D surface. Render all
+            // passes into the same target the panel reads, including on resize.
+            enqueue(() -> panel.attachTo(false, viewPort, overlayView, guiViewPort));
         }
         return panel;
     }
@@ -70,16 +79,6 @@ public class SceneApplication extends SimpleApplication {
         previewWasShowing = showing;
         paused = !showing;
         super.update();
-    }
-
-    private void attachPanel() {
-        enqueue(new Callable() {
-            @Override
-            public Object call() throws Exception {
-                panel.attachTo(true, viewPort, /*overlayView, */guiViewPort);
-                return null;
-            }
-        });
     }
 
     @Override

@@ -215,7 +215,7 @@ final class AnimationRigPanel extends JPanel {
     }
 
     void dock(JPanel preview, JScrollPane live) {
-        viewport.setComponentZOrder(preview, 0);
+        viewport.add(preview);
         liveDock.add(live);
     }
 

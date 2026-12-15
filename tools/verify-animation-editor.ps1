@@ -1,5 +1,11 @@
-param([switch]$Preview, [switch]$PreviewOnly, [switch]$SkipConversion, [switch]$Layers, [switch]$Rig, [string]$AssetRoot, [string]$Model)
+param([switch]$Preview, [switch]$PreviewOnly, [switch]$SkipConversion, [switch]$Layers, [switch]$Rig, [string]$AssetRoot, [string]$Model,
+    [switch]$RigScreen, [ValidateSet('OpenGL', 'Vulkan')][string]$RigRenderer = 'OpenGL')
 $ErrorActionPreference = 'Stop'
+# -Rig uses the mounted panel off screen. -RigScreen checks the visible
+# preview and the same desktop region after switching to a mock code tab.
+if ($RigScreen) {
+    $Rig = $true
+}
 $sdkRoot = Split-Path -Parent $PSScriptRoot
 $jdk = Join-Path $HOME '.gradle/jdks/eclipse_adoptium-25-amd64-windows.2'
 if (-not (Test-Path "$jdk/bin/javac.exe")) {
@@ -21,6 +27,8 @@ $sources = @('AnimationEditorSupport', 'AnimationEditorTopComponent', 'Animation
     'ModelConversionOptions', 'ModelConversionPreparation', 'ModelConversionAnalysis', 'ModelCollisionPreparation') | ForEach-Object {
     Join-Path $sdkRoot "jme3-core/src/com/jme3/gde/core/assets/$_.java"
 }
+$sources += "$sdkRoot/jme3-core/src/com/jme3/gde/core/editor/SceneApplication.java"
+$sources += "$sdkRoot/jme3-core/src/com/jme3/gde/core/scene/PreviewPanelsContext.java"
 $sources += "$sdkRoot/jme3-core/src/com/jme3/gde/core/sceneexplorer/nodes/ClipboardSpatial.java"
 $testSources = @("$PSScriptRoot/tests/AnimationEditorSmoke.java", "$PSScriptRoot/tests/AnimationPreviewSmoke.java")
 if ($Rig) {
@@ -76,7 +84,7 @@ try {
         if ($AssetRoot -and $Model) {
             $extra = @($AssetRoot, $Model)
         }
-        & "$jdk/bin/java.exe" '-Djava.awt.headless=false' "-Djme.sdk.nativeDirectory=$sdkRoot/jme3-core-baselibs/release/native-libs" --enable-native-access=ALL-UNNAMED -cp ($runtime -join ';') com.jme3.gde.core.assets.AnimationRigSmoke @extra
+        & "$jdk/bin/java.exe" '-Djava.awt.headless=false' "-Djme.sdk.nativeDirectory=$sdkRoot/jme3-core-baselibs/release/native-libs" "-Djme.sdk.previewRGI=$RigRenderer" "-Djme.test.rigScreen=$($RigScreen.IsPresent)" --enable-native-access=ALL-UNNAMED -cp ($runtime -join ';') com.jme3.gde.core.assets.AnimationRigSmoke @extra
         if ($LASTEXITCODE -ne 0) { throw 'Rig editor verification failed.' }
     }
     if ($Preview -or $PreviewOnly) {

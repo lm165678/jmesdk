@@ -294,13 +294,14 @@ public final class AnimationEditorTopComponent extends TopComponent {
                 if (editing) {
                     previousLocation = split.getDividerLocation();
                     previousSize = split.getDividerSize();
-                    // Keep the live AWT peer and GL context while moving between docks.
+                    // Reparent normally so AWT updates the heavyweight child
+                    // counts used when a document hides its nested Canvas.
                     rigPanel.dock(previewPanel, controls);
                     split.setRightComponent(null);
                     split.setDividerSize(0);
                 } else {
                     split.setRightComponent(previewContainer);
-                    normalDock.setComponentZOrder(previewPanel, 0);
+                    normalDock.add(previewPanel);
                     previewContainer.add(controls, BorderLayout.SOUTH);
                     split.setDividerSize(previousSize);
                     split.setDividerLocation(previousLocation);
@@ -2557,6 +2558,7 @@ public final class AnimationEditorTopComponent extends TopComponent {
     @Override
     protected void componentShowing() {
         super.componentShowing();
+        previewPanel.setVisible(true);
         if (!disposed && preview != null) {
             timer.start();
         }
@@ -2565,6 +2567,9 @@ public final class AnimationEditorTopComponent extends TopComponent {
     @Override
     protected void componentHidden() {
         timer.stop();
+        // NetBeans may retain an inactive document in the window hierarchy.
+        // Hide the dock even if the preview is still being initialized.
+        previewPanel.setVisible(false);
         super.componentHidden();
     }
 
@@ -3422,7 +3427,7 @@ public final class AnimationEditorTopComponent extends TopComponent {
         }
 
         void install(Spatial model, Spatial selectedOwner, AnimationGraph graph) {
-            // Each animation tab has its own OpenGL context. A scene clone still shares GPU resources.
+            // Each animation tab has its own render context. A scene clone still shares GPU resources.
             new AnimationPreviewResources().isolate(model);
             if (player != null) {
                 player.close();

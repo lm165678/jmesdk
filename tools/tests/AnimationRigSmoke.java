@@ -7,11 +7,11 @@ import com.jme3.gde.core.editor.SceneApplication;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
-import com.jme3.texture.FrameBuffer;
-import com.jme3.texture.Image;
-import com.jme3.util.BufferUtils;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Rectangle;
+import java.awt.Robot;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.lang.reflect.Field;
@@ -22,13 +22,16 @@ import javax.swing.*;
 import org.openide.filesystems.LocalFileSystem;
 import org.openide.loaders.UniFileLoader;
 
-/** Standalone editor, AWT, OpenGL and real J3O checks. No SDK product launch. */
+/** Standalone editor, AWT presentation and real J3O checks. No SDK product launch. */
 public final class AnimationRigSmoke {
     private static SceneApplication app;
     private static AnimationEditorTopComponent editor;
     private static AnimationRigPanel panel;
     private static AnimationRigPreview view;
     private static JFrame window;
+    private static JTabbedPane documents;
+    private static final Color CODE = new Color(32, 71, 109);
+    private static final boolean SCREEN = Boolean.getBoolean("jme.test.rigScreen");
     private static final File dir = new File("build/animation-smoke/rig").getAbsoluteFile();
 
     private static void require(boolean value, String message) {
@@ -133,9 +136,19 @@ public final class AnimationRigSmoke {
                     ((JPanel) field(editor, "previewPanel").get(editor)).add(app.getPanel());
                     panel = (AnimationRigPanel) field(editor, "rigPanel").get(editor);
                     window = new JFrame("IK check");
-                    window.add(editor);
-                    window.setSize(1480, 920);
-                    window.setLocation(-10000, -10000);
+                    documents = new JTabbedPane();
+                    documents.addTab("Animation", editor);
+                    JPanel code = new JPanel();
+                    code.setBackground(CODE);
+                    documents.addTab("Main.java", code);
+                    window.add(documents);
+                    window.setSize(1320, 740);
+                    if (SCREEN) {
+                        window.setAlwaysOnTop(true);
+                        window.setLocationRelativeTo(null);
+                    } else {
+                        window.setLocation(-10000, -10000);
+                    }
                     window.setFocusableWindowState(false);
                     window.setVisible(true);
                 } catch (Exception ex) {
@@ -223,9 +236,12 @@ public final class AnimationRigSmoke {
             });
             settle();
             authored[0] = verifyFeet();
+            verifyHandles(capture());
+            if (args.length == 0) {
+                verifyDocuments();
+            }
             app.enqueue(() -> {
                 require(actor.getControl(AnimComposer.class).getRig() == null, "Preview modified source");
-                capture(640, 480);
                 authored[0].validate(actor, List.of());
                 actor.getControl(AnimComposer.class).setRig(authored[0]);
                 AnimationEditorSupport.saveSnapshot(data, actor);
@@ -247,10 +263,13 @@ public final class AnimationRigSmoke {
                 verifyAsset(args[0], args[1]);
             }
         } finally {
-            app.stop(true);
             if (window != null) {
-                SwingUtilities.invokeAndWait(window::dispose);
+                SwingUtilities.invokeAndWait(() -> {
+                    editor.componentHidden();
+                    window.dispose();
+                });
             }
+            app.stop(true);
         }
         System.exit(0);
     }
@@ -372,42 +391,93 @@ public final class AnimationRigSmoke {
         settle();
     }
 
-    private static BufferedImage capture(int w, int h) throws Exception {
-        FrameBuffer buffer = new FrameBuffer(w, h, 1);
-        buffer.setDepthTarget(FrameBuffer.FrameBufferTarget.newTarget(Image.Format.Depth));
-        buffer.addColorTarget(FrameBuffer.FrameBufferTarget.newTarget(Image.Format.RGBA8));
-        var camera = app.getCamera().clone();
-        camera.resize(w, h, true);
-        var viewport = app.getRenderManager().createPreView("IK", camera);
-        viewport.setOutputFrameBuffer(buffer);
-        viewport.setClearFlags(true, true, true);
-        viewport.setBackgroundColor(app.getViewPort().getBackgroundColor());
-        viewport.attachScene(app.getRootNode());
-        app.getRootNode().updateLogicalState(0);
-        app.getRootNode().updateGeometricState();
-        app.getRenderManager().renderViewPort(viewport, 0.016f);
-        var pixels = BufferUtils.createByteBuffer(w * h * 4);
-        app.getRenderer().readFrameBufferWithFormat(buffer, pixels, Image.Format.BGRA8);
+    // A second viewport can render perfectly even when the editor reads a black buffer.
+    private static BufferedImage capture() throws Exception {
+        settle();
+        var canvas = app.getPanel();
+        if (SCREEN) {
+            canvas.awaitFramePresentation().get(10, TimeUnit.SECONDS);
+            return screen(viewBounds());
+        }
+        BufferedImage[] frame = new BufferedImage[1];
+        SwingUtilities.invokeAndWait(() -> {
+            double sx = canvas.getFramebufferScaleX();
+            double sy = canvas.getFramebufferScaleY();
+            frame[0] = new BufferedImage((int) Math.round(canvas.getWidth() * sx),
+                    (int) Math.round(canvas.getHeight() * sy), BufferedImage.TYPE_INT_RGB);
+            var graphics = frame[0].createGraphics();
+            graphics.scale(sx, sy);
+            canvas.paint(graphics);
+            graphics.dispose();
+        });
+        return frame[0];
+    }
+
+    private static Rectangle viewBounds() throws Exception {
+        Rectangle bounds = new Rectangle();
+        SwingUtilities.invokeAndWait(() -> {
+            bounds.setLocation(app.getPanel().getLocationOnScreen());
+            bounds.setSize(app.getPanel().getSize());
+        });
+        return bounds;
+    }
+
+    private static BufferedImage screen(Rectangle bounds) throws Exception {
+        Robot robot = new Robot();
+        robot.waitForIdle();
+        robot.delay(150);
+        // Inspect the native pixels so HiDPI resampling cannot erase thin handles.
+        return (BufferedImage) robot.createMultiResolutionScreenCapture(bounds).getResolutionVariants().getLast();
+    }
+
+    private static void verifyHandles(BufferedImage image) {
         int green = 0;
         int pink = 0;
-        for (int i = 0; i < pixels.capacity(); i += 4) {
-            int b = pixels.get(i) & 255;
-            int g = pixels.get(i + 1) & 255;
-            int r = pixels.get(i + 2) & 255;
-            if (g > 180 && b < 70 && r < 70) {
-                green++;
-            }
-            if (r > 180 && b > 180 && g < 70) {
-                pink++;
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                int rgb = image.getRGB(x, y);
+                int b = rgb & 255;
+                int g = (rgb >> 8) & 255;
+                int r = (rgb >> 16) & 255;
+                if (g > 180 && b < 70 && r < 70) {
+                    green++;
+                }
+                if (r > 180 && b > 180 && g < 70) {
+                    pink++;
+                }
             }
         }
-        app.getRenderManager().removePreView(viewport);
-        app.getRenderer().deleteFrameBuffer(buffer);
-        require(green > 5 && pink > 5, "Missing handle pixels " + green + "/" + pink);
-        System.out.println("IK_OPENGL_HANDLES_PASS green=" + green + " magenta=" + pink);
-        BufferedImage result = new BufferedImage(w, h, BufferedImage.TYPE_4BYTE_ABGR);
-        com.jme3.util.Screenshots.convertScreenShot(pixels, result);
-        return result;
+        require(green > 5 && pink > 5, "Missing handle pixels " + green + "/" + pink
+                + " background=" + Integer.toHexString(image.getRGB(4, 4))
+                + " center=" + Integer.toHexString(image.getRGB(image.getWidth() / 2, image.getHeight() / 2)));
+        System.out.println("IK_MOUNTED_HANDLES_PASS green=" + green + " magenta=" + pink);
+    }
+
+    private static void verifyDocuments() throws Exception {
+        Rectangle bounds = viewBounds();
+        SwingUtilities.invokeAndWait(() -> {
+            editor.componentHidden();
+            require(!app.getPanel().isShowing(), "Inactive editor retained its native preview");
+            documents.setSelectedIndex(1);
+            window.validate();
+            require(!app.getPanel().isShowing(), "Preview still showing over code");
+        });
+        settle();
+        if (SCREEN) {
+            BufferedImage code = screen(bounds);
+            for (int y = 5; y < code.getHeight() - 5; y += 8) {
+                for (int x = 5; x < code.getWidth() - 5; x += 8) {
+                    require(code.getRGB(x, y) == CODE.getRGB(), "IK obscures code at " + x + "," + y);
+                }
+            }
+        }
+        SwingUtilities.invokeAndWait(() -> {
+            documents.setSelectedIndex(0);
+            editor.componentShowing();
+            window.validate();
+        });
+        verifyHandles(capture());
+        System.out.println("IK_DOCUMENT_SWITCH_PASS screen=" + SCREEN);
     }
 
     private static void verifyAsset(String folder, String path) throws Exception {
@@ -416,13 +486,28 @@ public final class AnimationRigSmoke {
             panel.load(source.model(), source.owner());
             window.validate();
         });
-        settle();
-        int[] size = new int[2];
-        SwingUtilities.invokeAndWait(() -> {
-            size[0] = app.getPanel().getWidth();
-            size[1] = app.getPanel().getHeight();
-        });
-        BufferedImage render = app.enqueue(() -> capture(size[0], size[1])).get(30, TimeUnit.SECONDS);
+        var pages = (JTabbedPane) field(editor, "tabs").get(editor);
+        SwingUtilities.invokeAndWait(() -> pages.setSelectedIndex(0));
+        BufferedImage normal = capture();
+        int background = normal.getRGB(4, 4);
+        int modelPixels = 0;
+        for (int y = 0; y < normal.getHeight(); y++) {
+            for (int x = 0; x < normal.getWidth(); x++) {
+                if (Math.abs((normal.getRGB(x, y) & 255) - (background & 255)) > 20) {
+                    modelPixels++;
+                }
+            }
+        }
+        require((background & 255) > 10 && modelPixels > 200, "Black or empty animation preview "
+                + normal.getWidth() + "x" + normal.getHeight() + " background="
+                + Integer.toHexString(background) + " pixels=" + modelPixels);
+        System.out.println("ANIMATION_MOUNTED_MODEL_PASS pixels=" + modelPixels);
+        SwingUtilities.invokeAndWait(() -> pages.setSelectedComponent(panel));
+        BufferedImage render = capture();
+        verifyHandles(render);
+        for (int i = 0; i < 3; i++) {
+            verifyDocuments();
+        }
         SwingUtilities.invokeAndWait(() -> {
             try {
                 verifyColumns();
@@ -446,8 +531,8 @@ public final class AnimationRigSmoke {
                 var image = new BufferedImage(tabs.getWidth(), tabs.getHeight(), BufferedImage.TYPE_INT_RGB);
                 var graphics = image.createGraphics();
                 tabs.printAll(graphics);
-                // Heavyweight OpenGL peers do not participate in Swing printing.
-                graphics.drawImage(render, location.x, location.y, null);
+                // Heavyweight peers do not participate in Swing printing.
+                graphics.drawImage(render, location.x, location.y, app.getPanel().getWidth(), app.getPanel().getHeight(), null);
                 graphics.dispose();
                 javax.imageio.ImageIO.write(image, "png", new File(dir, "robot-ik.png"));
             } catch (Exception ex) {
