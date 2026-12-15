@@ -6,6 +6,7 @@ import com.jme3.anim.CharacterRig.Constraint;
 import com.jme3.anim.CharacterRig.GroundMode;
 import com.jme3.anim.CharacterRig.Kind;
 import com.jme3.anim.CharacterRig.Space;
+import com.jme3.anim.FootIkSetup;
 import com.jme3.anim.Joint;
 import com.jme3.anim.SkinningControl;
 import com.jme3.anim.graph.AnimationGraph;
@@ -45,7 +46,8 @@ import org.openide.util.RequestProcessor;
  *
  * 双脚贴地示例（本页在 EDT 编辑草稿，在预览线程读取骨架）：
  * 第一步：点 + Foot IK，同一角色拆分的匹配骨架会一起配置。多个角色时先选目标骨架的任一关节。
- * 第二步：检查左右脚的 Root / Mid / Tip，按鞋底厚度调整 Sole height。已有脚踝约束会保留。
+ * 第二步：检查标题中的骨架数、每套骨架的 Root / Mid / Tip 与 Sole height。
+ * 多套蒙皮会补齐缺失的脚，并为旧版未调参的 Auto 双脚估算鞋底与骨盆补偿。手调过的参数会保留。
  * 第三步：两脚默认使用 Auto。需要限定地面时逐脚选择 Ground Mode，Custom Node 使用相对路径。
  * 第四步：Save J3O 后把角色放到可检测的地面附近。取消 Enabled 或撤销即可停用。
  * </pre>
@@ -63,6 +65,7 @@ final class AnimationRigPanel extends JPanel {
     private final Consumer<Consumer<AnimationRigPreview>> enqueue;
     private final BiConsumer<String, Bone> previewProp;
     private final JTree tree = new JTree();
+    private final JScrollPane skeleton = new JScrollPane(tree);
     private final JList<String> order = new JList<>();
     private final JPanel fields = new JPanel(new GridBagLayout());
     private final JScrollPane inspector = new JScrollPane(fields);
@@ -130,8 +133,7 @@ final class AnimationRigPanel extends JPanel {
         if (!GraphicsEnvironment.isHeadless()) {
             tree.setDragEnabled(true);
         }
-        JScrollPane skeleton = new JScrollPane(tree);
-        skeleton.setBorder(BorderFactory.createTitledBorder("Skeleton · select tip"));
+        skeleton.setToolTipText("Select a tip joint in the desired armature");
         skeleton.setPreferredSize(new Dimension(245, 450));
         skeleton.setMinimumSize(new Dimension(120, 80));
         order.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -252,9 +254,15 @@ final class AnimationRigPanel extends JPanel {
             }
         });
         tree.setModel(new DefaultTreeModel(root));
-        for (int i = 0; i < tree.getRowCount(); i++) {
-            tree.expandRow(i);
+        int count = root.getChildCount();
+        skeleton.setBorder(BorderFactory.createTitledBorder("Skeleton · " + count
+                + (count == 1 ? " armature" : " armatures")));
+        if (count == 1) {
+            for (int i = 0; i < tree.getRowCount(); i++) {
+                tree.expandRow(i);
+            }
         }
+        // With several skins only reveal the selected constraint's branch below.
         CharacterRig stored = owner.getControl(AnimComposer.class).getRig();
         showDraft(stored == null ? new CharacterRig() : stored, 0);
     }
@@ -416,19 +424,23 @@ final class AnimationRigPanel extends JPanel {
     private void appendFeet(List<Constraint> feet) {
         CharacterRig next = draft.clone();
         int first = next.constraints.size();
+        int calibrated = FootIkSetup.calibrateLegacyPairs(next, feet);
         for (Constraint foot : feet) {
             if (next.constraints.stream().noneMatch(c -> c.skin.equals(foot.skin) && c.tip.equals(foot.tip))) {
                 appendConstraint(next, foot);
             }
         }
         int added = next.constraints.size() - first;
-        if (added == 0) {
+        if (added == 0 && calibrated == 0) {
             message("All ankles already have constraints. Check their Target space and Ground Mode.");
             return;
         }
         // Publish both feet together so one undo also restores the previous rig.
-        publish(next, first);
-        if (added < feet.size()) {
+        publish(next, added > 0 ? first : order.getSelectedIndex());
+        if (calibrated > 0) {
+            message("Calibrated " + calibrated + " default ankle constraints and added " + added
+                    + " missing ankles. Check sole height. Undo restores the previous rig.");
+        } else if (added < feet.size()) {
             message("Added missing feet. Check Target space on the existing ankle constraints.");
         }
     }

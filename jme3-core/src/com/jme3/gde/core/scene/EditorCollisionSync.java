@@ -56,7 +56,7 @@ final class EditorCollisionSync {
                 if (control instanceof RigidBodyControl body) {
                     return body.isDynamic();
                 }
-                if (control instanceof CharacterControl) {
+                if (control instanceof CharacterControl character && character.isSimulationEnabled()) {
                     return true;
                 }
             }
@@ -161,7 +161,19 @@ final class EditorCollisionSync {
         } else if (control instanceof CharacterControl character) {
             boolean local = character.isApplyPhysicsLocal();
             var object = character.getCharacter();
-            updateScale(object, local ? spatial.getLocalScale() : spatial.getWorldScale());
+            Vector3f desired = local ? spatial.getLocalScale() : spatial.getWorldScale();
+            PhysicsSpace space = character.getPhysicsSpace();
+            if (space == null) {
+                updateScale(object, desired);
+            } else if (!object.getCollisionShape().getScale(vector).equals(desired)) {
+                // Changing the shape must also refresh the sweep action or the kinematic body.
+                character.setPhysicsSpace(null);
+                try {
+                    updateScale(object, desired);
+                } finally {
+                    character.setPhysicsSpace(space);
+                }
+            }
             Vector3f position = local ? spatial.getLocalTranslation() : spatial.getWorldTranslation();
             if (object.getPhysicsLocation(vector).distanceSquared(position) > 1e-10f) {
                 character.setPhysicsLocation(position);

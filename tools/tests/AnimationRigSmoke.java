@@ -158,6 +158,10 @@ public final class AnimationRigSmoke {
                             "Existing tabs lost");
                     tabs.setSelectedComponent(panel);
                     JTree tree = (JTree) field(panel, "tree").get(panel);
+                    var skeleton = (JScrollPane) field(panel, "skeleton").get(panel);
+                    var border = (javax.swing.border.TitledBorder) skeleton.getBorder();
+                    require(border.getTitle().contains("1 armature") && tree.isExpanded(0),
+                            "A single armature must still open expanded");
                     tree.setSelectionRow(tree.getRowCount() - 1);
                     button(panel, "+ Two Bone").doClick();
                 } catch (Exception ex) {
@@ -422,6 +426,21 @@ public final class AnimationRigSmoke {
         SwingUtilities.invokeAndWait(() -> {
             try {
                 verifyColumns();
+                var tree = (JTree) field(panel, "tree").get(panel);
+                var root = (javax.swing.tree.DefaultMutableTreeNode) tree.getModel().getRoot();
+                if (root.getChildCount() > 1) {
+                    var skeleton = (JScrollPane) field(panel, "skeleton").get(panel);
+                    var border = (javax.swing.border.TitledBorder) skeleton.getBorder();
+                    require(border.getTitle().contains(root.getChildCount() + " armatures"), "Armature count");
+                    int expanded = 0;
+                    for (int i = 0; i < root.getChildCount(); i++) {
+                        var child = (javax.swing.tree.DefaultMutableTreeNode) root.getChildAt(i);
+                        if (tree.isExpanded(new javax.swing.tree.TreePath(child.getPath()))) {
+                            expanded++;
+                        }
+                    }
+                    require(expanded <= 1, "Unrelated armatures opened automatically");
+                }
                 JTabbedPane tabs = (JTabbedPane) field(editor, "tabs").get(editor);
                 var location = SwingUtilities.convertPoint(app.getPanel(), 0, 0, tabs);
                 var image = new BufferedImage(tabs.getWidth(), tabs.getHeight(), BufferedImage.TYPE_INT_RGB);
@@ -446,12 +465,44 @@ public final class AnimationRigSmoke {
 
     private static void verifyAssetFeet(AnimationEditorSupport.PreviewModel source) throws Exception {
         CharacterRig[] authored = new CharacterRig[1];
+        var legacy = app.enqueue(() -> {
+            var detected = com.jme3.anim.FootIkSetup.createForModel(source.owner(), null);
+            if (detected.size() <= 2) {
+                return null;
+            }
+            CharacterRig draft = source.owner().getControl(AnimComposer.class).getRig();
+            for (var foot : detected.subList(0, 2)) {
+                Spatial skin = CharacterRig.resolve(source.owner(), foot.skin);
+                var armature = skin.getControl(SkinningControl.class).getArmature();
+                var joint = armature.getJointList().stream()
+                        .filter(j -> AnimationGraph.jointPath(j).equals(foot.tip)).findFirst().orElseThrow();
+                var old = CharacterRig.create(source.owner(), skin, joint, CharacterRig.Kind.TWO_BONE);
+                old.space = CharacterRig.Space.GROUND;
+                old.groundMode = CharacterRig.GroundMode.AUTO;
+                draft.constraints.add(old);
+            }
+            return draft;
+        }).get(30, TimeUnit.SECONDS);
+        if (legacy != null) {
+            SwingUtilities.invokeAndWait(() -> panel.showDraft(legacy, 1));
+            settle();
+        }
         SwingUtilities.invokeAndWait(() -> button(panel, "+ Foot IK").doClick());
         settle();
         SwingUtilities.invokeAndWait(() -> {
             var constraints = panel.draft().constraints;
             require(constraints.size() >= 3 && constraints.size() % 2 == 1, "Expected complete pairs");
             require(constraints.get(0).name.equals("LeftHandGrip"), "Existing hand was replaced");
+            if (legacy != null) {
+                require(constraints.get(1).rotationWeight == 1 && constraints.get(2).referenceScale > 0,
+                        "Existing default feet not upgraded");
+                require(legacy.constraints.get(1).rotationWeight == 0, "Changed the previous undo snapshot");
+                try {
+                    ((javax.swing.JList<?>) field(panel, "order").get(panel)).setSelectedIndex(1);
+                } catch (Exception ex) {
+                    throw new RuntimeException(ex);
+                }
+            }
             ((JComboBox<?>) property("Ground Mode")).setSelectedItem(CharacterRig.GroundMode.CUSTOM_NODE);
             var ground = (JTextField) ((JPanel) property("Ground")).getComponent(0);
             ground.setText("../Rocks");

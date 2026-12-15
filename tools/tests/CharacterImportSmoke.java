@@ -126,6 +126,7 @@ public final class CharacterImportSmoke {
     private static void verifyRoot(Node actor) {
         CharacterControl character = actor.getControl(CharacterControl.class);
         require(count(actor) == 1 && character != null && !character.isEnabled(), "Expected a disabled root control");
+        require(!character.isSimulationEnabled(), "Expected collision-only mode on import");
         require(actor.getChild("Body").getLocalCullHint() == Spatial.CullHint.Inherit, "Preview flags leaked");
         MultiSphere shape = (MultiSphere) character.getCharacter().getCollisionShape();
         float radius = shape.getRadius(0);
@@ -145,6 +146,7 @@ public final class CharacterImportSmoke {
         CharacterControl character = actor.getControl(CharacterControl.class);
         try {
             space.add(floor);
+            character.setSimulationEnabled(true);
             character.setPhysicsSpace(space);
             character.setEnabled(true);
             for (int step = 0; step < 180; step++) {

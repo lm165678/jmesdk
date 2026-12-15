@@ -6,7 +6,7 @@ package com.jme3.gde.scenecomposer;
 
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.ModelKey;
-import com.jme3.bullet.collision.shapes.CapsuleCollisionShape;
+import com.jme3.gde.core.scene.CharacterCapsule;
 import com.jme3.bullet.control.CharacterControl;
 import com.jme3.bullet.control.RigidBodyControl;
 import com.jme3.gde.core.assets.ProjectAssetManager;
@@ -469,12 +469,8 @@ public class SceneEditorController implements NodeListener {
         }
         Node parent = selected.getParent();
         selected.removeFromParent();
-        if (!auto) {
-            control = new CharacterControl(new CapsuleCollisionShape(radius, height), 0.03f);
-        } else {
-            //TODO: auto-creation by bounding volume
-            control = new CharacterControl(new CapsuleCollisionShape(radius, height), 0.03f);
-        }
+        control = new CharacterControl(CharacterCapsule.rebuild(null, radius, height, 0f), 0.03f);
+        control.setSimulationEnabled(false);
         selected.addControl(control);
         if (parent != null) {
             parent.attachChild(selected);

@@ -33,8 +33,8 @@ import java.util.logging.Logger;
  * the actor. If authored physics prevents adding a root controller, keep
  * existing bodies and still process unowned static branches.
  * Use on an exclusively owned conversion model or on the scene update thread.
- * The control starts disabled so a detached character cannot overwrite a
- * scene edit with its old physics pose. Check dimensions in Properties.
+ * Imported controls start disabled, with collision-only mode selected.
+ * Enable simulation explicitly to hand movement to Bullet during Play.
  * <pre>{@code
  * // 第一步：转换时选择 Mesh。默认只在角色根节点添加一个控制器。
  * ModelCollisionPreparation.addMissing(model, ModelConversionOptions.Collision.MESH, false, true);
@@ -42,6 +42,8 @@ import java.util.logging.Logger;
  * // 第三步：游戏中将角色放到地面附近，注册物理空间后启用。普通动画预览不需要这一步。
  * CharacterControl actor = model.getControl(CharacterControl.class);
  * if (actor != null) {
+ *     // 仅碰撞时由角色动画或脚本移动，重力落地时才打开模拟。
+ *     actor.setSimulationEnabled(true);
  *     actor.setPhysicsSpace(space);
  *     actor.setEnabled(true);
  *     // 第四步：退出物理时先停用，再解除注册。
@@ -163,6 +165,7 @@ final class ModelCollisionPreparation {
         // global sweep settings or shifting the authored pivot.
         var body = character.getCharacter();
         body.setMaxPenetrationDepth(Math.min(body.getMaxPenetrationDepth(), worldRadius * .01f));
+        character.setSimulationEnabled(false);
         character.setEnabled(false);
         owner.addControl(character);
         LOG.info("Generated character capsule (review dimensions/pivot): " + owner.getName());

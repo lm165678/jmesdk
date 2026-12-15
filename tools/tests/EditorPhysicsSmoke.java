@@ -8,6 +8,7 @@ import com.jme3.anim.SkinningControl;
 import com.jme3.bullet.PhysicsSpace;
 import com.jme3.bullet.collision.shapes.BoxCollisionShape;
 import com.jme3.bullet.collision.shapes.MeshCollisionShape;
+import com.jme3.bullet.control.CharacterControl;
 import com.jme3.bullet.control.RigidBodyControl;
 import com.jme3.export.binary.BinaryExporter;
 import com.jme3.export.binary.BinaryImporter;
@@ -29,6 +30,7 @@ public final class EditorPhysicsSmoke {
         NativeLibraryLoader.loadNativeLibrary("bulletjme", true);
         verifyPreview(false);
         verifyPreview(true);
+        verifyCharacterModes();
         verifyFootPlacement();
         verifyConversion();
         System.out.println("EDITOR_PHYSICS_PASS");
@@ -96,6 +98,80 @@ public final class EditorPhysicsSmoke {
                 root.setCullHint(com.jme3.scene.Spatial.CullHint.Inherit);
             }
             check(box.getLocalTranslation().y < 4.5f, "Replay did not fall");
+        } finally {
+            space.destroy();
+        }
+    }
+
+    private static void verifyCharacterModes() throws Exception {
+        Node root = new Node("Viewer");
+        Node parent = new Node("Parent");
+        Node actor = new Node("Actor");
+        var control = new CharacterControl(CharacterCapsule.rebuild(null, .3f, 1f, 0f), .05f);
+        var sync = new EditorCollisionSync(root);
+        root.attachChild(parent);
+        parent.attachChild(actor);
+        actor.addControl(control);
+        check(control.isSimulationEnabled(), "Legacy Minie controls should simulate");
+        root.updateGeometricState();
+        sync.flush(null);
+        parent.setLocalTranslation(2f, 1f, 0f);
+        actor.setLocalTranslation(1f, 0f, 0f);
+        actor.rotate(0f, .5f, 0f);
+        var authored = actor.getLocalTransform().clone();
+        // Move between the edit queue flush and the logical update.
+        sync.updateControls(() -> root.updateLogicalState(1f / 60f));
+        root.updateGeometricState();
+        check(actor.getLocalTransform().equals(authored), "Detached control pinned the edited pose");
+        sync.flush(null);
+        control.setSimulationEnabled(false);
+        var preview = new PhysicsPreview(root);
+        var space = new PhysicsSpace(PhysicsSpace.BroadphaseType.DBVT);
+        try {
+            preview.start(space);
+            var projectile = new RigidBodyControl(new BoxCollisionShape(.1f), 1f);
+            projectile.setPhysicsLocation(new Vector3f(3f, 4f, 0f));
+            projectile.setPhysicsSpace(space);
+            for (int tick = 0; tick < 120; tick++) {
+                sync.flush(space, preview);
+                sync.updateControls(() -> root.updateLogicalState(1f / 60f));
+                root.updateGeometricState();
+                space.update(1f / 60f);
+            }
+            check(actor.getLocalTransform().equals(authored), "Collision-only mode moved actor");
+            check(projectile.getPhysicsLocation(null).y > 2.4f, "Dynamic body passed through character");
+            projectile.setPhysicsSpace(null);
+            actor.setLocalTranslation(3f, 0f, 0f);
+            actor.setLocalScale(1.2f);
+            sync.flush(space, preview);
+            root.updateLogicalState(1f / 60f);
+            root.updateGeometricState();
+            space.update(1f / 60f);
+            var hits = space.rayTest(new Vector3f(5f, 4f, 0f), new Vector3f(5f, 0f, 0f));
+            check(hits.size() == 1 && hits.get(0).getCollisionObject().getUserObject() == actor,
+                    "Collision-only body did not follow the edited pose");
+            check(space.rayTest(new Vector3f(3f, 4f, 0f), new Vector3f(3f, 0f, 0f)).isEmpty(),
+                    "Collision remained at old pose");
+            control.setSimulationEnabled(true);
+            check(space.contains(control.getCharacter()) && space.getRigidBodyList().isEmpty(),
+                    "Simulation did not replace the collider");
+            for (int i = 0; i < 12; i++) {
+                space.update(1f / 60f);
+                root.updateLogicalState(1f / 60f);
+            }
+            check(actor.getLocalTranslation().y < -.01f, "Simulated character did not fall");
+            control.setSimulationEnabled(false);
+            check(!space.contains(control.getCharacter()) && space.getRigidBodyList().size() == 1,
+                    "Duplicate collision after switching modes");
+            control.setEnabled(false);
+            check(space.getRigidBodyList().isEmpty(), "Disabled control still collides");
+            control.setEnabled(true);
+            preview.restore(space);
+            check(actor.getLocalTransform().equals(authored), "Reset changed the original actor");
+            check(space.getRigidBodyList().isEmpty(), "Reset leaked a character body");
+            var copy = reload(actor).getControl(CharacterControl.class);
+            check(copy.isEnabled() && !copy.isSimulationEnabled(), "J3O lost collision-only mode");
+            System.out.println("CHARACTER_MODES_PASS");
         } finally {
             space.destroy();
         }

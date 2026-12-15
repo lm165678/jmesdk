@@ -44,6 +44,8 @@ $relative = @(
     'jme3-core/src/com/jme3/gde/core/assets/LightmapUvGenerator.java',
     'jme3-core/src/com/jme3/gde/core/assets/LightmapUvPacking.java',
     'jme3-core/src/com/jme3/gde/core/assets/ModelConversionOptions.java',
+    'patches/minie/com/jme3/bullet/control/CharacterControl.java',
+    'patches/minie/com/jme3/bullet/objects/PhysicsCharacter.java',
     'jme3-core/src/com/jme3/gde/core/assets/ModelCollisionPreparation.java',
     'jme3-core/src/com/jme3/gde/core/assets/SkinnedPreviewBounds.java',
     'jme3-core/src/com/jme3/gde/core/assets/ModelConversionPreparation.java',

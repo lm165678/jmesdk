@@ -158,7 +158,9 @@ tasks.register('patchedMinie', Jar) {
     from(tasks.named('compileMinieFix').flatMap { it.destinationDirectory })
     from({ zipTree(minieRuntime.get()) }) {
         exclude 'com/jme3/bullet/collision/shapes/CompoundCollisionShape.class',
-                'com/jme3/bullet/collision/shapes/MeshCollisionShape.class'
+                'com/jme3/bullet/collision/shapes/MeshCollisionShape.class',
+                'com/jme3/bullet/control/CharacterControl.class',
+                'com/jme3/bullet/objects/PhysicsCharacter*.class'
     }
 }
 

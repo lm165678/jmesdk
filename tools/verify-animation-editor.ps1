@@ -32,6 +32,8 @@ if ($Layers) {
 if ($SkipConversion) {
     $sources = $sources | Where-Object { [IO.Path]::GetFileName($_) -notlike 'ModelConversion*' -and [IO.Path]::GetFileName($_) -ne 'ModelCollisionPreparation.java' }
 } else {
+    $sources += "$sdkRoot/patches/minie/com/jme3/bullet/control/CharacterControl.java"
+    $sources += "$sdkRoot/patches/minie/com/jme3/bullet/objects/PhysicsCharacter.java"
     $testSources += "$PSScriptRoot/tests/ModelConversionSmoke.java"
 }
 & "$jdk/bin/javac.exe" -encoding UTF-8 -proc:none -cp $classpath -d $classes $sources $testSources
