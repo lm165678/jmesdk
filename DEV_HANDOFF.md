@@ -1,3 +1,26 @@
+## 2026-12-16 SDFGI project controls and Viewer
+
+Use SDK `c8238c22a6d7` with engine `15f6e46d69bd` from
+`dev_feature_opt_sdfgi`. This local pair has not been pushed. It includes
+the previous Forward preview change in `6e5929c18bd0` and the Render
+customizer organization in `a481f3957ac0`. Keep the animation editor work
+below and any unrelated local build counter or texture changes.
+
+- Render → SDFGI selects GPU near distances, near cards, CPU far + cards,
+  async far updates, voxel visibility and SDF contact shadows. CPU levels keep
+  baked cards. Defaults preserve the previously selected CPU and moment path.
+  See engine `docs/SDFGI.md` for all modes and fallback conditions.
+- In the Lit Viewer use Visualize → SDFGI → Voxel cells to inspect actual
+  occupied cells, including in Forward. Visibility visualizes the active
+  estimator. Probe sphere overlays still require Deferred. Choose Use project
+  settings to restore the saved mode. The game and Viewer use the same settings.
+- Isolated javac and SdfGiSettingsSmoke passed. SdfGiPreviewSmoke passed
+  in GL and Vulkan 1600x900 AWT contexts, including Forward cells, settings
+  reload, hidden tabs, streamed proxy fallback and detach. No SDK build,
+  packaging, installation or launch. Full NetBeans UI, display transfer
+  precision and end-to-end project reload still need testing after a user build.
+  The example HDR capture does not change the Viewer output format.
+
 ## 2026-12-16 Animation preview and project Render pages
 
 SDK `b47af76128f9` includes the Render pages in `a481f3957ac0`. The engine
