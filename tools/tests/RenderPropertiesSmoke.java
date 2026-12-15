@@ -1,0 +1,84 @@
+/* Copyright (c) 2009-2026 jMonkeyEngine. Licensed under the BSD 3-Clause license. */
+package com.jme3.gde.core.j2seproject;
+
+import com.jme3.gde.core.j2seproject.RenderPropertiesProvider.Settings;
+import com.jme3.renderer.DepthPrePassMode;
+import com.jme3.renderer.ProjectRenderSettings;
+import com.jme3.scene.plugins.sdf.SDFGISettings;
+import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Properties;
+import java.util.concurrent.Executors;
+import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
+import javax.swing.SwingUtilities;
+import org.netbeans.spi.project.ui.support.ProjectCustomizer.Category;
+import org.openide.util.Lookup;
+
+/** Standalone customizer tree and simultaneous page Apply checks. No SDK startup. */
+public final class RenderPropertiesSmoke {
+    public static void main(String[] args) throws Exception {
+        SwingUtilities.invokeAndWait(RenderPropertiesSmoke::categories);
+        var root = Files.createTempDirectory("render-pages-").toRealPath();
+        var file = root.resolve(ProjectRenderSettings.ASSET);
+        try {
+            Properties initial = new Properties();
+            initial.setProperty("custom", "unrelated");
+            initial.setProperty(ProjectRenderSettings.DEPTH_PRE_PASS, ProjectRenderSettings.AUTO);
+            new SDFGISettings().writeTo(initial);
+            Settings.merge(file, initial);
+            Settings saved = new Settings(root, initial);
+            check(saved.changes(initial) == null, "Untouched page would overwrite changes");
+
+            Properties depth = new Properties();
+            depth.setProperty(ProjectRenderSettings.DEPTH_PRE_PASS, DepthPrePassMode.MaskedOnly.name());
+            Properties gi = new Properties();
+            SDFGISettings updated = new SDFGISettings();
+            updated.setEnabled(true);
+            updated.writeTo(gi);
+            Settings depthChanges = saved.changes(depth);
+            Settings giChanges = saved.changes(gi);
+            check(giChanges.values().size() == 1, "Unedited SDFGI settings would be replaced");
+            try (var pool = Executors.newFixedThreadPool(2)) {
+                var depthApply = pool.submit(() -> {
+                    Settings.merge(file, depthChanges.values());
+                    return null;
+                });
+                var giApply = pool.submit(() -> {
+                    Settings.merge(file, giChanges.values());
+                    return null;
+                });
+                depthApply.get();
+                giApply.get();
+            }
+            Properties result = ProjectAssetProperties.properties(file);
+            check(ProjectRenderSettings.depthMode(result) == DepthPrePassMode.MaskedOnly, "Depth edit lost");
+            check(SDFGISettings.fromProperties(result).isEnabled(), "SDFGI edit lost");
+            check("unrelated".equals(result.getProperty("custom")), "Unrelated key lost");
+        } finally {
+            Files.deleteIfExists(file);
+            Files.deleteIfExists(file.getParent());
+            Files.deleteIfExists(root);
+        }
+        System.out.println("RENDER_PROJECT_PAGES_PASS");
+    }
+
+    private static void categories() {
+        var provider = new RenderPropertiesProvider();
+        check(provider.createCategory(Lookup.EMPTY) == null, "Render exposed without a game project");
+        Category render = RenderPropertiesProvider.renderCategory();
+        check(render.getName().equals("jmeRender"), "Root category changed");
+        List<String> names = Arrays.stream(render.getSubcategories()).map(Category::getDisplayName).toList();
+        check(names.equals(List.of("PSO", "Vt", "DepthPrePass", "SDFGI")), "Unexpected pages " + names);
+        var overview = (JScrollPane) provider.createComponent(render, Lookup.EMPTY);
+        var text = (JTextArea) overview.getViewport().getView();
+        check(!text.isEditable() && names.stream().allMatch(text.getText()::contains), "Incorrect overview");
+    }
+
+    private static void check(boolean value, String message) {
+        if (!value) {
+            throw new AssertionError(message);
+        }
+    }
+}

@@ -256,7 +256,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     /**
      * Reload the open project's render defaults after Apply. IO stays off
      * the EDT and the render thread. A later selection supersedes pending IO.
-     * 第一步：项目属性 Build → Render 修改深度预绘制和 SDFGI。第二步：应用后刷新当前场景。
+     * 第一步：在项目属性 → Render 下选择 DepthPrePass 或 SDFGI。第二步：应用后刷新当前场景。
      */
     public void refreshRenderSettings(org.netbeans.api.project.Project project) {
         enqueue(() -> {

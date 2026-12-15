@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * }</pre>
  */
 public final class SdfGiPreview {
-    /** PROJECT follows Build → Render. OFF disables the preview. Other modes force it on. */
+    /** PROJECT follows Render → SDFGI. OFF disables the preview. Other modes force it on. */
     public enum Mode {
         PROJECT(0), OFF(0), LIGHTING(0), INDIRECT(1), CASCADES(2), VISIBILITY(3), COVERAGE(4),
         POSITIONS(5), IRRADIANCE(6), MOMENTS(7);
@@ -111,7 +111,7 @@ public final class SdfGiPreview {
         if (root == null || selection == Mode.OFF || (selection == Mode.PROJECT && !project.isEnabled())) {
             detach();
             status = root == null ? "No open scene" : selection == Mode.OFF
-                    ? "Disabled in viewer" : "Disabled in Project Properties → Build → Render";
+                    ? "Disabled in viewer" : "Disabled in Project Properties → Render → SDFGI";
             return;
         }
         requested = true;

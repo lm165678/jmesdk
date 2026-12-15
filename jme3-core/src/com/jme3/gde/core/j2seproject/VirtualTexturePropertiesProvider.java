@@ -1,7 +1,6 @@
 /* Copyright (c) 2009-2026 jMonkeyEngine. Licensed under the BSD 3-Clause license. */
 package com.jme3.gde.core.j2seproject;
 
-import com.jme3.gde.core.assets.AssetsLookupProvider;
 import com.jme3.vt.ProjectPagePacks;
 import com.jme3.vt.VtPoolSettings;
 import java.awt.BorderLayout;
@@ -26,24 +25,18 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
 
 /**
  * 第一步：在 Asset Browser 对模型或 DDS 选择 Build virtual textures。
- * 第二步：在项目属性 → 构建 → 虚拟纹理设置默认池边长、共享预算和每帧上传量。
+ * 第二步：在项目属性 → Render → Vt 设置默认池边长、共享预算和每帧上传量。
  * 第三步：在按格式配置页中设置单独的边长，选择“继承”即可恢复默认。只有修改页尺寸会重建已有页包。
  * 第四步：点击 Apply，完成后重启游戏。在 3DViewer 切回 Lit 并关闭 VT 预览，再开启预览或选择 VT Pages。
  * EDT 上采集配置快照，后台读取或发布。保留未编辑的项目设置。
  */
-@ProjectCustomizer.CompositeCategoryProvider.Registration(
-        projectType = "org-netbeans-modules-java-j2seproject", category = "BuildCategory", position = 110)
 public final class VirtualTexturePropertiesProvider implements ProjectCustomizer.CompositeCategoryProvider {
     private static final String DIRECTORY = "VT";
     private static final String MARKER = ProjectPagePacks.MARKER;
 
     @Override
     public ProjectCustomizer.Category createCategory(Lookup context) {
-        Project project = context.lookup(Project.class);
-        if (project == null || AssetsLookupProvider.getProperties(project).getProperty("assets.folder.name") == null) {
-            return null;
-        }
-        return ProjectCustomizer.Category.create("jmeVT", message("Vt.category"), null);
+        return RenderPropertiesProvider.supports(context) ? RenderPropertiesProvider.Page.VT.category() : null;
     }
 
     private record Settings(Path assets, boolean enabled, int size, float bias, VtPoolSettings pools) {

@@ -19,7 +19,7 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * Project settings, owned by the EDT. Use the engine's validation and serialization
  * so a game and the editor apply the same limits, even when the editor has no scene.
  * <pre>
- * 第一步：在项目属性 Build → Render 勾选 SDFGI。场景需要烘焙 SDF 和表面数据。
+ * 第一步：在项目属性 → Render → SDFGI 勾选启用。场景需要烘焙 SDF 和表面数据。
  * 第二步：调整探针间距和级联数，用每帧探针数、每探针射线数和最大步数控制追踪量。
  * 如需降低屏幕采样成本，勾选 Half resolution。取消勾选恢复全分辨率。
  * 需要自动调整更新量时设置 GPU target，填 0 恢复固定预算。

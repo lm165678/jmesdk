@@ -1,7 +1,6 @@
 /* Copyright (c) 2009-2026 jMonkeyEngine. Licensed under the BSD 3-Clause license. */
 package com.jme3.gde.core.j2seproject;
 
-import com.jme3.gde.core.assets.AssetsLookupProvider;
 import com.jme3.gde.core.assets.SdkMessages;
 import java.text.MessageFormat;
 import java.util.ResourceBundle;
@@ -10,17 +9,11 @@ import org.netbeans.api.project.Project;
 import org.netbeans.spi.project.ui.support.ProjectCustomizer;
 import org.openide.util.Lookup;
 
-/** Project settings for the game's Vulkan pipeline lists, next to Assets. */
-@ProjectCustomizer.CompositeCategoryProvider.Registration(
-        projectType = "org-netbeans-modules-java-j2seproject", category = "BuildCategory", position = 100)
+/** Project settings for the game's Vulkan pipeline lists under Render. */
 public final class PsoPropertiesPanelProvider implements ProjectCustomizer.CompositeCategoryProvider {
     @Override
     public ProjectCustomizer.Category createCategory(Lookup context) {
-        Project project = context.lookup(Project.class);
-        if (project == null || AssetsLookupProvider.getProperties(project).getProperty("assets.folder.name") == null) {
-            return null;
-        }
-        return ProjectCustomizer.Category.create("jmePso", message("Pso.category"), null);
+        return RenderPropertiesProvider.supports(context) ? RenderPropertiesProvider.Page.PSO.category() : null;
     }
 
     @Override

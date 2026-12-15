@@ -11,7 +11,7 @@ PBRLighting 在 Forward 和延迟视口共用同一组探针。延迟路径中 L
    将转换后的 J3O 放入场景。变换既有实例可以复用这些数据。修改网格或
    材质后应更新相应烘焙数据。没有数据的模型仍可接收间接光，但不会为
    SDFGI 追踪提供几何和表面信息。
-2. 打开 Java SE 项目属性，进入 **Build → Render**，勾选 **Enable SDFGI**。
+2. 打开 Java SE 项目属性，进入 **Render → SDFGI**，勾选 **Enable SDFGI**。
    选 **Apply** 刷新当前项目的 3DViewer，或选 **OK** 保存设置。
    资产目录中的 `Render/project.properties` 同时供编辑器和游戏读取。
 3. 3DViewer 选择 **View → Lit**，使用 Forward 或延迟渲染。在

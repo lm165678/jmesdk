@@ -11,7 +11,9 @@ import java.awt.FlowLayout;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Properties;
+import java.util.function.BiFunction;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -23,6 +25,7 @@ import javax.swing.JTextArea;
 import javax.swing.SwingWorker;
 import org.netbeans.api.project.Project;
 import org.netbeans.spi.project.ui.support.ProjectCustomizer;
+import org.netbeans.spi.project.ui.support.ProjectCustomizer.Category;
 import org.openide.DialogDisplayer;
 import org.openide.NotifyDescriptor;
 import org.openide.filesystems.FileUtil;
@@ -30,35 +33,97 @@ import org.openide.util.Lookup;
 import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
 
 /**
- * 第一步：打开项目属性 → Build → Render，选择 Depth PrePass 模式和 SDFGI 参数。
- * 第二步：Apply 或 OK 后刷新当前项目的 3DViewer，游戏在下次启动时读取。
- * 第三步：选 Auto 恢复自动行为，选 Disabled 可强制关闭 VT 建议的预绘制。
+ * Project rendering pages share one top-level category, only for projects with assets.
+ * The customizer creates a page on the EDT when selected. The two pages sharing
+ * Render/project.properties save their edits in the background.
+ *
+ * 第一步：打开项目属性 → Render，选择 PSO、Vt、DepthPrePass 或 SDFGI。
+ * 第二步：在 DepthPrePass 或 SDFGI 点 Apply 只应用当前页，OK 保存各页修改。
+ * 第三步：3DViewer 刷新当前项目，游戏下次启动时读取。深度预绘制选 Auto 恢复自动行为，
+ * 选 Disabled 强制关闭 VT 建议的预绘制。SDFGI 默认关闭。
  */
 @ProjectCustomizer.CompositeCategoryProvider.Registration(
-        projectType = "org-netbeans-modules-java-j2seproject", category = "BuildCategory", position = 105)
+        projectType = "org-netbeans-modules-java-j2seproject", position = 150)
 public final class RenderPropertiesProvider implements ProjectCustomizer.CompositeCategoryProvider {
-    @Override
-    public ProjectCustomizer.Category createCategory(Lookup context) {
-        Project project = context.lookup(Project.class);
-        if (project == null || AssetsLookupProvider.getProperties(project).getProperty("assets.folder.name") == null) {
-            return null;
+    // Keep the tree, overview and lazy panel factories in the same display order.
+    enum Page {
+        PSO("jmePso", "Pso", new PsoPropertiesPanelProvider()::createComponent),
+        VT("jmeVT", "Vt", new VirtualTexturePropertiesProvider()::createComponent),
+        DEPTH("jmeDepthPrePass", "Render.depth", Panel::new),
+        SDFGI("jmeSdfGi", "Render.sdfgi", Panel::new);
+
+        private final String id;
+        private final String key;
+        private final BiFunction<Category, Lookup, JComponent> factory;
+
+        Page(String id, String key, BiFunction<Category, Lookup, JComponent> factory) {
+            this.id = id;
+            this.key = key;
+            this.factory = factory;
         }
-        return ProjectCustomizer.Category.create("jmeRender", message("Render.category"), null);
+
+        Category category() {
+            return Category.create(id, message(key + ".category"), null);
+        }
     }
 
-    record Settings(Path assets, String mode, Properties sdfgi) {
-        static Settings snapshot(Path assets, String mode, SDFGISettings settings) {
-            Properties values = new Properties();
-            settings.writeTo(values);
-            return new Settings(assets, mode, values);
-        }
+    static boolean supports(Lookup context) {
+        Project project = context.lookup(Project.class);
+        return project != null && AssetsLookupProvider.getProperties(project).getProperty("assets.folder.name") != null;
+    }
 
+    @Override
+    public Category createCategory(Lookup context) {
+        return supports(context) ? renderCategory() : null;
+    }
+
+    static Category renderCategory() {
+        Category[] children = Arrays.stream(Page.values()).map(Page::category).toArray(Category[]::new);
+        return Category.create("jmeRender", message("Render.category"), null, children);
+    }
+
+    @Override
+    public JComponent createComponent(Category category, Lookup context) {
+        if ("jmeRender".equals(category.getName())) {
+            StringBuilder description = new StringBuilder(message("Render.overview"));
+            for (Page page : Page.values()) {
+                description.append("\n\n").append(message(page.key + ".category"))
+                        .append(" — ").append(message(page.key + ".description"));
+            }
+            JTextArea overview = VtPoolPanel.note(description.toString(), 10);
+            overview.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+            overview.setCaretPosition(0);
+            return new JScrollPane(overview);
+        }
+        for (Page page : Page.values()) {
+            if (page.id.equals(category.getName())) {
+                return page.factory.apply(category, context);
+            }
+        }
+        throw new IllegalArgumentException(category.getName());
+    }
+
+    record Settings(Path assets, Properties values) {
         static Settings read(Project project) throws IOException {
             Path root = ProjectAssetProperties.assetRoot(project, ProjectRenderSettings.DIRECTORY);
-            Properties values = ProjectAssetProperties.properties(root.resolve(ProjectRenderSettings.ASSET));
-            DepthPrePassMode depth = ProjectRenderSettings.depthMode(values);
-            return snapshot(root, depth == null ? ProjectRenderSettings.AUTO : depth.name(),
-                    SDFGISettings.fromProperties(values));
+            return new Settings(root, ProjectAssetProperties.properties(root.resolve(ProjectRenderSettings.ASSET)));
+        }
+
+        Settings changes(Properties edited) {
+            Properties changed = new Properties();
+            changed.putAll(edited);
+            changed.entrySet().removeAll(values.entrySet());
+            return changed.isEmpty() ? null : new Settings(assets, changed);
+        }
+
+        // The pages can both have an Apply worker in flight. Merge into the latest
+        // file under one lock so neither replaces the other page's changes.
+        static synchronized void merge(Path file, Properties changed) throws IOException {
+            Files.createDirectories(file.getParent());
+            ProjectAssetProperties.checkDirectory(file.getParent());
+            Properties current = ProjectAssetProperties.properties(file);
+            current.putAll(changed);
+            ProjectAssetProperties.publish(file, current);
         }
 
         void store(Project project) throws IOException {
@@ -66,12 +131,7 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
                 throw new IOException(message("Vt.changed"));
             }
             Path file = assets.resolve(ProjectRenderSettings.ASSET);
-            Files.createDirectories(file.getParent());
-            ProjectAssetProperties.checkDirectory(file.getParent());
-            Properties values = ProjectAssetProperties.properties(file);
-            values.setProperty(ProjectRenderSettings.DEPTH_PRE_PASS, mode);
-            values.putAll(sdfgi);
-            ProjectAssetProperties.publish(file, values);
+            merge(file, values);
             FileUtil.refreshFor(file.getParent().toFile(), file.toFile());
             SceneApplication app = SceneApplication.getExistingApplication();
             if (app != null) {
@@ -80,42 +140,44 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
         }
     }
 
-    @Override
-    public JComponent createComponent(ProjectCustomizer.Category category, Lookup context) {
-        return new Panel(category, context.lookup(Project.class));
-    }
-
     private static final class Panel extends JPanel {
-        private final JComboBox<String> modes = new JComboBox<>();
+        private final JComboBox<String> modes;
         private final JButton apply = new JButton(message("Vt.apply"));
         private final JTextArea hint = new JTextArea(message("Pso.reading"), 5, 35);
-        private final SdfGiFields sdfgi = new SdfGiFields(this::validateFields);
+        private final SdfGiFields sdfgi;
         private final Project project;
-        private final ProjectCustomizer.Category category;
+        private final Category category;
         private Settings saved;
         private volatile Settings selection;
 
-        Panel(ProjectCustomizer.Category category, Project project) {
+        Panel(Category category, Lookup context) {
             super(new BorderLayout(8, 12));
-            this.project = project;
+            this.project = context.lookup(Project.class);
             this.category = category;
             setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+            JPanel controls = new JPanel(new BorderLayout(8, 8));
             JPanel fields = new JPanel(new FlowLayout(FlowLayout.LEADING));
-            modes.addItem(ProjectRenderSettings.AUTO);
-            for (DepthPrePassMode mode : DepthPrePassMode.values()) {
-                modes.addItem(mode.name());
+            if (Page.DEPTH.id.equals(category.getName())) {
+                sdfgi = null;
+                modes = new JComboBox<>();
+                modes.addItem(ProjectRenderSettings.AUTO);
+                for (DepthPrePassMode mode : DepthPrePassMode.values()) {
+                    modes.addItem(mode.name());
+                }
+                fields.add(new JLabel(message("Render.depth")));
+                fields.add(modes);
+            } else {
+                modes = null;
+                sdfgi = new SdfGiFields(this::validateFields);
+                controls.add(sdfgi, BorderLayout.NORTH);
             }
-            fields.add(new JLabel(message("Render.depth")));
-            fields.add(modes);
             fields.add(apply);
             hint.setLineWrap(true);
             hint.setWrapStyleWord(true);
             hint.setOpaque(false);
             hint.setEditable(false);
-            hint.setFont(modes.getFont());
-            JPanel controls = new JPanel(new BorderLayout(8, 8));
-            controls.add(fields, BorderLayout.NORTH);
-            controls.add(sdfgi, BorderLayout.CENTER);
+            hint.setFont(apply.getFont());
+            controls.add(fields, BorderLayout.CENTER);
             controls.add(hint, BorderLayout.SOUTH);
             JPanel body = new JPanel(new BorderLayout());
             body.add(controls, BorderLayout.NORTH);
@@ -139,12 +201,26 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
             loadOrApply(null);
         }
 
-        private Settings changes() {
-            if (saved == null) {
-                return null;
+        private Properties snapshot() {
+            Properties values = new Properties();
+            if (sdfgi == null) {
+                values.setProperty(ProjectRenderSettings.DEPTH_PRE_PASS, (String) modes.getSelectedItem());
+            } else {
+                sdfgi.snapshot().writeTo(values);
             }
-            Settings next = Settings.snapshot(saved.assets(), (String) modes.getSelectedItem(), sdfgi.snapshot());
-            return saved.equals(next) ? null : next;
+            return values;
+        }
+
+        private Settings changes() {
+            return saved == null ? null : saved.changes(snapshot());
+        }
+
+        private void setEditable(boolean editable) {
+            if (sdfgi == null) {
+                modes.setEnabled(editable);
+            } else {
+                sdfgi.setEditable(editable);
+            }
         }
 
         private void validateFields() {
@@ -161,8 +237,7 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
 
         private void loadOrApply(Settings pending) {
             category.setValid(false);
-            modes.setEnabled(false);
-            sdfgi.setEditable(false);
+            setEditable(false);
             apply.setEnabled(false);
             new SwingWorker<Settings, Void>() {
                 @Override
@@ -176,18 +251,25 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
                 @Override
                 protected void done() {
                     try {
-                        saved = get();
-                        modes.setSelectedItem(saved.mode());
-                        sdfgi.load(SDFGISettings.fromProperties(saved.sdfgi()));
-                        hint.setText(message("Render.sdfgi.hint") + "\n" + message("Render.hint"));
+                        Settings loaded = get();
+                        if (sdfgi == null) {
+                            DepthPrePassMode depth = ProjectRenderSettings.depthMode(loaded.values());
+                            modes.setSelectedItem(depth == null ? ProjectRenderSettings.AUTO : depth.name());
+                            hint.setText(message("Render.hint"));
+                        } else {
+                            sdfgi.load(SDFGISettings.fromProperties(loaded.values()));
+                            hint.setText(message("Render.sdfgi.hint"));
+                        }
+                        saved = new Settings(loaded.assets(), snapshot());
                         hint.setCaretPosition(0);
                     } catch (InterruptedException interrupted) {
                         Thread.currentThread().interrupt();
                     } catch (java.util.concurrent.ExecutionException error) {
                         hint.setText(message("Render.error", error.getCause().getMessage()));
+                    } catch (IllegalArgumentException invalid) {
+                        hint.setText(message("Render.error", invalid.getMessage()));
                     } finally {
-                        modes.setEnabled(saved != null);
-                        sdfgi.setEditable(saved != null);
+                        setEditable(saved != null);
                         apply.setEnabled(true);
                         category.setValid(true);
                     }

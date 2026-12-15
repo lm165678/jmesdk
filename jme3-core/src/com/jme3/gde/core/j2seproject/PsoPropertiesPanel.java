@@ -27,7 +27,7 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * Game launch settings only. Both switches default to off. Development
  * collection overrides startup loading without changing the release settings.
  *
- * 第一步：在项目属性 → 构建 → 管线状态对象 (PSO) 勾选开发采集，填写 Scene6 并确定。
+ * 第一步：在项目属性 → Render → PSO 勾选开发采集，填写 Scene6 并确定。
  * 第二步：使用 Vulkan 启动游戏，运行目标场景后正常退出，生成 PSO/Scene6.psolist。
  * 第三步：取消开发采集，勾选运行时加载。启动清单填 Global,Scene6 或留空供代码按需加载。
  * 第四步：重新启动游戏使配置生效。关闭两项并保存可恢复默认行为，已有清单保留。
