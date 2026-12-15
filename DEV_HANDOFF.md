@@ -1,3 +1,29 @@
+## 2026-12-16 Animation preview and project Render pages
+
+SDK `b47af76128f9` includes the Render pages in `a481f3957ac0`. The engine
+checkout was on `dev_feature_opt_sdfgi` (through `9be384ef1c37`) with
+concurrent SDFGI work. Checks used existing local classes and native libraries.
+Neither change requires a driver edit. No engine sources changed for this work.
+
+- Standalone editor viewports target their own panel on OpenGL and Vulkan.
+  Normal AWT reparenting, EDT repaint and explicit dock visibility keep the
+  preview inside the active document when switching between animation, IK
+  and code. Hidden documents keep their loaded scene and pause updates.
+- Run `tools/verify-animation-editor.ps1 -SkipConversion -RigScreen -RigRenderer Vulkan -AssetRoot <assets> -Model Models/FuturisticRobot/Crouch_Idle.j3o`
+  on an interactive desktop. Use `OpenGL` for the other backend, or `-Rig`
+  instead of `-RigScreen` for offscreen checks. Both backends passed visible
+  checks for Idle and Crouch_Idle, IK handles and three round trips to a
+  mock code tab per model. A separate two-preview window confirmed both
+  clips keep moving after switching back. Graph, layers, IK save/reload
+  and the OpenGL preview suite also passed.
+- Project Properties now lists Render between Sources and Libraries.
+  Register additional rendering pages in `RenderPropertiesProvider.Page`.
+  DepthPrePass and SDFGI merge their edits into Render/project.properties.
+  The NetBeans registration check, RenderPropertiesSmoke, VtPoolPanelSmoke,
+  SdfGiSettingsSmoke and isolated English and Chinese panel checks passed.
+- No SDK export, build or launch. After the user's next SDK build, confirm
+  actual IDE tab switching and the four Render pages in Project Properties.
+
 ## 2026-12-15 Merged development baseline
 
 Use SDK `506132bc7b6b` with engine `0bd52303dd58` on `master`. Start new
