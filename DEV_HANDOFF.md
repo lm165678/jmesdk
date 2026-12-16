@@ -1,3 +1,32 @@
+## 2026-12-16 Scene-level SDFGI overrides and preview
+
+Local implementation pair: SDK `master` at `4ddc7a98c211` and engine
+`dev_feature_opt_sdfgi` at `cf94eaa6c0df`. These commits have not been
+pushed. The user owns SDK builds. Refresh the local engine export when
+building the SDK because this panel uses new WorldSettings and SDFGI APIs.
+
+- SceneComposer > World Settings / SDFGI can override any of the 20
+  project values individually. Check a row, edit the value, Apply, then
+  Ctrl+S to persist it on the scene. Clear the row and Apply to inherit.
+  Inherit all, undo and redo are supported. Visualize > SDFGI > Use scene /
+  project settings restores the merged preview. Project edits affect
+  inherited values. See docs/SDFGI.md for the recommended starting preset.
+- Isolated Java 25 checks passed: SDFGI_SCENE_SETTINGS_PASS,
+  SDFGI_SCENE_PREVIEW_PASS and SDFGI_SETTINGS_PASS. Covered inheritance,
+  project changes, overrides, undo/redo, enabled state and J3O round trips.
+  SDFGI_PREVIEW_OPENGL_AWT_PASS used the real preview bridge with a test
+  box in an isolated 1600x900 offscreen OpenGL/AWT context. Changing the
+  spacing, disabling and re-enabling the scene changed and restored the
+  expected preview. The SDK was neither built nor launched.
+- The matching engine keeps the independent near grid finer and preserves
+  voxel visibility during the distance-moment sweep. Grid layout changes
+  still require convergence. The two TestSDFGI scenes were checked in
+  standalone engine replays. Fast-motion brightness lag and a bright seam
+  in the lit room remain. See the engine handoff for timings and limits.
+- Next: verify the panel and scene switching in the user's full SDK build.
+  Existing local nbproject/project.properties and Textures/ changes were
+  left untouched.
+
 ## 2026-12-16 Fork branches and SDFGI setup
 
 Use `lm165678/jmesdk` branch `master` together with `lm165678/jmonkeyengine`
