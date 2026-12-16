@@ -1,7 +1,20 @@
+## 2026-12-16 Fork branches and SDFGI setup
+
+Use `lm165678/jmesdk` branch `master` together with `lm165678/jmonkeyengine`
+branch `dev_feature_opt_sdfgi`. The compatible implementation pair remains
+SDK `ee9646fa9b8f` and engine `56e349b36065`. The SDK build metadata is
+tracked separately at revision 2953. The root DDS is a diagnostic copy
+identical to the tracked terrain template and remains local.
+
+See `docs/SDFGI.md` for the ten recommended project settings, the Java
+switch and Forward probe views. Both guides agree on the preset. The Java
+examples compiled against the engine, and an isolated settings check passed
+for loading, switching and restoring. No SDK build or launch in this pass.
+
 ## 2026-12-16 Forward SDFGI markers and shared voxelization
 
 Local SDK `ee9646fa9b8f` on `master` pairs with engine `56e349b36065` on
-`dev_feature_opt_sdfgi`. No push or SDK build. The user owns SDK builds.
+`dev_feature_opt_sdfgi`. The user owns SDK builds.
 Use `build-local-engine-sdk.bat` for the next build to refresh the engine
 export. Reusing the earlier engine plugin misses the new settings API.
 

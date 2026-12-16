@@ -5,12 +5,40 @@ SSBO、RGBA16F 颜色附件和至少 16 个片元纹理单元。内置 Lighting 
 PBRLighting 在 Forward 和延迟视口共用同一组探针。延迟路径中 Lighting
 需要逐像素光照。设备能力或材质采样器预算不足时沿用原有光照。
 
+## 推荐配置
+
+在 **项目属性 → Render → SDFGI** 设置并应用。以下是已烘焙场景的起点。
+新项目默认关闭 SDFGI，**Restore defaults** 会恢复引擎默认值。
+
+| SDK 选项 | 建议值 | Render/project.properties |
+|---|---|---|
+| 启用 SDFGI / Enable SDFGI | 开 | `sdfgi.enabled=true` |
+| 近景 GPU 距离场 / GPU near field | 开 | `sdfgi.gpuDistanceField=true` |
+| 近景表面卡片 / Near surface cards | 有烘焙数据时开 | `sdfgi.surfaceCards=true` |
+| CPU 远景和卡片 / CPU far field + cards | 开 | `sdfgi.farField=true` |
+| 远景异步更新 / Async far updates | 开 | `sdfgi.asyncFarField=true` |
+| 体素可见性 / Voxel visibility | 开 | `sdfgi.voxelOcclusion=true` |
+| 共享体素化 / Shared voxelization | 关 | `sdfgi.sharedVoxelization=false` |
+| 探针间距 / Probe spacing | 1.0 世界单位 | `sdfgi.baseProbeSpacing=1.0` |
+| 每探针射线数 / Rays per probe | 64 | `sdfgi.raysPerProbe=64` |
+| 每帧探针数 / Probes per frame | 256 | `sdfgi.maxProbesPerFrame=256` |
+
+同时开启近景 GPU 距离场和体素可见性后，才能勾选共享体素化。此时近景可以
+复用精细的体素朝向数据，表面卡片仍可独立切换。共享约多用 4 MiB 显存。
+在 TestSDFGI2 的单轴八格滚动测试中，两种表面来源都以独立生成为快。
+建议在实际项目里固定相机路线，等探针收敛后再比较。关闭前置选项会保留共享选择。
+
+配套引擎使用 [dev_feature_opt_sdfgi 分支](https://github.com/lm165678/jmonkeyengine/tree/dev_feature_opt_sdfgi)。
+本地开发时用 `build-local-engine-sdk.bat` 更新引擎导出和 SDK，避免沿用缺少共享开关的旧插件。
+详细测试见 [引擎 SDFGI 文档](https://github.com/lm165678/jmonkeyengine/blob/dev_feature_opt_sdfgi/docs/SDFGI.md)。
+
 ## 开启
 
 1. 转换刚性模型时同时勾选 **Bake SDF** 和 **Bake surface attributes**，
    将转换后的 J3O 放入场景。变换既有实例可以复用这些数据。修改网格或
-   材质后应更新相应烘焙数据。没有数据的模型仍可接收间接光，但不会为
-   SDFGI 追踪提供几何和表面信息。
+   材质后应更新相应烘焙数据。没有烘焙数据时，开启近景 GPU 距离场，
+   关闭近景表面卡片、CPU 远景和卡片、远景异步更新。此时常驻的不透明刚性网格
+   可提供几何、材质常量色与自发光。CPU 远景仍需要烘焙数据。
 2. 打开 Java SE 项目属性，进入 **Render → SDFGI**，勾选 **Enable SDFGI**。
    选 **Apply** 刷新当前项目的 3DViewer，或选 **OK** 保存设置。
    资产目录中的 `Render/project.properties` 同时供编辑器和游戏读取。
@@ -28,17 +56,19 @@ PBRLighting 在 Forward 和延迟视口共用同一组探针。延迟路径中 L
 // 第一步：在项目中开启 SDFGI，选择延迟渲染并载入已烘焙场景。
 viewPort.setRenderPath(com.jme3.renderer.RenderPath.Deferred);
 rootNode.attachChild(assetManager.loadModel("Scenes/Baked.j3o"));
-// 第二步：取得启动时自动挂载的状态，按需临时改变更新预算。
+// 第二步：取得自动挂载的状态，临时启用共享体素化做对照。
 SDFGIAppState gi = stateManager.getState(SDFGIAppState.class);
 if (gi != null) {
-    gi.setMaxProbesPerFrame(128);
-    gi.setRaysPerProbe(32);
-    // 第三步：需要恢复时调用 gi.clearOverrides()。
+    gi.setMaxProbesPerFrame(256);
+    gi.setRaysPerProbe(64);
+    gi.setSharedVoxelization(true);
+    // 第三步：后续帧调用 gi.setSharedVoxelization(false) 恢复独立生成。
 }
 ```
 
 将示例路径换成项目内的 J3O。应用线程可以在帧间修改配置，其他线程通过
-`Application.enqueue` 提交。运行时调用 `gi.setEnabled(false)` 会撤下资源，
+`Application.enqueue` 提交。切换生效的体素布局会重建网格。运行时修改不写入项目文件。
+`gi.clearOverrides()` 恢复创建时的全部设置和开关。运行时调用 `gi.setEnabled(false)` 会撤下资源，
 再次开启需要重建历史。取消项目里的 **Enable SDFGI** 并应用可关闭项目默认值。
 
 ## 调试
@@ -55,13 +85,15 @@ if (gi != null) {
 | Probe positions and offsets | 正常探针按级联着色，橙色表示重定位，白色标记初始位置，红色表示无效 |
 | Irradiance spheres | 检查各方向存储的辐照度除以 π 的结果 |
 | Distance moment spheres | 红、绿、蓝依次表示平均距离、标准差、二阶矩，按六格追踪范围归一化 |
+| Voxel cells | 查看实际占用的体素格。蓝、黄、紫分别表示由近至远的级联 |
 | Freeze probe updates | 固定探针位置与历史，相机仍可移动 |
 | Reset history | 下一次未冻结的更新重新积累历史 |
 
 鼠标悬停在工具栏状态或 SDFGI 菜单上可查看探针进度、实例数、缺页、
 候选溢出及上传量。探针球会被场景深度遮挡，细网格范围内的粗层探针
-自动隐藏。球体叠加仅在延迟视口显示，Forward 下显示正常光照并给出提示。
-切回延迟渲染可以继续看球体。测量常规帧率前应退出所有调试图。
+自动隐藏。Forward 和延迟视口都能显示三种探针球。体素可见性模式平时跳过距离矩
+计算，切到 **Distance moment spheres** 后按预算分批补齐。即使冻结，仍可补齐
+缺失的距离矩，保留已有的辐照度。测量常规帧率前应退出所有调试图。
 **View → SDF Global** 是独立的距离场检查工具，
 会切换至 Forward。要返回光照预览，请选择 Lit。调试开关随场景关闭清除，
 不会写入 J3O 或项目配置。隐藏标签页会保留已有探针网格。
