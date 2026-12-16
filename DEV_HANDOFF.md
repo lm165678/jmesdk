@@ -1,3 +1,23 @@
+## 2026-12-17 Scene Detail grouping and SDFGI preview resources
+
+Local implementation pair: SDK `master` at `b00c46ba7d2d` and engine
+`dev_feature_opt_sdfgi` at `e5136f9a68ff`. No push. The user owns SDK
+builds. Use the paired engine classes and resources together. The compute
+material now includes the ProbeHistory buffer and requires its matching shader.
+
+Scene Detail groups GI streaming, SDFGI and Terrain surface under WorldSetting.
+Post processing contains nine indented sections. Nested frames use the theme's
+border color. Collapsing a parent preserves its children and field values for
+the current panel. Fold state is UI-only. WorldSetting and Post processing
+start open with their child groups collapsed. No scene format change.
+
+Isolated Java 25 checks passed for SceneDetailLayoutSmoke (FlatDarkLaf,
+FlatLightLaf and Metal at widths 252, 310 and 440), Histogram Film post controls
+and SDFGI scene settings. No SDK build, installation or IDE launch. Full docked
+IDE interaction and live preview with the updated engine remain to be verified
+after the user's build. Preserved unrelated nbproject/project.properties and
+Textures/ changes. The engine handoff records rendering and timing results.
+
 ## 2026-12-16 Scene-level SDFGI overrides and preview
 
 Local implementation pair: SDK `master` at `4ddc7a98c211` and engine
