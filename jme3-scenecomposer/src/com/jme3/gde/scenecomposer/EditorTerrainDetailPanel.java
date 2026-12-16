@@ -15,7 +15,7 @@ import javax.swing.*;
 import org.openide.util.Lookup;
 
 /**
- * 第一步：展开 World Settings / Terrain surface，启用细节保留。
+ * 第一步：展开 WorldSetting → Terrain surface，启用细节保留。
  * 第二步：设置平铺倍率（0.5 为原尺寸的一半）和粗糙度下限并 Apply。
  * 第三步：保存 J3O，Java 挂载场景后自动恢复；无需逐个修改材质。
  * 第四步：取消勾选并 Apply 恢复原材质外观。一次 Apply 对应一次 Undo。

@@ -149,15 +149,22 @@ public final class SceneComposerTopComponent extends TopComponent implements
         result = Utilities.actionsGlobalContext().lookupResult(AbstractSceneExplorerNode.class);
     }
 
-    /** Lets the inspector follow its dock width and scroll vertically when needed. */
+    /** Translated Scene Detail labels. */
     private static String ui(String key) {
         return com.jme3.gde.core.util.EditorMessages.text(key);
     }
 
+    /**
+     * 第一步：在 Scene Detail 展开 WorldSetting，依次选择 GI streaming、SDFGI 或 Terrain surface。
+     * 第二步：展开 Post processing 的任意子组，例如 Exposure。各组独立折叠。
+     * 第三步：收起并重新展开上级，保留下级的展开状态和编辑值。折叠状态不写入场景。
+     * WorldSetting and Post processing start open with their child groups collapsed.
+     */
     private void installVerticalInspector() {
         javax.swing.JPanel stack = new InspectorStack();
         javax.swing.JPanel tools = new javax.swing.JPanel(new java.awt.GridLayout(0, 2, 4, 4));
-        tools.setBorder(javax.swing.BorderFactory.createTitledBorder(ui("TransformSelection")));
+        String cameraTitle = ((TitledBorder) cameraPanel.getBorder()).getTitle();
+        cameraPanel.setBorder(null);
         transformationTypeComboBox.setMinimumSize(new java.awt.Dimension(0, 24));
         tools.add(new javax.swing.JLabel(ui("Coordinates")));
         tools.add(transformationTypeComboBox);
@@ -228,23 +235,29 @@ public final class SceneComposerTopComponent extends TopComponent implements
         sceneInfoPanel.setLayout(new java.awt.GridLayout(0, 1, 0, 4));
         sceneInfoPanel.add(sceneInfoLabel);
         sceneInfoPanel.add(sceneInfoLabel1);
+        javax.swing.JPanel world = new javax.swing.JPanel();
+        world.setLayout(new javax.swing.BoxLayout(world, javax.swing.BoxLayout.Y_AXIS));
+        world.add(new InspectorSection(ui("GiStreamingWorldSettings"), new EditorGiStreamingPanel()));
+        world.add(new InspectorSection(ui("SdfGiWorldSettings"), new EditorSdfGiPanel()));
+        world.add(new InspectorSection(ui("TerrainDetailWorldSettings"), new EditorTerrainDetailPanel()));
         java.awt.GridBagConstraints c = new java.awt.GridBagConstraints();
         c.gridx = 0;
         c.weightx = 1;
         c.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        c.insets = new java.awt.Insets(4, 6, 4, 6);
-        for (javax.swing.JPanel section : new javax.swing.JPanel[]{tools, cameraPanel,
-                foldSection("Spawn", spawnPanel, true),
-                foldSection(ui("GiStreamingWorldSettings"), new EditorGiStreamingPanel()),
-                foldSection(ui("SdfGiWorldSettings"), new EditorSdfGiPanel()),
-                foldSection(ui("TerrainDetailWorldSettings"), new EditorTerrainDetailPanel()),
-                foldSection("Baked Lightmaps", new EditorLightmapPanel(this::clearSceneLightmaps, this::regenerateSceneLightmaps)),
-                foldSection("GPU Scene LOD", new EditorGpuLodPanel()),
-                foldSection("Volumetric Fog", new EditorVolumetricFogPanel()),
-                foldSection(ui("PostProcessing"), new EditorPostProcessingPanel(), true),
-                foldSection(ui("Advanced"), advanced),
-                foldSection(ui("PhysicsEffects"), jPanel4), foldSection(ui("SceneInformation"), sceneInfoPanel)}) {
-            section.setMinimumSize(new java.awt.Dimension(0, section.getPreferredSize().height));
+        c.insets = new java.awt.Insets(2, 6, 2, 6);
+        for (InspectorSection section : new InspectorSection[]{
+                new InspectorSection(ui("TransformSelection"), tools, true),
+                new InspectorSection(cameraTitle, cameraPanel, true),
+                new InspectorSection("Spawn", spawnPanel, true),
+                new InspectorSection(ui("WorldSetting"), world, true),
+                new InspectorSection("Baked Lightmaps", new EditorLightmapPanel(
+                        this::clearSceneLightmaps, this::regenerateSceneLightmaps)),
+                new InspectorSection("GPU Scene LOD", new EditorGpuLodPanel()),
+                new InspectorSection("Volumetric Fog", new EditorVolumetricFogPanel()),
+                new InspectorSection(ui("PostProcessing"), new EditorPostProcessingPanel(), true),
+                new InspectorSection(ui("Advanced"), advanced),
+                new InspectorSection(ui("PhysicsEffects"), jPanel4),
+                new InspectorSection(ui("SceneInformation"), sceneInfoPanel)}) {
             stack.add(section, c);
         }
         c.weighty = 1;
@@ -333,36 +346,6 @@ public final class SceneComposerTopComponent extends TopComponent implements
                     : "Cleared " + edit.size() + " baked Lightmap references. Ctrl+Z to undo, Ctrl+S to save."));
             return null;
         });
-    }
-
-    private javax.swing.JPanel foldSection(String title, javax.swing.JPanel contents) {
-        return foldSection(title, contents, false);
-    }
-
-    /** The initial inspector layout is an editor setting and is not saved in the scene. */
-    private javax.swing.JPanel foldSection(String title, javax.swing.JPanel contents, boolean expanded) {
-        javax.swing.JPanel section = new javax.swing.JPanel(new java.awt.BorderLayout(0, 4));
-        javax.swing.JToggleButton header = new javax.swing.JToggleButton((expanded ? "▾  " : "▸  ") + title, expanded);
-        header.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
-        header.setFocusable(false);
-        header.setMargin(new java.awt.Insets(4, 7, 4, 7));
-        contents.setVisible(expanded);
-        header.addActionListener(event -> {
-            contents.setVisible(header.isSelected());
-            header.setText((header.isSelected() ? "▾  " : "▸  ") + title);
-            // GridBagLayout uses minimum heights when the viewport is short.
-            // Measure again once the collapsed controls are visible.
-            section.setMinimumSize(new java.awt.Dimension(0, section.getPreferredSize().height));
-            section.revalidate();
-            if (section.getParent() != null) {
-                section.getParent().revalidate();
-                section.getParent().repaint();
-            }
-        });
-        header.setToolTipText(title);
-        section.add(header, java.awt.BorderLayout.NORTH);
-        section.add(contents, java.awt.BorderLayout.CENTER);
-        return section;
     }
 
     private static final class InspectorStack extends javax.swing.JPanel implements javax.swing.Scrollable {

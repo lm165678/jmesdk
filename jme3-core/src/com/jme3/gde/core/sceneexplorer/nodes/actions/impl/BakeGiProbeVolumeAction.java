@@ -58,7 +58,7 @@ import org.openide.util.lookup.ServiceProvider;
  * 第五步：切换选中对象时，底部仍显示烘焙进度。点回原 Volume 可查看进度或 Cancel。
  * 依次点击多个 Volume 的 Bake 可排队，每次只捕获一个 Volume；取消某项不停止其他项。
  * 普通规则网格自动生成一层粗网格和空间细块；等待 GI 文件写入后再保存场景。
- * SceneComposer / World Settings / GI streaming 可调整细层驻留限制，无需重烘焙。
+ * SceneComposer / WorldSetting → GI streaming 可调整细层驻留限制，无需重烘焙。
  * 关闭自适应并重新烘焙可恢复普通网格；仅移除自动生成的加密子节点。
  * 第六步：Diffuse bounce passes 默认 1，可选 2..8 进行多次漫反射烘焙。
  * 每轮只读取上一轮完整结果，旧数据不参与反馈；运行时仍使用原来的八探针设置。

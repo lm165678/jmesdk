@@ -73,7 +73,7 @@ if (gi != null) {
 
 ## 按场景调整探针间距和其他参数
 
-1. 在 SceneComposer 打开场景 J3O，展开 **World Settings / SDFGI**。默认所有项都继承项目设置。
+1. 在 SceneComposer 打开场景 J3O，在 **Scene Detail** 面板展开 **WorldSetting → SDFGI**。默认所有项都继承项目设置。
 2. 左列勾选 **Probe spacing**，右列输入本场景的世界单位间距，例如室内填 `0.5`，室外填 `2`。
    开关也能单独覆盖。例如项目关、场景开时，勾选 **Enable SDFGI** 所在行的左列和右列。
 3. 点击 **Apply**，在 Lit 视图查看变化。探针间距和级联数变化会重建探针，等待 Coverage 稳定。

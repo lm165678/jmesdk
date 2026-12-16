@@ -2,6 +2,7 @@
 package com.jme3.gde.core.j2seproject;
 
 import com.jme3.scene.plugins.sdf.SDFGISettings;
+import java.awt.Dimension;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
@@ -19,7 +20,7 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * Compact EDT inspector for sparse J3O overrides. A checked row owns its
  * value even if it happens to equal the current project default.
  * <pre>
- * 第一步：在 World Settings / SDFGI 左列勾选探针间距，右侧填入 0.5。
+ * 第一步：在 WorldSetting → SDFGI 左列勾选探针间距，右侧填入 0.5。
  * 第二步：Apply 后保存 J3O。未勾选的值跟随项目，勾选的开关可在右列明确关闭。
  * 第三步：取消勾选并 Apply 恢复单项继承，用 Inherit all 恢复所有项目值。
  * </pre>
@@ -83,7 +84,7 @@ public final class SdfGiSceneFields extends JPanel {
         cell.anchor = GridBagConstraints.LINE_START;
         cell.fill = GridBagConstraints.HORIZONTAL;
         cell.insets = new Insets(2, 3, 2, 3);
-        cell.weightx = x == 0 ? 0.0 : 1.0;
+        cell.weightx = x == 0 ? 0.7 : 0.3;
         return cell;
     }
 
@@ -92,10 +93,13 @@ public final class SdfGiSceneFields extends JPanel {
         String id = "Render.sdfgi." + label;
         JCheckBox override = new JCheckBox(message(id));
         override.setName("override." + key);
-        override.setToolTipText(message("Render.sdfgi.override.tip"));
+        // A narrow Scene Detail dock must still leave space to edit the value.
+        override.setMinimumSize(new Dimension(86, override.getPreferredSize().height));
+        override.setToolTipText(override.getText() + " — " + message("Render.sdfgi.override.tip"));
         String defaultValue = project.getProperty(key);
         JComponent value = "true".equals(defaultValue) || "false".equals(defaultValue)
                 ? new JCheckBox() : new JTextField(6);
+        value.setMinimumSize(new Dimension(56, value.getPreferredSize().height));
         value.setName(key);
         value.getAccessibleContext().setAccessibleName(override.getText());
         value.setToolTipText(message(id + ".tip"));

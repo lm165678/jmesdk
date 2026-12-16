@@ -17,7 +17,7 @@ import javax.swing.*;
  * 第一步：在 Surface layers 选中图层，点击 Generate detail maps。
  * 第二步：设置材质类型、尺寸、颗粒与高度，点击 Preview 查看同源三张图。
  * 第三步：Save and apply 输出新资源并提交一次可撤销的材质修改。
- * 第四步：在 World Settings / Terrain surface 启用细节；关闭恢复原着色。
+ * 第四步：在 WorldSetting → Terrain surface 启用细节；关闭恢复原着色。
  * Height export does not displace vertices. Optional POM replaces the selected
  * layer's height only after array compatibility validation. Undo retains files
  * for redo. This dialog never enables the global scene switch implicitly.
@@ -69,7 +69,7 @@ final class TerrainMicroDetailTool {
             card.add(caption, BorderLayout.SOUTH);
             previews.add(card);
         }
-        JLabel status = new JLabel("Procedural approximation; not scan reconstruction. Enable World Settings / Terrain surface to render detail.");
+        JLabel status = new JLabel("Procedural approximation; not scan reconstruction. Enable WorldSetting → Terrain surface to render detail.");
         status.setToolTipText(status.getText());
         JButton preview = new JButton("Preview");
         JButton save = new JButton("Save and apply");

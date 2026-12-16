@@ -23,7 +23,7 @@ import javax.swing.JPanel;
 import org.openide.util.Lookup;
 
 /**
- * 第一步：在 SceneComposer 展开 World Settings / SDFGI。默认全部继承 Render → SDFGI。
+ * 第一步：在 SceneComposer 展开 WorldSetting → SDFGI。默认全部继承 Render → SDFGI。
  * 第二步：勾选要单独调整的参数，在右列修改，点击 Apply，在 Lit 模式下预览。
  * 第三步：保存 J3O。取消单项勾选后 Apply 恢复继承，Inherit all 直接恢复全部继承。
  * Each apply is a single scene edit. The inspector owns no live world references on the EDT.
@@ -39,6 +39,8 @@ final class EditorSdfGiPanel extends JPanel implements SceneListener {
         super(new BorderLayout(0, 4));
         add(fields, BorderLayout.CENTER);
         JPanel actions = new JPanel(new GridLayout(1, 2, 4, 0));
+        inherit.setMargin(new java.awt.Insets(2, 4, 2, 4));
+        inherit.setToolTipText(inherit.getText());
         actions.add(inherit);
         actions.add(apply);
         add(actions, BorderLayout.SOUTH);

@@ -20,7 +20,7 @@ import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
 
 /**
- * 第一步：在 SceneComposer 的 World Settings / GI streaming 调整场景预算。
+ * 第一步：在 SceneComposer 的 WorldSetting → GI streaming 调整场景预算。
  * 第二步：应用；值为 0 的细探针预算只预览粗层，恢复默认会重新请求细块。
  * 第三步：Half-resolution GI 默认关闭；应用后对照边缘、薄墙和曲面。
  * 完整回退默认开启；关闭仅作性能对照，重建失败处改用邻近缓存，可能漏光。

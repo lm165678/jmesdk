@@ -145,7 +145,7 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         number(tonemap, "GainRed", 1, 0, 4, 0.05);
         number(tonemap, "GainGreen", 1, 0, 4, 0.05);
         number(tonemap, "GainBlue", 1, 0, 4, 0.05);
-        JPanel aa = section(stack, "AntiAliasing");
+        JPanel aa = section(stack, "AntiAliasing", aaCards);
         JComboBox<String> mode = new JComboBox<>(new String[]{
             EditorMessages.text("PostAAOff"), "FXAA", "TAA"});
         mode.setSelectedIndex(1);
@@ -153,14 +153,6 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         defaults.put("AntiAliasing", 1d);
         row(aa, "AntiAliasing", mode);
         mode.addActionListener(event -> send("AntiAliasing", mode.getSelectedIndex()));
-        JPanel aaBody = new JPanel(new java.awt.BorderLayout());
-        JPanel group = (JPanel) aa.getParent();
-        group.remove(aa);
-        aaBody.add(aa, java.awt.BorderLayout.NORTH);
-        aaBody.add(aaCards, java.awt.BorderLayout.CENTER);
-        aaBody.setVisible(aa.isVisible());
-        aa.putClientProperty("sectionBody", aaBody);
-        group.add(aaBody, java.awt.BorderLayout.CENTER);
         aaCards.add(new JPanel(), "0");
         JPanel fxaa = new InspectorColumns("scene.postprocessing.FXAA");
         aaCards.add(fxaa, "1");
@@ -198,37 +190,19 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
     }
 
     private JPanel section(JPanel stack, String key) {
-        JPanel group = new JPanel(new java.awt.BorderLayout(0, 3)) {
-            @Override
-            public java.awt.Dimension getMaximumSize() {
-                return new java.awt.Dimension(Integer.MAX_VALUE, getPreferredSize().height);
-            }
-        };
+        return section(stack, key, null);
+    }
+
+    private JPanel section(JPanel stack, String key, JComponent extra) {
         JPanel rows = new InspectorColumns("scene.postprocessing." + key);
-        rows.setVisible(false);
-        String title = EditorMessages.text("Post" + key);
-        JToggleButton header = new JToggleButton("▸  " + title);
-        header.setHorizontalAlignment(SwingConstants.LEFT);
-        header.setMargin(new java.awt.Insets(2, 6, 2, 6));
-        header.setToolTipText(EditorMessages.text("Post" + key + "Tip"));
-        header.addActionListener(event -> {
-            JComponent body = (JComponent) rows.getClientProperty("sectionBody");
-            (body == null ? rows : body).setVisible(header.isSelected());
-            if (body != null) {
-                rows.setVisible(true);
-            }
-            header.setText((header.isSelected() ? "▾  " : "▸  ") + title);
-            java.awt.Container parent = group;
-            while (parent != null && !(parent instanceof JScrollPane)) {
-                parent.setMinimumSize(new java.awt.Dimension(0, parent.getPreferredSize().height));
-                parent.revalidate();
-                parent = parent.getParent();
-            }
-            stack.repaint();
-        });
-        group.add(header, java.awt.BorderLayout.NORTH);
-        group.add(rows, java.awt.BorderLayout.CENTER);
-        stack.add(group);
+        JPanel body = rows;
+        if (extra != null) {
+            body = new JPanel(new java.awt.BorderLayout());
+            body.add(rows, java.awt.BorderLayout.NORTH);
+            body.add(extra, java.awt.BorderLayout.CENTER);
+        }
+        stack.add(new InspectorSection(EditorMessages.text("Post" + key), body, false,
+                EditorMessages.text("Post" + key + "Tip")));
         return rows;
     }
 
@@ -290,12 +264,7 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         inputs.get("UpscalingSharpness").setEnabled(!legacy && upscalingSupported && anyUpscaling);
         inputs.get("AntiAliasing").setEnabled(!legacy && !temporalUpscaling);
         ((java.awt.CardLayout) aaCards.getLayout()).show(aaCards, Integer.toString(legacy || temporalUpscaling ? 0 : aaMode));
-        java.awt.Container parent = aaCards;
-        while (parent != null && !(parent instanceof JScrollPane)) {
-            parent.setMinimumSize(new java.awt.Dimension(0, parent.getPreferredSize().height));
-            parent.revalidate();
-            parent = parent.getParent();
-        }
+        aaCards.revalidate();
         aaCards.repaint();
         boolean exposure = ((JCheckBox) inputs.get("HistogramExposure")).isSelected();
         boolean film = ((JCheckBox) inputs.get("FilmLutTonemap")).isSelected();
