@@ -1,0 +1,96 @@
+/* Copyright (c) 2009-2026 jMonkeyEngine. Licensed under the BSD 3-Clause license. */
+package com.jme3.gde.scenecomposer;
+
+import com.jme3.export.binary.BinaryExporter;
+import com.jme3.export.binary.BinaryImporter;
+import com.jme3.gde.core.j2seproject.SdfGiSceneFields;
+import com.jme3.post.WorldSettings;
+import com.jme3.scene.Node;
+import com.jme3.scene.plugins.sdf.SDFGISettings;
+import java.awt.Component;
+import java.io.ByteArrayOutputStream;
+import java.util.Properties;
+import javax.swing.JCheckBox;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
+
+/** Headless inspector, render-thread edit and in-memory J3O round trip without the IDE. */
+public final class SdfGiSceneSettingsSmoke {
+    public static void main(String[] args) throws Exception {
+        Properties overrides = new Properties();
+        SwingUtilities.invokeAndWait(() -> edit(overrides));
+        Node root = new Node("scene");
+        check(EditorSdfGiPanel.applyOverrides(root, new Properties(), p -> {}) == null
+                && root.getControl(WorldSettings.class) == null, "Inherited scene was changed");
+        var first = EditorSdfGiPanel.applyOverrides(root, overrides, p -> {});
+        WorldSettings world = root.getControl(WorldSettings.class);
+        check(world.getDisplayOutput() == WorldSettings.DisplayOutput.Application, "Changed output");
+        first.sceneUndo();
+        check(root.getControl(WorldSettings.class) == null, "Undo left a new world");
+        first.sceneRedo();
+        world.setGiSpecularOcclusionEnabled(true);
+        var clear = EditorSdfGiPanel.applyOverrides(root, new Properties(), p -> {});
+        check(world.getSdfGiOverrides().isEmpty(), "Inherit all");
+        clear.sceneUndo();
+        check(world.getSdfGiOverrides().equals(overrides), "Restore overrides");
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        BinaryExporter.getInstance().save(root, output);
+        Node loaded = (Node) BinaryImporter.getInstance().load(output.toByteArray());
+        WorldSettings saved = loaded.getControl(WorldSettings.class);
+        check(saved.isGiSpecularOcclusionEnabled() && saved.getSdfGiOverrides().equals(overrides),
+                "J3O lost unrelated or SDFGI settings");
+        System.out.println("SDFGI_SCENE_SETTINGS_PASS");
+    }
+
+    private static void edit(Properties result) {
+        SdfGiSceneFields fields = new SdfGiSceneFields();
+        SDFGISettings project = new SDFGISettings();
+        project.setEnabled(true);
+        project.setBaseProbeSpacing(3f);
+        fields.setProjectDefaults(project);
+        fields.load(new Properties(), true);
+        String key = "sdfgi.baseProbeSpacing";
+        JTextField spacing = (JTextField) component(fields, key);
+        JCheckBox local = (JCheckBox) component(fields, "override." + key);
+        check(!spacing.isEnabled() && "3.0".equals(spacing.getText()), "Wrong project spacing");
+        local.doClick();
+        spacing.setText("0");
+        try {
+            fields.snapshot();
+            throw new AssertionError("Invalid spacing accepted");
+        } catch (IllegalArgumentException expected) {
+            check(expected.getMessage().contains(spacing.getToolTipText()), "Missing range guidance");
+        }
+        spacing.setText("0,5");
+        project.setBaseProbeSpacing(8f);
+        fields.setProjectDefaults(project);
+        check("0,5".equals(spacing.getText()), "Asynchronous defaults replaced local edit");
+        ((JCheckBox) component(fields, "override.sdfgi.enabled")).doClick();
+        ((JCheckBox) component(fields, "sdfgi.enabled")).doClick();
+        result.putAll(fields.snapshot());
+        check(result.size() == 2 && "0.5".equals(result.getProperty(key))
+                && "false".equals(result.getProperty("sdfgi.enabled")), "Overrides were not sparse");
+        local.doClick();
+        check("8.0".equals(spacing.getText()) && fields.snapshot().size() == 1, "Restore single value");
+        Properties all = new Properties();
+        project.writeTo(all);
+        fields.load(all, false);
+        check(!local.isEnabled() && !spacing.isEnabled() && all.equals(fields.snapshot()),
+                "Read-only or complete field round trip");
+    }
+
+    private static Component component(SdfGiSceneFields fields, String name) {
+        for (Component component : fields.getComponents()) {
+            if (name.equals(component.getName())) {
+                return component;
+            }
+        }
+        throw new AssertionError(name);
+    }
+
+    private static void check(boolean value, String message) {
+        if (!value) {
+            throw new AssertionError(message);
+        }
+    }
+}

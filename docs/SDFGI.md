@@ -26,7 +26,7 @@ PBRLighting 在 Forward 和延迟视口共用同一组探针。延迟路径中 L
 同时开启近景 GPU 距离场和体素可见性后，才能勾选共享体素化。此时近景可以
 复用精细的体素朝向数据，表面卡片仍可独立切换。共享约多用 4 MiB 显存。
 在 TestSDFGI2 的单轴八格滚动测试中，两种表面来源都以独立生成为快。
-建议在实际项目里固定相机路线，等探针收敛后再比较。关闭前置选项会保留共享选择。
+独立 GPU 近景每个探针间距对应 4 至 8 格，适合先用间距 1 对照薄墙和拱门。建议固定相机路线，等探针收敛后再比较。关闭前置选项会保留共享选择。
 
 配套引擎使用 [dev_feature_opt_sdfgi 分支](https://github.com/lm165678/jmonkeyengine/tree/dev_feature_opt_sdfgi)。
 本地开发时用 `build-local-engine-sdk.bat` 更新引擎导出和 SDK，避免沿用缺少共享开关的旧插件。
@@ -68,14 +68,24 @@ if (gi != null) {
 
 将示例路径换成项目内的 J3O。应用线程可以在帧间修改配置，其他线程通过
 `Application.enqueue` 提交。切换生效的体素布局会重建网格。运行时修改不写入项目文件。
-`gi.clearOverrides()` 恢复创建时的全部设置和开关。运行时调用 `gi.setEnabled(false)` 会撤下资源，
+`gi.clearOverrides()` 恢复当前场景与项目合并后的配置。手动创建的状态恢复创建时的配置。运行时调用 `gi.setEnabled(false)` 会撤下资源，
 再次开启需要重建历史。取消项目里的 **Enable SDFGI** 并应用可关闭项目默认值。
+
+## 按场景调整探针间距和其他参数
+
+1. 在 SceneComposer 打开场景 J3O，展开 **World Settings / SDFGI**。默认所有项都继承项目设置。
+2. 左列勾选 **Probe spacing**，右列输入本场景的世界单位间距，例如室内填 `0.5`，室外填 `2`。
+   开关也能单独覆盖。例如项目关、场景开时，勾选 **Enable SDFGI** 所在行的左列和右列。
+3. 点击 **Apply**，在 Lit 视图查看变化。探针间距和级联数变化会重建探针，等待 Coverage 稳定。
+   用 **Ctrl+S** 保存场景。覆盖值随场景根节点的 WorldSettings 保存，项目文件保持原值。
+4. 取消左列单项勾选并 Apply 可恢复该项继承。**Inherit all** 立即恢复全部继承。两种操作均可撤销。
+   项目属性再次 Apply 时只更新继承项。临时调试模式可强制启用或停用预览，退出后恢复场景选择。
 
 ## 调试
 
 | Visualize → SDFGI | 行为 |
 |---|---|
-| Use project settings | 使用项目开关和参数，退出调试并解除冻结 |
+| Use scene / project settings | 使用场景覆盖和继承的项目参数，退出调试并解除冻结 |
 | Disabled in viewer | 暂停当前场景的 SDFGI 并释放资源，便于对照 |
 | Preview lighting | 临时开启当前场景的正常间接光 |
 | Indirect light | 只看接收面的间接光 |
@@ -109,7 +119,7 @@ if (gi != null) {
    再分别检查灯光、表面卡片、距离场精度和辐照度球。Visibility 与最终亮度含义不同。
    一整栋复杂建筑只使用一份低分辨率无符号 SDF 时，薄墙和门洞可能难以区分。
 3. 选 **Preview lighting** 恢复正常预览，用 **Disabled in viewer** 对照。
-   选 **Use project settings** 恢复项目配置及更新。修改过的项目间距需在属性页还原并应用。
+   选 **Use scene / project settings** 恢复场景与项目合并后的配置及更新。修改过的项目间距需在属性页还原并应用。
 
 透明队列始终使用 Forward，按本层表面位置全分辨率采样，保留材质透明度。
 半透明接收间接漫反射不会自动产生透射、折射或透明阴影。无光照材质及未接入

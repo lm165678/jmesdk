@@ -1,0 +1,157 @@
+/* Copyright (c) 2009-2026 jMonkeyEngine. Licensed under the BSD 3-Clause license. */
+package com.jme3.gde.core.j2seproject;
+
+import com.jme3.scene.plugins.sdf.SDFGISettings;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Properties;
+import javax.swing.JCheckBox;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JTextField;
+import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
+
+/**
+ * Compact EDT inspector for sparse J3O overrides. A checked row owns its
+ * value even if it happens to equal the current project default.
+ * <pre>
+ * 第一步：在 World Settings / SDFGI 左列勾选探针间距，右侧填入 0.5。
+ * 第二步：Apply 后保存 J3O。未勾选的值跟随项目，勾选的开关可在右列明确关闭。
+ * 第三步：取消勾选并 Apply 恢复单项继承，用 Inherit all 恢复所有项目值。
+ * </pre>
+ */
+public final class SdfGiSceneFields extends JPanel {
+    private final Properties project = new Properties();
+    private final Map<String, Row> rows = new LinkedHashMap<>();
+    private boolean editable;
+
+    private record Row(JCheckBox override, JComponent value) {
+        void showValue(String text) {
+            if (value instanceof JCheckBox flag) {
+                flag.setSelected(Boolean.parseBoolean(text));
+            } else {
+                ((JTextField) value).setText(text);
+            }
+        }
+
+        String readValue() {
+            if (value instanceof JCheckBox flag) {
+                return Boolean.toString(flag.isSelected());
+            }
+            String text = ((JTextField) value).getText().strip();
+            return "sdfgi.worldIndex".equals(value.getName()) ? text : text.replace(',', '.');
+        }
+    }
+
+    /** Reuses the project control labels, help and engine validation. */
+    public SdfGiSceneFields() {
+        super(new GridBagLayout());
+        new SDFGISettings().writeTo(project);
+        add(new JLabel(message("Render.sdfgi.override")), cell(0, 0));
+        add(new JLabel(message("Render.sdfgi.value")), cell(1, 0));
+        row("enabled", "enabled");
+        row("baseProbeSpacing", "spacing");
+        row("probeCascades", "cascades");
+        row("intensity", "intensity");
+        row("normalBias", "normalBias");
+        row("maxProbesPerFrame", "probes");
+        row("raysPerProbe", "rays");
+        row("maxTraceSteps", "steps");
+        row("hysteresis", "hysteresis");
+        row("gpuTargetMs", "gpuTargetMs");
+        row("halfResolution", "half");
+        row("gpuDistanceField", "gpuDistanceField");
+        row("surfaceCards", "surfaceCards");
+        row("voxelOcclusion", "voxelOcclusion");
+        row("sharedVoxelization", "sharedVoxelization");
+        row("farField", "farField");
+        row("asyncFarField", "asyncFarField");
+        row("sdfShadows", "sdfShadows");
+        row("worldIndex", "worldIndex");
+        row("streamMiB", "streamMiB");
+        load(new Properties(), false);
+    }
+
+    private static GridBagConstraints cell(int x, int y) {
+        GridBagConstraints cell = new GridBagConstraints();
+        cell.gridx = x;
+        cell.gridy = y;
+        cell.anchor = GridBagConstraints.LINE_START;
+        cell.fill = GridBagConstraints.HORIZONTAL;
+        cell.insets = new Insets(2, 3, 2, 3);
+        cell.weightx = x == 0 ? 0.0 : 1.0;
+        return cell;
+    }
+
+    private void row(String property, String label) {
+        String key = "sdfgi." + property;
+        String id = "Render.sdfgi." + label;
+        JCheckBox override = new JCheckBox(message(id));
+        override.setName("override." + key);
+        override.setToolTipText(message("Render.sdfgi.override.tip"));
+        String defaultValue = project.getProperty(key);
+        JComponent value = "true".equals(defaultValue) || "false".equals(defaultValue)
+                ? new JCheckBox() : new JTextField(6);
+        value.setName(key);
+        value.getAccessibleContext().setAccessibleName(override.getText());
+        value.setToolTipText(message(id + ".tip"));
+        Row row = new Row(override, value);
+        rows.put(key, row);
+        add(override, cell(0, rows.size()));
+        add(value, cell(1, rows.size()));
+        override.addActionListener(event -> {
+            if (!override.isSelected()) {
+                row.showValue(project.getProperty(key));
+            }
+            value.setEnabled(editable && override.isSelected());
+        });
+    }
+
+    /** Refresh inherited values after async project IO, retaining unsaved local edits. */
+    public void setProjectDefaults(SDFGISettings settings) {
+        settings.writeTo(project);
+        rows.forEach((key, row) -> {
+            if (!row.override.isSelected()) {
+                row.showValue(project.getProperty(key));
+            }
+        });
+    }
+
+    /** Replace the scene selection. Empty properties inherit every project field. */
+    public void load(Properties overrides, boolean allowEditing) {
+        editable = allowEditing;
+        rows.forEach((key, row) -> {
+            boolean local = overrides.containsKey(key);
+            row.override.setEnabled(editable);
+            row.override.setSelected(local);
+            row.showValue(overrides.getProperty(key, project.getProperty(key)));
+            row.value.setEnabled(editable && local);
+        });
+    }
+
+    /** Validate and normalize only selected keys, without expanding inherited defaults. */
+    public Properties snapshot() {
+        Properties values = new Properties();
+        for (var entry : rows.entrySet()) {
+            Row row = entry.getValue();
+            if (row.override.isSelected()) {
+                values.setProperty(entry.getKey(), row.readValue());
+                try {
+                    SDFGISettings.fromProperties(values);
+                } catch (IllegalArgumentException error) {
+                    row.value.requestFocusInWindow();
+                    throw new IllegalArgumentException(message("Render.sdfgi.invalid",
+                            row.override.getText(), row.value.getToolTipText()), error);
+                }
+            }
+        }
+        Properties normalized = new Properties();
+        SDFGISettings.fromProperties(values).writeTo(normalized);
+        normalized.keySet().retainAll(values.keySet());
+        return normalized;
+    }
+}

@@ -2,12 +2,17 @@
 package com.jme3.gde.core.scene;
 
 import com.jme3.app.state.AppStateManager;
+import com.jme3.post.WorldSettings;
 import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.plugins.sdf.SDFGIAppState;
 import com.jme3.scene.plugins.sdf.SDFGISettings;
+import java.beans.PropertyChangeListener;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import javax.swing.event.SwingPropertyChangeSupport;
 
 /**
  * Editor-only controls for the current scene's live SDFGI state. The EDT can request
@@ -16,23 +21,23 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <pre>{@code
  * // 第一步：打开有 SDF 和表面缓存的场景，选择 Forward 或 Deferred 和 Lit。
  * SdfGiPreview preview = SceneApplication.getApplication().getSdfGiPreview();
- * // 第二步：Visualize → SDFGI → Indirect light，按项目参数临时开启并只显示间接光。
+ * // 第二步：Visualize → SDFGI → Indirect light，按场景和项目参数临时开启并只显示间接光。
  * preview.setMode(SdfGiPreview.Mode.INDIRECT);
  * // 第三步：冻结探针检查可见度，恢复更新时可以重置历史。
  * preview.setFrozen(true);
  * preview.setMode(SdfGiPreview.Mode.VISIBILITY);
  * // Forward 和 Deferred 均可查看探针球，使用 POSITIONS、IRRADIANCE 或 MOMENTS。
  * preview.setMode(SdfGiPreview.Mode.IRRADIANCE);
- * // 查看实际体素单元，切回 PROJECT 恢复项目配置。
+ * // 查看实际体素单元，切回 PROJECT 恢复场景配置。
  * preview.setMode(SdfGiPreview.Mode.VOXELS);
  * preview.setFrozen(false);
  * preview.resetHistory();
- * // 第四步：恢复项目默认值。所有可视化操作均不写项目或场景。
+ * // 第四步：恢复场景配置，未覆盖的字段继承项目设置。所有可视化操作均不写项目或场景。
  * preview.setMode(SdfGiPreview.Mode.PROJECT);
  * }</pre>
  */
 public final class SdfGiPreview {
-    /** PROJECT follows Render → SDFGI. OFF disables the preview. Other modes force it on. */
+    /** PROJECT follows the scene over Render → SDFGI. OFF disables the preview. Other modes force it on. */
     public enum Mode {
         PROJECT(0), OFF(0), LIGHTING(0), INDIRECT(1), CASCADES(2), VISIBILITY(3), COVERAGE(4),
         POSITIONS(5), IRRADIANCE(6), MOMENTS(7), VOXELS(8);
@@ -51,7 +56,11 @@ public final class SdfGiPreview {
     private volatile boolean running;
     private volatile boolean requested;
     private Spatial root;
-    private SDFGISettings project = new SDFGISettings();
+    private final SwingPropertyChangeSupport changes = new SwingPropertyChangeSupport(this, true);
+    private volatile SDFGISettings project = new SDFGISettings();
+    private WorldSettings world;
+    private long revision;
+    private SDFGISettings effective;
     private SDFGISettings applied;
     private SDFGIAppState state;
     private AppStateManager manager;
@@ -101,19 +110,64 @@ public final class SdfGiPreview {
 
     void open(Spatial scene) {
         root = scene;
+        effective = null;
     }
 
     void configure(SDFGISettings settings) {
+        SDFGISettings previous = project;
         project = new SDFGISettings(settings);
+        effective = null;
+        changes.firePropertyChange("project", previous, new SDFGISettings(project));
+    }
+
+    /** Returns an independent copy of the project defaults for inherited inspector fields. */
+    public SDFGISettings getProjectDefaults() {
+        return new SDFGISettings(project);
+    }
+
+    /** Notify the EDT after the asynchronous project load or a project settings edit. */
+    public void addProjectListener(PropertyChangeListener listener) {
+        changes.addPropertyChangeListener(listener);
+    }
+
+    /** Remove the inspector listener when the panel is no longer displayed. */
+    public void removeProjectListener(PropertyChangeListener listener) {
+        changes.removePropertyChangeListener(listener);
+    }
+
+    // The render thread owns WorldSettings. Merge only when an input changes,
+    // including an undo that removes the control or a redo that reattaches it.
+    private void resolveSettings() {
+        WorldSettings current = root == null ? null : root.getControl(WorldSettings.class);
+        // Disabling a control leaves its override revision unchanged. Treat it
+        // as absent so re-enabling the same instance also refreshes the merge.
+        if (current != null && !current.isEnabled()) {
+            current = null;
+        }
+        long version = current == null ? 0L : current.getSdfGiOverridesVersion();
+        if (effective == null || current != world || version != revision) {
+            world = current;
+            revision = version;
+            effective = project;
+            if (world != null) {
+                try {
+                    effective = project.withOverrides(world.getSdfGiOverrides());
+                } catch (IllegalArgumentException invalid) {
+                    Logger.getLogger(SdfGiPreview.class.getName()).log(Level.WARNING,
+                            "Invalid scene SDFGI overrides. Restoring project settings.", invalid);
+                }
+            }
+        }
     }
 
     // Called before AppStateManager.update. The viewport processor uses up-to-date transforms.
     void sync(AppStateManager states, ViewPort view, boolean lit, boolean hidden) {
+        resolveSettings();
         Mode selection = mode;
-        if (root == null || selection == Mode.OFF || (selection == Mode.PROJECT && !project.isEnabled())) {
+        if (root == null || selection == Mode.OFF || (selection == Mode.PROJECT && !effective.isEnabled())) {
             detach();
             status = root == null ? "No open scene" : selection == Mode.OFF
-                    ? "Disabled in viewer" : "Disabled in Project Properties → Render → SDFGI";
+                    ? "Disabled in viewer" : "Disabled in scene or project settings";
             return;
         }
         requested = true;
@@ -132,8 +186,8 @@ public final class SdfGiPreview {
             status = "Select the Lit view";
             return;
         }
-        if (state == null || applied != project) {
-            SDFGISettings active = new SDFGISettings(project);
+        if (state == null || applied != effective) {
+            SDFGISettings active = new SDFGISettings(effective);
             active.setEnabled(true);
             if (state == null) {
                 state = new SDFGIAppState(root, view, active);
@@ -142,7 +196,7 @@ public final class SdfGiPreview {
             } else {
                 state.setSettings(active);
             }
-            applied = project;
+            applied = effective;
         }
         state.setEnabled(true);
         state.setDebugMode(selection.debug);
@@ -175,6 +229,8 @@ public final class SdfGiPreview {
     void close() {
         detach();
         root = null;
+        world = null;
+        effective = null;
         project = new SDFGISettings();
         setMode(Mode.PROJECT);
         reset.set(false);
