@@ -9,7 +9,9 @@ import java.awt.Insets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
+import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JOptionPane;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -23,6 +25,7 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * <pre>
  * 第一步：在 WorldSetting → SDFGI 左列勾选探针间距，右侧填入 0.5。
  * 需要更细的距离场时，单独勾选 Min cell size 并填 0.0625。GPU 近场可将 GPU grid size 设为 128。
+ * 可见度与距离场分辨率可独立覆盖。距离按钮只覆盖探针间距和格长，其他值仍可继承。
  * 第二步：Apply 后保存 J3O。未勾选的值跟随项目，勾选的开关可在右列明确关闭。
  * 第三步：取消勾选并 Apply 恢复单项继承，用 Inherit all 恢复所有项目值。
  * </pre>
@@ -30,6 +33,8 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
 public final class SdfGiSceneFields extends JPanel {
     private final Properties project = new Properties();
     private final Map<String, Row> rows = new LinkedHashMap<>();
+    private final JButton first = SdfGiFields.distanceButton(false);
+    private final JButton last = SdfGiFields.distanceButton(true);
     private boolean editable;
 
     private record Row(JCheckBox override, JComponent value) {
@@ -66,6 +71,18 @@ public final class SdfGiSceneFields extends JPanel {
         row("minCellSize", "minCellSize");
         row("gpuGridSize", "gpuGridSize");
         row("probeCascades", "cascades");
+        row("halfJumpFlood", "halfJumpFlood");
+        row("visibilityGridSize", "visibilityGridSize");
+        row("halfVisibility", "halfVisibility");
+        row("propagationCells", "propagationCells");
+        row("useOcclusion", "useOcclusion");
+        row("readSkyLight", "readSkyLight");
+        row("bounceCount", "bounceCount");
+        row("bounceFeedback", "bounceFeedback");
+        row("probeBias", "probeBias");
+        row("yScale", "yScale");
+        row("updateFrames", "updateFrames");
+        row("convergenceFrames", "convergenceFrames");
         row("intensity", "intensity");
         row("normalBias", "normalBias");
         row("maxProbesPerFrame", "probes");
@@ -83,7 +100,45 @@ public final class SdfGiSceneFields extends JPanel {
         row("sdfShadows", "sdfShadows");
         row("worldIndex", "worldIndex");
         row("streamMiB", "streamMiB");
+        add(first, cell(0, rows.size() + 1));
+        add(last, cell(1, rows.size() + 1));
+        first.addActionListener(event -> editDistance(false));
+        last.addActionListener(event -> editDistance(true));
+        JTextField vertical = (JTextField) rows.get("sdfgi.yScale").value;
+        vertical.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override
+            public void insertUpdate(javax.swing.event.DocumentEvent event) {
+                updateGridOptions();
+            }
+
+            @Override
+            public void removeUpdate(javax.swing.event.DocumentEvent event) {
+                updateGridOptions();
+            }
+
+            @Override
+            public void changedUpdate(javax.swing.event.DocumentEvent event) {
+                updateGridOptions();
+            }
+        });
         load(new Properties(), false);
+    }
+
+    private void editDistance(boolean outer) {
+        try {
+            Properties local = snapshot();
+            Properties effective = new Properties();
+            effective.putAll(project);
+            effective.putAll(local);
+            SDFGISettings settings = SDFGISettings.fromProperties(effective);
+            if (SdfGiFields.changeDistance(this, settings, outer)) {
+                local.setProperty("sdfgi.baseProbeSpacing", Float.toString(settings.getBaseProbeSpacing()));
+                local.setProperty("sdfgi.minCellSize", Float.toString(settings.getMinCellSize()));
+                load(local, editable);
+            }
+        } catch (IllegalArgumentException error) {
+            JOptionPane.showMessageDialog(this, error.getMessage());
+        }
     }
 
     private static GridBagConstraints cell(int x, int y) {
@@ -107,8 +162,10 @@ public final class SdfGiSceneFields extends JPanel {
         override.setToolTipText(override.getText() + " — " + message("Render.sdfgi.override.tip"));
         String defaultValue = project.getProperty(key);
         JComponent value;
-        if ("gpuGridSize".equals(property)) {
-            value = SdfGiFields.gridSizeChoice();
+        if ("gpuGridSize".equals(property) || "visibilityGridSize".equals(property)) {
+            JComboBox<String> choice = SdfGiFields.gridSizeChoice();
+            choice.addActionListener(event -> updateGridOptions());
+            value = choice;
         } else if ("true".equals(defaultValue) || "false".equals(defaultValue)) {
             JCheckBox flag = new JCheckBox();
             flag.addActionListener(event -> updateGridOptions());
@@ -139,9 +196,18 @@ public final class SdfGiSceneFields extends JPanel {
 
     private void updateGridOptions() {
         boolean gpu = checked("gpuDistanceField");
-        boolean shared = gpu && checked("voxelOcclusion") && checked("sharedVoxelization");
+        boolean fine = "128".equals(rows.get("sdfgi.visibilityGridSize").readValue());
+        boolean shared = gpu && checked("voxelOcclusion") && checked("sharedVoxelization")
+                && !fine && SdfGiFields.cubic(rows.get("sdfgi.yScale").readValue());
+        first.setEnabled(editable);
+        last.setEnabled(editable);
+        Row jump = rows.get("sdfgi.halfJumpFlood");
+        Row visibility = rows.get("sdfgi.halfVisibility");
+        visibility.value.setEnabled(editable && visibility.override.isSelected() && checked("voxelOcclusion") && fine);
         Row cell = rows.get("sdfgi.minCellSize");
         Row grid = rows.get("sdfgi.gpuGridSize");
+        jump.value.setEnabled(editable && jump.override.isSelected() && gpu && !shared
+                && "128".equals(grid.readValue()));
         cell.value.setEnabled(editable && cell.override.isSelected() && !shared);
         grid.value.setEnabled(editable && grid.override.isSelected() && gpu && !shared);
     }

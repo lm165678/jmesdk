@@ -11,6 +11,7 @@ import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.event.DocumentEvent;
@@ -28,6 +29,9 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * 如需降低屏幕采样成本，勾选 Half resolution。取消勾选恢复全分辨率。
  * 近景选择 GPU 后可继续用六向卡片，也可取消卡片改用网格材质色。远景由 CPU 和卡片负责。
  * 通过 Voxel visibility 比较体素和切比雪夫遮挡，Visualize → SDFGI → Visibility cells 查看遮挡单元，GPU near field distance cells 查看近景距离格。
+ * 第一档距离是第 0 级探针半径，最远距离为末级宽度。修改任一项会同步间距和格长。
+ * 可见度和距离场可分别选择 128 格及 64 格加速。传播填 0 可覆盖整个距离场。
+ * 更新帧数和收敛帧数设为 0 恢复手动预算与历史权重。反弹次数大于 1 时会增加射线。
  * 同时勾选 GPU near field 和 Voxel visibility 后，可用 Shared voxelization 比较共享体素化效果。
  * 取消勾选后分别生成，缺少前置条件时保留选择。近景表面卡片可独立切换。
  * 需要自动调整更新量时设置 GPU target，填 0 恢复固定预算。
@@ -60,6 +64,18 @@ final class SdfGiFields extends JPanel {
     private final JTextField worldIndex = field("worldIndex", 0, 6);
     private final JTextField streamMiB = field("streamMiB", 0, 7);
     private final JTextField gpuTargetMs = field("gpuTargetMs", 2, 7);
+    private final JCheckBox halfJumpFlood = option("halfJumpFlood", 0, 12);
+    private final JComboBox<String> visibilityGridSize = field("visibilityGridSize", 2, 12, gridSizeChoice());
+    private final JCheckBox halfVisibility = option("halfVisibility", 0, 13);
+    private final JTextField propagationCells = field("propagationCells", 2, 13);
+    private final JCheckBox useOcclusion = option("useOcclusion", 0, 14);
+    private final JCheckBox readSkyLight = option("readSkyLight", 2, 14);
+    private final JTextField bounceCount = field("bounceCount", 0, 15);
+    private final JTextField bounceFeedback = field("bounceFeedback", 2, 15);
+    private final JTextField probeBias = field("probeBias", 0, 16);
+    private final JTextField yScale = field("yScale", 2, 16);
+    private final JTextField updateFrames = field("updateFrames", 0, 17);
+    private final JTextField convergenceFrames = field("convergenceFrames", 2, 17);
     private boolean changing;
 
     SdfGiFields(Runnable validate) {
@@ -74,10 +90,19 @@ final class SdfGiFields extends JPanel {
         header.gridy = 11;
         header.anchor = GridBagConstraints.LINE_END;
         add(defaults, header);
+        for (int i = 0; i < 2; i++) {
+            boolean outer = i == 1;
+            JButton distance = distanceButton(outer);
+            distance.addActionListener(event -> editDistance(outer));
+            GridBagConstraints cell = constraints(2 * i, 18);
+            cell.gridwidth = 2;
+            add(distance, cell);
+        }
         DocumentListener listener = new DocumentListener() {
             @Override
             public void insertUpdate(DocumentEvent event) {
                 if (!changing) {
+                    updateOptions();
                     validate.run();
                 }
             }
@@ -97,6 +122,8 @@ final class SdfGiFields extends JPanel {
                 input.getDocument().addDocumentListener(listener);
             }
         }
+        gpuGridSize.addActionListener(event -> updateOptions());
+        visibilityGridSize.addActionListener(event -> updateOptions());
         gpuDistanceField.addActionListener(event -> updateOptions());
         voxelOcclusion.addActionListener(event -> updateOptions());
         sharedVoxelization.addActionListener(event -> updateOptions());
@@ -126,14 +153,62 @@ final class SdfGiFields extends JPanel {
         return box;
     }
 
+    static JButton distanceButton(boolean outer) {
+        String key = outer ? "maxDistance" : "cascade0Distance";
+        JButton button = new JButton(message("Render.sdfgi." + key));
+        button.setName(key);
+        button.setToolTipText(message("Render.sdfgi." + key + ".tip"));
+        return button;
+    }
+
+    static boolean changeDistance(JComponent owner, SDFGISettings settings, boolean outer) {
+        String key = outer ? "maxDistance" : "cascade0Distance";
+        String value = JOptionPane.showInputDialog(owner, message("Render.sdfgi." + key + ".tip"),
+                Float.toString(outer ? settings.getMaxDistance() : settings.getCascade0Distance()));
+        if (value == null) {
+            return false;
+        }
+        float distance = Float.parseFloat(value.strip().replace(',', '.'));
+        if (outer) {
+            settings.setMaxDistance(distance);
+        } else {
+            settings.setCascade0Distance(distance);
+        }
+        return true;
+    }
+
+    private void editDistance(boolean outer) {
+        try {
+            SDFGISettings settings = snapshot();
+            if (changeDistance(this, settings, outer)) {
+                spacing.setText(Float.toString(settings.getBaseProbeSpacing()));
+                minCellSize.setText(Float.toString(settings.getMinCellSize()));
+            }
+        } catch (IllegalArgumentException error) {
+            JOptionPane.showMessageDialog(this, error.getMessage());
+        }
+    }
+
+    static boolean cubic(String text) {
+        try {
+            return Float.parseFloat(text.strip().replace(',', '.')) == 1f;
+        } catch (NumberFormatException pending) {
+            return false;
+        }
+    }
+
     private void updateOptions() {
         surfaceCards.setEnabled(enabled.isEnabled() && gpuDistanceField.isSelected());
         sharedVoxelization.setEnabled(enabled.isEnabled() && gpuDistanceField.isSelected()
-                && voxelOcclusion.isSelected());
+                && voxelOcclusion.isSelected() && "64".equals(visibilityGridSize.getSelectedItem())
+                && cubic(yScale.getText()));
         asyncFarField.setEnabled(enabled.isEnabled() && farField.isSelected());
         boolean shared = sharedVoxelization.isEnabled() && sharedVoxelization.isSelected();
         minCellSize.setEnabled(enabled.isEnabled() && !shared);
         gpuGridSize.setEnabled(minCellSize.isEnabled() && gpuDistanceField.isSelected());
+        halfJumpFlood.setEnabled(gpuGridSize.isEnabled() && "128".equals(gpuGridSize.getSelectedItem()));
+        halfVisibility.setEnabled(enabled.isEnabled() && voxelOcclusion.isSelected()
+                && "128".equals(visibilityGridSize.getSelectedItem()));
     }
 
     static JComboBox<String> gridSizeChoice() {
@@ -181,6 +256,18 @@ final class SdfGiFields extends JPanel {
             voxelOcclusion.setSelected(settings.isVoxelOcclusion());
             sharedVoxelization.setSelected(settings.isSharedVoxelization());
             sdfShadows.setSelected(settings.isSdfShadows());
+            halfJumpFlood.setSelected(settings.isHalfJumpFlood());
+            visibilityGridSize.setSelectedItem(String.valueOf(settings.getVisibilityGridSize()));
+            halfVisibility.setSelected(settings.isHalfVisibility());
+            propagationCells.setText(String.valueOf(settings.getPropagationCells()));
+            useOcclusion.setSelected(settings.isUseOcclusion());
+            readSkyLight.setSelected(settings.isReadSkyLight());
+            bounceCount.setText(String.valueOf(settings.getBounceCount()));
+            bounceFeedback.setText(String.valueOf(settings.getBounceFeedback()));
+            probeBias.setText(String.valueOf(settings.getProbeBias()));
+            yScale.setText(String.valueOf(settings.getYScale()));
+            updateFrames.setText(String.valueOf(settings.getUpdateFrames()));
+            convergenceFrames.setText(String.valueOf(settings.getConvergenceFrames()));
             updateOptions();
             spacing.setText(Float.toString(settings.getBaseProbeSpacing()));
             minCellSize.setText(Float.toString(settings.getMinCellSize()));
@@ -202,6 +289,18 @@ final class SdfGiFields extends JPanel {
 
     SDFGISettings snapshot() {
         SDFGISettings settings = new SDFGISettings();
+        settings.setHalfJumpFlood(halfJumpFlood.isSelected());
+        settings.setVisibilityGridSize(Integer.parseInt((String) visibilityGridSize.getSelectedItem()));
+        settings.setHalfVisibility(halfVisibility.isSelected());
+        read(propagationCells, value -> settings.setPropagationCells(Integer.parseInt(value)));
+        settings.setUseOcclusion(useOcclusion.isSelected());
+        settings.setReadSkyLight(readSkyLight.isSelected());
+        read(bounceCount, value -> settings.setBounceCount(Integer.parseInt(value)));
+        read(bounceFeedback, value -> settings.setBounceFeedback(Float.parseFloat(value)));
+        read(probeBias, value -> settings.setProbeBias(Float.parseFloat(value)));
+        read(yScale, value -> settings.setYScale(Float.parseFloat(value)));
+        read(updateFrames, value -> settings.setUpdateFrames(Integer.parseInt(value)));
+        read(convergenceFrames, value -> settings.setConvergenceFrames(Integer.parseInt(value)));
         settings.setEnabled(enabled.isSelected());
         settings.setHalfResolution(halfResolution.isSelected());
         settings.setGpuDistanceField(gpuDistanceField.isSelected());

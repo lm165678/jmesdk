@@ -2,6 +2,7 @@
 package com.jme3.gde.core.scene;
 
 import com.jme3.app.state.AppStateManager;
+import com.jme3.material.Material;
 import com.jme3.post.WorldSettings;
 import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Spatial;
@@ -31,6 +32,8 @@ import javax.swing.event.SwingPropertyChangeSupport;
  * // 查看遮挡格子。先在 WorldSetting → SDFGI 启用 GPU near field，再看距离场。
  * preview.setMode(SdfGiPreview.Mode.VOXELS);
  * preview.setMode(SdfGiPreview.Mode.GPU_DISTANCE);
+ * // 在 SDK 中查看带表面颜色的连续距离场。切回 PROJECT 后不再渲染该视图。
+ * preview.setMode(SdfGiPreview.Mode.GPU_SURFACE);
  * // 关闭 Near surface cards 后用 MESH_ALBEDO、MESH_NORMAL、MESH_EMISSION 检查网格属性。
  * preview.setMode(SdfGiPreview.Mode.MESH_ALBEDO);
  * preview.setFrozen(false);
@@ -44,7 +47,7 @@ public final class SdfGiPreview {
     public enum Mode {
         PROJECT(0), OFF(0), LIGHTING(0), INDIRECT(1), CASCADES(2), VISIBILITY(3), COVERAGE(4),
         POSITIONS(5), IRRADIANCE(6), MOMENTS(7), VOXELS(8),
-        GPU_DISTANCE(9), MESH_ALBEDO(10), MESH_NORMAL(11), MESH_EMISSION(12);
+        GPU_DISTANCE(9), GPU_SURFACE(9), MESH_ALBEDO(10), MESH_NORMAL(11), MESH_EMISSION(12);
 
         private final int debug;
 
@@ -53,6 +56,7 @@ public final class SdfGiPreview {
         }
     }
 
+    private Material surface;
     private volatile Mode mode = Mode.PROJECT;
     private volatile boolean frozen;
     private final AtomicBoolean reset = new AtomicBoolean();
@@ -203,6 +207,16 @@ public final class SdfGiPreview {
             applied = effective;
         }
         state.setEnabled(true);
+        if (selection == Mode.GPU_SURFACE && effective.isGpuDistanceField()) {
+            if (surface == null) {
+                surface = new Material(states.getApplication().getAssetManager(),
+                        "com/jme3/gde/core/scene/processors/sdf/NearSurface.j3md");
+                state.setDistanceDebugMaterial(surface);
+            }
+        } else if (surface != null) {
+            state.setDistanceDebugMaterial(null);
+            surface = null;
+        }
         state.setDebugMode(selection.debug);
         state.setFrozen(frozen);
         if (reset.getAndSet(false)) {
@@ -223,6 +237,8 @@ public final class SdfGiPreview {
         if (state != null) {
             // Drop bindings before a final Vulkan viewer close. AppState cleanup is deferred.
             state.setEnabled(false);
+            state.setDistanceDebugMaterial(null);
+            surface = null;
             manager.detach(state);
             manager = null;
             state = null;

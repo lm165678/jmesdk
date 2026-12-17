@@ -85,13 +85,21 @@ public final class SdfGiSceneSettingsSmoke {
         project.setSharedVoxelization(false);
         fields.setProjectDefaults(project);
         check(grid.isEnabled() && pitch.isEnabled(), "Independent layout");
+        ((JCheckBox) component(fields, "override.sdfgi.visibilityGridSize")).doClick();
+        ((JComboBox<?>) component(fields, "sdfgi.visibilityGridSize")).setSelectedItem("128");
+        ((JCheckBox) component(fields, "override.sdfgi.halfJumpFlood")).doClick();
+        ((JCheckBox) component(fields, "sdfgi.halfJumpFlood")).doClick();
+        ((JCheckBox) component(fields, "override.sdfgi.halfVisibility")).doClick();
+        ((JCheckBox) component(fields, "sdfgi.halfVisibility")).doClick();
         result.putAll(fields.snapshot());
-        check(result.size() == 4 && "0.5".equals(result.getProperty(key))
+        check(result.size() == 7 && "128".equals(result.getProperty("sdfgi.visibilityGridSize"))
+                && "true".equals(result.getProperty("sdfgi.halfVisibility"))
+                && "true".equals(result.getProperty("sdfgi.halfJumpFlood")) && "0.5".equals(result.getProperty(key))
                 && "0.0625".equals(result.getProperty("sdfgi.minCellSize"))
                 && "128".equals(result.getProperty("sdfgi.gpuGridSize"))
                 && "false".equals(result.getProperty("sdfgi.enabled")), "Overrides were not sparse");
         local.doClick();
-        check("8.0".equals(spacing.getText()) && fields.snapshot().size() == 3, "Restore single value");
+        check("8.0".equals(spacing.getText()) && fields.snapshot().size() == 6, "Restore single value");
         Properties all = new Properties();
         project.writeTo(all);
         fields.load(all, false);

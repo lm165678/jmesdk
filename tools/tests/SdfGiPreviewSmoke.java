@@ -227,6 +227,7 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
                     preview.setMode(Mode.GPU_DISTANCE);
                 }
                 case 25 -> {
+                    preview.setMode(Mode.GPU_SURFACE);
                     // Sharing keeps the 64-cell layout until the following frame.
                     project.setGpuGridSize(128);
                     project.setMinCellSize(0.125f);
@@ -245,12 +246,21 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
                     preview.setMode(Mode.MESH_ALBEDO);
                 }
                 case 27 -> preview.setMode(Mode.MESH_NORMAL);
-                case 28 -> preview.setMode(Mode.MESH_EMISSION);
+                case 28 -> {
+                    var material = ((Geometry) root.getChild(0)).getMaterial();
+                    var pixel = com.jme3.util.BufferUtils.createByteBuffer(
+                            new byte[]{(byte) 255, 0, (byte) 255, (byte) 255});
+                    var image = new com.jme3.texture.Image(com.jme3.texture.Image.Format.RGBA8, 1, 1, pixel,
+                            com.jme3.texture.image.ColorSpace.Linear);
+                    material.setTexture("EmissiveMap", new com.jme3.texture.Texture2D(image));
+                    preview.setMode(Mode.MESH_EMISSION);
+                }
                 case 29 -> preview.setMode(Mode.GPU_DISTANCE);
                 // Move a quarter cell without changing the box material.
                 case 30 -> root.getChild(0).setLocalTranslation(0, 0, 0.03125f);
                 case 31 -> {
                     root.getChild(0).setLocalTranslation(0, 0, 0);
+                    ((Geometry) root.getChild(0)).getMaterial().clearParam("EmissiveMap");
                     ((Geometry) root.getChild(0)).getMaterial().clearParam("Emissive");
                     project.setSurfaceCards(true);
                     preview.configure(project);
@@ -359,7 +369,7 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
                 } else if (frame == 27) {
                     checkCenter(128, 128, 255);
                 } else if (frame == 28) {
-                    checkCenter(170, 128, 85);
+                    checkCenter(170, 0, 85);
                 } else {
                     distanceSample = center();
                     check(distanceSample != original, "Missing GPU field after mesh overlay");

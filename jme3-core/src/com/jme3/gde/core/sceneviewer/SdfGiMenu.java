@@ -31,6 +31,7 @@ final class SdfGiMenu extends JMenu {
             item.setToolTipText(text(switch (mode) {
                 case VOXELS -> "SdfGiVoxelTip";
                 case GPU_DISTANCE -> "SdfGiDistanceTip";
+                case GPU_SURFACE -> "SdfGiSurfaceTip";
                 case MESH_ALBEDO, MESH_NORMAL, MESH_EMISSION -> "SdfGiMeshTip";
                 default -> "SdfGiTip";
             }));

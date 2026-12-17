@@ -1,3 +1,32 @@
+## 2026-12-18 SDFGI surface view, independent grids and GI controls
+
+Pair the SDK implementation containing this entry with engine
+dev_feature_opt_sdfgi at 4a17c365a28d. Update the engine classes and
+resources together before the user builds the SDK. No SDK build, packaging
+or launch, and no edits to user projects.
+
+- Project Properties → Render → SDFGI and WorldSetting → SDFGI now expose
+  64/128 distance and visibility grids, independent half propagation,
+  distance limit (6 by default, 0 for full), occlusion weighting, sky,
+  bounce count and feedback, probe bias, Y scale and timing controls.
+  Coverage buttons edit spacing and cell pitch, without persisting aliases.
+  Shared voxelization requires 64 visibility and unit Y scale. The full
+  grid and multi-hit options can be expensive. Convergence controls
+  history decay. Light update frames target one probe sweep in 1–16
+  frames subject to GPU throttling. Restore 0 for the previous budgets.
+- Visualize → SDFGI → GPU distance surface (albedo) traces the two live
+  near fields while selected. The SDK material projects to a surface,
+  filters four mesh records using plane and normal agreement or resolves
+  a card hit. Switch to GPU mesh albedo to inspect raw cells with near
+  cards off, or restore Use scene / project settings to remove the pass.
+  Blurred edges and sparse triangle colors in the view remain approximate.
+- Isolated SdfGiSettingsSmoke and SdfGiSceneSettingsSmoke passed in default
+  and zh-CN locales with project and sparse J3O round trips. Native AWT
+  SdfGiPreviewSmoke passed on OpenGL and Vulkan, including surface view,
+  mode changes and a synthetic emission texture. TestSDFGI2 has black
+  emissive factors and no emission maps on 103 inspected geometries.
+  Next visually check the complete user-built SDK and other materials.
+
 ## 2026-12-17 SDFGI distance-field controls and near-field inspection
 
 Use this SDK change on master (based on `337e7f18ffce`) with engine

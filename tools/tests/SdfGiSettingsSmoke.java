@@ -73,9 +73,15 @@ public final class SdfGiSettingsSmoke {
                 if (!"farField".equals(enabled.getName()) && !"sharedVoxelization".equals(enabled.getName())) {
                     enabled.doClick();
                 }
-            } else if (component instanceof JButton button) {
+            } else if (component instanceof JButton button && button.getName() == null) {
                 restore = button;
             } else if (component instanceof JComboBox<?> choice) {
+                if ("visibilityGridSize".equals(choice.getName())) {
+                    choice.setSelectedItem("128");
+                    check(fields.snapshot().getVisibilityGridSize() == 128, "Visibility grid");
+                    choice.setSelectedItem("64");
+                    continue;
+                }
                 grid = choice;
                 check(choice.isEnabled() && choice.getItemCount() == 2, "GPU grid choices");
                 choice.setSelectedItem("128");
@@ -84,6 +90,13 @@ public final class SdfGiSettingsSmoke {
                     pitch = field;
                 }
                 field.setText(switch (field.getName()) {
+                    case "propagationCells" -> "0";
+                    case "bounceCount" -> "2";
+                    case "bounceFeedback" -> "0.33";
+                    case "probeBias" -> "0.1";
+                    case "yScale" -> "1.0";
+                    case "updateFrames" -> "16";
+                    case "convergenceFrames" -> "30";
                     case "spacing" -> "1.25";
                     case "minCellSize" -> "0,125";
                     case "cascades" -> "2";
@@ -108,6 +121,9 @@ public final class SdfGiSettingsSmoke {
         check(active.isGpuDistanceField() && !active.isSurfaceCards() && active.isFarField()
                 && active.isAsyncFarField() && active.isVoxelOcclusion() && active.isSdfShadows(),
                 "Field sources or occlusion did not reload");
+        check(active.getPropagationCells() == 0 && active.getUpdateFrames() == 16
+                && active.getConvergenceFrames() == 30 && active.getBounceCount() == 2,
+                "SDFGI timing, bounce or propagation settings did not reload");
         JCheckBox shared = options.get("sharedVoxelization");
         check(shared.isEnabled(), "Sharing is unavailable for mesh surfaces");
         shared.doClick();
