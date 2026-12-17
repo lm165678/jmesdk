@@ -58,6 +58,7 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
     private int cascade;
     private int forwardLighting;
     private int streamed;
+    private int distanceSample;
 
     public static void main(String[] args) throws Exception {
         boolean vulkan = java.util.Arrays.asList(args).contains("--vulkan");
@@ -223,13 +224,49 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
                     viewPort.setRenderPath(RenderPath.TiledDeferredGPU);
                     project.setSharedVoxelization(false);
                     preview.configure(project);
+                    preview.setMode(Mode.GPU_DISTANCE);
                 }
                 case 25 -> {
+                    // Sharing keeps the 64-cell layout until the following frame.
+                    project.setGpuGridSize(128);
+                    project.setMinCellSize(0.125f);
                     project.setSharedVoxelization(true);
                     project.setSurfaceCards(false);
                     preview.configure(project);
                 }
                 case 26 -> {
+                    var material = ((Geometry) root.getChild(0)).getMaterial();
+                    material.setColor("Emissive", new ColorRGBA(1f, 0.5f, 0.25f, 1f));
+                    material.setFloat("EmissiveIntensity", 2f);
+                    project.setSharedVoxelization(false);
+                    project.setVoxelOcclusion(false);
+                    preview.configure(project);
+                    viewPort.setRenderPath(RenderPath.Forward);
+                    preview.setMode(Mode.MESH_ALBEDO);
+                }
+                case 27 -> preview.setMode(Mode.MESH_NORMAL);
+                case 28 -> preview.setMode(Mode.MESH_EMISSION);
+                case 29 -> preview.setMode(Mode.GPU_DISTANCE);
+                // Move a quarter cell without changing the box material.
+                case 30 -> root.getChild(0).setLocalTranslation(0, 0, 0.03125f);
+                case 31 -> {
+                    root.getChild(0).setLocalTranslation(0, 0, 0);
+                    ((Geometry) root.getChild(0)).getMaterial().clearParam("Emissive");
+                    project.setSurfaceCards(true);
+                    preview.configure(project);
+                    preview.setMode(Mode.MESH_NORMAL);
+                }
+                case 32 -> {
+                    project.setGpuDistanceField(false);
+                    preview.configure(project);
+                    preview.setMode(Mode.GPU_DISTANCE);
+                }
+                case 33 -> {
+                    project.setGpuDistanceField(true);
+                    preview.setMode(Mode.PROJECT);
+                    viewPort.setRenderPath(RenderPath.TiledDeferredGPU);
+                    project.setVoxelOcclusion(true);
+                    project.setSharedVoxelization(true);
                     project.setSurfaceCards(true);
                     root.getChild(0).setUserData(SdfVolume.USER_DATA_KEY, null);
                     root.getChild(0).setUserData(SurfaceBakeData.USER_DATA_KEY, null);
@@ -311,7 +348,29 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
                 check(active.isSharedVoxelization() == (frame == 25), "Live sharing switch did not update");
                 check(active.isSurfaceCards() == (frame == 24), "Surface source did not switch");
                 check((viewPort.getSdfGiLighting().features() & 1) != 0, "Switch lost voxel visibility");
-            } else if (frame >= 26) {
+                checkNearField(64, frame == 24 ? 0.25f : 0.5f);
+                check(center() != original, "Missing GPU field overlay");
+            } else if (frame >= 26 && frame <= 29) {
+                checkDebug(0);
+                check((viewPort.getSdfGiLighting().features() & 1) == 0, "Inspection enabled voxel visibility");
+                checkNearField(128, 0.125f);
+                if (frame == 26) {
+                    checkCenter(179, 102, 51);
+                } else if (frame == 27) {
+                    checkCenter(128, 128, 255);
+                } else if (frame == 28) {
+                    checkCenter(170, 128, 85);
+                } else {
+                    distanceSample = center();
+                    check(distanceSample != original, "Missing GPU field after mesh overlay");
+                }
+            } else if (frame == 30) {
+                check(center() != distanceSample, "GPU distance ignored a subcell move");
+            } else if (frame == 31 || frame == 32) {
+                checkDebug(0);
+                String hint = frame == 31 ? "Disable Near surface cards" : "Enable GPU near field";
+                check(preview.getStatus().contains(hint), "Missing diagnostic hint");
+            } else if (frame >= 33) {
                 check(frame < 100, "GI proxy never loaded. " + preview.getStatus());
                 if (viewPort.getSdfGiLighting() != null && preview.getStatus().contains("active=1")) {
                     checkDebug(0);
@@ -321,6 +380,11 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
         } catch (Throwable error) {
             done.completeExceptionally(error);
         }
+    }
+
+    private void checkNearField(int side, float pitch) {
+        String expected = "GPU near field " + side + "^3, cells " + pitch + " / " + (2f * pitch);
+        check(preview.getStatus().startsWith(expected), "Expected " + expected + ", got " + preview.getStatus());
     }
 
     private void checkDebug(int mode) {
@@ -333,6 +397,16 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
         pixels.clear();
         renderer.readFrameBufferWithFormat(target, pixels, Image.Format.RGBA8);
         return pixels.clear();
+    }
+
+    private void checkCenter(int red, int green, int blue) {
+        var image = readPixels();
+        int address = (1600 * 450 + 800) * 4;
+        int[] expected = {red, green, blue};
+        for (int i = 0; i < expected.length; i++) {
+            int channel = Byte.toUnsignedInt(image.get(address + i));
+            check(Math.abs(channel - expected[i]) <= 1, preview.getMode() + " channel " + i + " was " + channel);
+        }
     }
 
     private int center() {

@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -21,6 +22,7 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * value even if it happens to equal the current project default.
  * <pre>
  * 第一步：在 WorldSetting → SDFGI 左列勾选探针间距，右侧填入 0.5。
+ * 需要更细的距离场时，单独勾选 Min cell size 并填 0.0625。GPU 近场可将 GPU grid size 设为 128。
  * 第二步：Apply 后保存 J3O。未勾选的值跟随项目，勾选的开关可在右列明确关闭。
  * 第三步：取消勾选并 Apply 恢复单项继承，用 Inherit all 恢复所有项目值。
  * </pre>
@@ -34,6 +36,8 @@ public final class SdfGiSceneFields extends JPanel {
         void showValue(String text) {
             if (value instanceof JCheckBox flag) {
                 flag.setSelected(Boolean.parseBoolean(text));
+            } else if (value instanceof JComboBox<?> choice) {
+                choice.setSelectedItem(text);
             } else {
                 ((JTextField) value).setText(text);
             }
@@ -42,6 +46,9 @@ public final class SdfGiSceneFields extends JPanel {
         String readValue() {
             if (value instanceof JCheckBox flag) {
                 return Boolean.toString(flag.isSelected());
+            }
+            if (value instanceof JComboBox<?> choice) {
+                return (String) choice.getSelectedItem();
             }
             String text = ((JTextField) value).getText().strip();
             return "sdfgi.worldIndex".equals(value.getName()) ? text : text.replace(',', '.');
@@ -56,6 +63,8 @@ public final class SdfGiSceneFields extends JPanel {
         add(new JLabel(message("Render.sdfgi.value")), cell(1, 0));
         row("enabled", "enabled");
         row("baseProbeSpacing", "spacing");
+        row("minCellSize", "minCellSize");
+        row("gpuGridSize", "gpuGridSize");
         row("probeCascades", "cascades");
         row("intensity", "intensity");
         row("normalBias", "normalBias");
@@ -97,8 +106,16 @@ public final class SdfGiSceneFields extends JPanel {
         override.setMinimumSize(new Dimension(86, override.getPreferredSize().height));
         override.setToolTipText(override.getText() + " — " + message("Render.sdfgi.override.tip"));
         String defaultValue = project.getProperty(key);
-        JComponent value = "true".equals(defaultValue) || "false".equals(defaultValue)
-                ? new JCheckBox() : new JTextField(6);
+        JComponent value;
+        if ("gpuGridSize".equals(property)) {
+            value = SdfGiFields.gridSizeChoice();
+        } else if ("true".equals(defaultValue) || "false".equals(defaultValue)) {
+            JCheckBox flag = new JCheckBox();
+            flag.addActionListener(event -> updateGridOptions());
+            value = flag;
+        } else {
+            value = new JTextField(6);
+        }
         value.setMinimumSize(new Dimension(56, value.getPreferredSize().height));
         value.setName(key);
         value.getAccessibleContext().setAccessibleName(override.getText());
@@ -112,7 +129,21 @@ public final class SdfGiSceneFields extends JPanel {
                 row.showValue(project.getProperty(key));
             }
             value.setEnabled(editable && override.isSelected());
+            updateGridOptions();
         });
+    }
+
+    private boolean checked(String property) {
+        return ((JCheckBox) rows.get("sdfgi." + property).value).isSelected();
+    }
+
+    private void updateGridOptions() {
+        boolean gpu = checked("gpuDistanceField");
+        boolean shared = gpu && checked("voxelOcclusion") && checked("sharedVoxelization");
+        Row cell = rows.get("sdfgi.minCellSize");
+        Row grid = rows.get("sdfgi.gpuGridSize");
+        cell.value.setEnabled(editable && cell.override.isSelected() && !shared);
+        grid.value.setEnabled(editable && grid.override.isSelected() && gpu && !shared);
     }
 
     /** Refresh inherited values after async project IO, retaining unsaved local edits. */
@@ -123,6 +154,7 @@ public final class SdfGiSceneFields extends JPanel {
                 row.showValue(project.getProperty(key));
             }
         });
+        updateGridOptions();
     }
 
     /** Replace the scene selection. Empty properties inherit every project field. */
@@ -135,6 +167,7 @@ public final class SdfGiSceneFields extends JPanel {
             row.showValue(overrides.getProperty(key, project.getProperty(key)));
             row.value.setEnabled(editable && local);
         });
+        updateGridOptions();
     }
 
     /** Validate and normalize only selected keys, without expanding inherited defaults. */

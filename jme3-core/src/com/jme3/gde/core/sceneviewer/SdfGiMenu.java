@@ -24,11 +24,16 @@ final class SdfGiMenu extends JMenu {
         this.preview = preview;
         ButtonGroup group = new ButtonGroup();
         for (Mode mode : Mode.values()) {
-            if (mode == Mode.INDIRECT || mode == Mode.POSITIONS) {
+            if (mode == Mode.INDIRECT || mode == Mode.POSITIONS || mode == Mode.VOXELS) {
                 addSeparator();
             }
             JRadioButtonMenuItem item = new JRadioButtonMenuItem(text("SdfGi" + mode.name()));
-            item.setToolTipText(text("SdfGiTip"));
+            item.setToolTipText(text(switch (mode) {
+                case VOXELS -> "SdfGiVoxelTip";
+                case GPU_DISTANCE -> "SdfGiDistanceTip";
+                case MESH_ALBEDO, MESH_NORMAL, MESH_EMISSION -> "SdfGiMeshTip";
+                default -> "SdfGiTip";
+            }));
             item.addActionListener(event -> {
                 if (mode != Mode.OFF && mode != Mode.PROJECT) {
                     showLit.run();

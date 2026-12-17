@@ -20,13 +20,15 @@ PBRLighting 在 Forward 和延迟视口共用同一组探针。延迟路径中 L
 | 体素可见性 / Voxel visibility | 开 | `sdfgi.voxelOcclusion=true` |
 | 共享体素化 / Shared voxelization | 关 | `sdfgi.sharedVoxelization=false` |
 | 探针间距 / Probe spacing | 1.0 世界单位 | `sdfgi.baseProbeSpacing=1.0` |
+| 最小体素边长 / Min cell size | 0，自动计算 | `sdfgi.minCellSize=0` |
+| GPU 网格分辨率 / GPU grid size | 每轴 64 格 | `sdfgi.gpuGridSize=64` |
 | 每探针射线数 / Rays per probe | 64 | `sdfgi.raysPerProbe=64` |
 | 每帧探针数 / Probes per frame | 256 | `sdfgi.maxProbesPerFrame=256` |
 
 同时开启近景 GPU 距离场和体素可见性后，才能勾选共享体素化。此时近景可以
 复用精细的体素朝向数据，表面卡片仍可独立切换。共享约多用 4 MiB 显存。
 在 TestSDFGI2 的单轴八格滚动测试中，两种表面来源都以独立生成为快。
-独立 GPU 近景每个探针间距对应 4 至 8 格，适合先用间距 1 对照薄墙和拱门。建议固定相机路线，等探针收敛后再比较。关闭前置选项会保留共享选择。
+自动计算时，独立 GPU 近景每个探针间距对应 4 至 8 格。建议固定相机路线，等探针收敛后再比较。关闭前置选项会保留共享选择。
 
 配套引擎使用 [dev_feature_opt_sdfgi 分支](https://github.com/lm165678/jmonkeyengine/tree/dev_feature_opt_sdfgi)。
 本地开发时用 `build-local-engine-sdk.bat` 更新引擎导出和 SDK，避免沿用缺少共享开关的旧插件。
@@ -81,6 +83,33 @@ if (gi != null) {
 4. 取消左列单项勾选并 Apply 可恢复该项继承。**Inherit all** 立即恢复全部继承。两种操作均可撤销。
    项目属性再次 Apply 时只更新继承项。临时调试模式可强制启用或停用预览，退出后恢复场景选择。
 
+## 房间里的薄墙和门洞
+
+在 **项目属性 → Render → SDFGI** 设置通用值。只调一个房间时，打开对应 J3O，
+在 **SceneComposer → Scene Detail → WorldSetting → SDFGI** 勾选要覆盖的行。
+开启 **GPU near field**，关闭 **Shared voxelization**，可从下列设置开始对照。
+
+| 选项 | 房间示例 | 作用 |
+|---|---:|---|
+| Probe spacing | 1 | 相邻探针相距 1 个世界单位。Normal bias 仍按探针间距计算 |
+| Min cell size | 0.125 | 最近一级每格的世界边长，每个探针间距有 8 格 |
+| GPU grid size | 128 | 独立 GPU 近、中两级每轴各 128 格，覆盖边长分别约 16 和 32 个世界单位 |
+
+点击 **Apply** 后等待网格重建，按 **Ctrl+S** 保存场景。用 **Visualize → SDFGI →
+GPU near field distance cells** 检查门洞，再看 **Coverage** 和 **Indirect light**。
+**Visibility cells** 显示独立的遮挡网格，调节距离场分辨率不会改变该图的格数。
+要恢复项目设置，取消相应行的左侧勾选并应用。
+
+保持间距 1 时，默认自动格长为 0.25，64 格覆盖约 16 个世界单位。改用上表的
+128 格和 0.125 格长能在相同覆盖范围内细分几何。仅把 64 改为 128 会扩大范围，
+格长保持原值。仅缩小格长会缩短覆盖距离，部分探针可能失去有效追踪数据。
+从 64³ 到 128³，每级体素数增至 8 倍，距离纹理和生成用的缓冲区需要更多显存。
+重点比较首次生成、跨格移动和快速转向时的 GPU 耗时，帧率变化需在目标设备上实测。
+
+共享体素化生效时，近景距离场固定每轴 64 格，格长为探针间距的一半。面板停用
+上述两项距离场设置并保留原值，取消共享后恢复。纯 CPU 模式可调格长，每轴固定
+64 格。GPU 模式下的 CPU 远景和回退网格也固定每轴 64 格，按覆盖范围调整格长。
+
 ## 调试
 
 | Visualize → SDFGI | 行为 |
@@ -95,7 +124,11 @@ if (gi != null) {
 | Probe positions and offsets | 正常探针按级联着色，橙色表示重定位，白色标记初始位置，红色表示无效 |
 | Irradiance spheres | 检查各方向存储的辐照度除以 π 的结果 |
 | Distance moment spheres | 红、绿、蓝依次表示平均距离、标准差、二阶矩，按六格追踪范围归一化 |
-| Voxel cells | 查看实际占用的体素格。蓝、黄、紫分别表示由近至远的级联 |
+| Visibility cells | 查看遮挡格子的占用情况。青、黄、紫从近到远。关闭 Voxel visibility 时也能单独查看 |
+| GPU near field distance cells | 开启 GPU near field 后查看两级距离纹理。青、黄代表近、中两级。显示距离不超过半个体对角线的格子，距离越大颜色越浅 |
+| GPU mesh albedo | 开启 GPU near field 并关闭 Near surface cards 后查看网格提供的反射颜色。洋红色表示没有匹配到有效三角形 |
+| GPU mesh world normals | 同上，显示三角形世界法线。RGB 对应 XYZ，分量从 -1 至 1 映射到 0 至 1 |
+| GPU mesh emission | 同上，显示自发光。每个通道按 `L / (1 + L)` 压缩，黑色表示没有自发光 |
 | Freeze probe updates | 固定探针位置与历史，相机仍可移动 |
 | Reset history | 下一次未冻结的更新重新积累历史 |
 
@@ -137,6 +170,19 @@ if (gi != null) {
 数组的可见模型，保留源资产。工具栏状态会提示活跃、等待、失败和超预算的数量。
 清空索引路径并应用可恢复使用场景内嵌数据。
 
+## 旋转方向光时加快间接光刷新
+
+在 **Lit** 视图解除 **Freeze probe updates**，固定相机，选择 **Indirect light**。
+转动方向光时，当前帧会读取新方向。每级有 16³ 个探针，受 **Probes per frame**
+限制，未轮到的探针仍显示上次的结果。引擎会在预算内优先更新可能影响视野的探针，
+连续旋转时保留遍历进度。停转后继续分批更新，补齐交错射线的两组样本。
+
+先将 **GPU target (ms)** 设为 0，避免自动缩减探针预算。可将 **Probes per frame**
+从 256 提到 512，同时将 **Rays per probe** 从 64 降至 32。两组每帧最多均为
+16,384 条主射线。第二组每帧覆盖更多探针，单个探针可能更嘈杂，更新和写回的
+开销也可能增加。**Hysteresis** 只控制可复用历史的权重，调低它不会增加每帧
+刷新的探针数。设为 0 会关闭历史融合与交错采样。对照后恢复原参数并应用。
+
 ## 预算
 
 | 项目选项 | 默认值 | 调整方法 |
@@ -144,13 +190,15 @@ if (gi != null) {
 | Enable SDFGI | 关 | 缺少项目文件时也保持关闭 |
 | Half resolution | 关 | 仅减半延迟接收的采样宽高。Forward、调试图或缺少两个额外纹理单元时使用全分辨率 |
 | Probe spacing | 1 | 最近一级的探针间距，世界单位。室内优先保持细网格，室外可按资产尺寸放大 |
+| Min cell size | 0 | 0 自动计算，手动范围 0.015625 至 64 个世界单位。自动时独立 GPU 格长取 0.25 并限制在探针间距的 1/8 至 1/4 之间，CPU 取间距的一半 |
+| GPU grid size | 64 | 独立 GPU 近景每轴可选 64 或 128 格。共享体素化和 CPU 固定 64 格 |
 | Cascades | 3 | 每级间距翻倍，增加覆盖距离 |
 | Probes per frame | 256 | 每帧探针更新预算，减小会延长收敛时间 |
 | GPU target (ms) | 0 | `sdfgi.gpuTargetMs` 为 0 时关闭自动调整。大于 0 时以距离场和追踪更新的 GPU 耗时为目标调节探针更新数，每帧探针数仍为上限。最大可填 16 毫秒，不含屏幕采样或整帧开销 |
 | Rays per probe | 64 | 减小可降低追踪开销，也会增加噪声 |
 | Max trace steps | 32 | 步数上限过低可能错过表面 |
 | Intensity | 1 | 间接光增益，0 暂停效果 |
-| Hysteresis | 0.9 | 历史权重越大，光照变化后的残留时间越长 |
+| Hysteresis | 0.9 | 历史权重越大，连续采样结果越平滑。光源版本变化时，轮到更新的探针会丢弃失效的旧历史 |
 | Normal bias | 0.2 | 按探针间距计的法线偏移，过大可能漏光 |
 | World index | 空 | 可选的 `sdfgi.worldIndex` 代理索引键 |
 | Proxy budget (MiB) | 128 | `sdfgi.streamMiB` 控制代理的 CPU 预留预算，范围 8 至 4096 MiB，另计 GPU 和可见模型 |

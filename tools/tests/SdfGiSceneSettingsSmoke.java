@@ -11,6 +11,7 @@ import java.awt.Component;
 import java.io.ByteArrayOutputStream;
 import java.util.Properties;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 
@@ -67,11 +68,30 @@ public final class SdfGiSceneSettingsSmoke {
         check("0,5".equals(spacing.getText()), "Asynchronous defaults replaced local edit");
         ((JCheckBox) component(fields, "override.sdfgi.enabled")).doClick();
         ((JCheckBox) component(fields, "sdfgi.enabled")).doClick();
+        JTextField pitch = (JTextField) component(fields, "sdfgi.minCellSize");
+        JComboBox<?> grid = (JComboBox<?>) component(fields, "sdfgi.gpuGridSize");
+        ((JCheckBox) component(fields, "override.sdfgi.minCellSize")).doClick();
+        ((JCheckBox) component(fields, "override.sdfgi.gpuGridSize")).doClick();
+        check(pitch.isEnabled() && !grid.isEnabled(), "CPU layout");
+        pitch.setText("0,0625");
+        project.setGpuDistanceField(true);
+        fields.setProjectDefaults(project);
+        check(grid.isEnabled() && "64".equals(grid.getSelectedItem()), "Inherited GPU mode");
+        grid.setSelectedItem("128");
+        project.setVoxelOcclusion(true);
+        project.setSharedVoxelization(true);
+        fields.setProjectDefaults(project);
+        check(!grid.isEnabled() && !pitch.isEnabled(), "Shared layout");
+        project.setSharedVoxelization(false);
+        fields.setProjectDefaults(project);
+        check(grid.isEnabled() && pitch.isEnabled(), "Independent layout");
         result.putAll(fields.snapshot());
-        check(result.size() == 2 && "0.5".equals(result.getProperty(key))
+        check(result.size() == 4 && "0.5".equals(result.getProperty(key))
+                && "0.0625".equals(result.getProperty("sdfgi.minCellSize"))
+                && "128".equals(result.getProperty("sdfgi.gpuGridSize"))
                 && "false".equals(result.getProperty("sdfgi.enabled")), "Overrides were not sparse");
         local.doClick();
-        check("8.0".equals(spacing.getText()) && fields.snapshot().size() == 1, "Restore single value");
+        check("8.0".equals(spacing.getText()) && fields.snapshot().size() == 3, "Restore single value");
         Properties all = new Properties();
         project.writeTo(all);
         fields.load(all, false);

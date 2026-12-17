@@ -1,3 +1,35 @@
+## 2026-12-17 SDFGI distance-field controls and near-field inspection
+
+Use this SDK change on master (based on `337e7f18ffce`) with engine
+`dev_feature_opt_sdfgi` at `2bd4ae88fdc8`, including the Cells, Voxelize,
+Distance and Update resources. The user owns SDK builds. No SDK build or
+launch was performed.
+
+Project Properties → Render → SDFGI and WorldSetting → SDFGI both expose
+Min cell size (`sdfgi.minCellSize`, 0 for automatic sizing) and GPU grid size
+(`sdfgi.gpuGridSize`, 64 or 128 per axis, default 64). CPU grids stay at 64.
+Active shared voxelization locks both controls to its fixed layout and retains
+the requested values. Clear a scene override and apply to inherit that value
+again. Save the J3O to keep checked overrides. Try spacing 1, 128 and 0.125
+with GPU near field and Voxel visibility enabled, Near surface cards and
+Shared voxelization disabled in the small room. No rebake for these changes.
+
+Visualize → SDFGI separates Visibility cells (8) from GPU near field
+distance cells (9). With GPU near field on and Near surface cards off,
+modes 10–12 display mesh albedo, encoded world normals and compressed
+emission. They read the live GPU distance rings and triangle records.
+The viewer reports unavailable settings without changing the project.
+Restore Use scene / project settings to leave diagnostics.
+
+Independent Java 25 SdfGiSettingsSmoke and SdfGiSceneSettingsSmoke passed
+with en-US and zh-CN settings, including project file round trips,
+conditional controls, J3O persistence and undo/redo. SdfGiPreviewSmoke ran
+on OpenGL 4.3 AWT and Vulkan AWT at 1600×900, using a generated box.
+Checked both 64 and 128, shared fallback to 64, menu dispatch, distance
+overlays, mesh attributes and restoration. Full IDE interaction remains
+untested. The paired engine handoff records separate scene replays,
+performance and remaining shadow issues.
+
 ## 2026-12-17 Scene Detail grouping and SDFGI preview resources
 
 Local implementation pair: SDK `master` at `b00c46ba7d2d` and engine

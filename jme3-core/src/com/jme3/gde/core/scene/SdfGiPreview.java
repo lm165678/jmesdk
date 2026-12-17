@@ -28,8 +28,11 @@ import javax.swing.event.SwingPropertyChangeSupport;
  * preview.setMode(SdfGiPreview.Mode.VISIBILITY);
  * // Forward 和 Deferred 均可查看探针球，使用 POSITIONS、IRRADIANCE 或 MOMENTS。
  * preview.setMode(SdfGiPreview.Mode.IRRADIANCE);
- * // 查看实际体素单元，切回 PROJECT 恢复场景配置。
+ * // 查看遮挡格子。先在 WorldSetting → SDFGI 启用 GPU near field，再看距离场。
  * preview.setMode(SdfGiPreview.Mode.VOXELS);
+ * preview.setMode(SdfGiPreview.Mode.GPU_DISTANCE);
+ * // 关闭 Near surface cards 后用 MESH_ALBEDO、MESH_NORMAL、MESH_EMISSION 检查网格属性。
+ * preview.setMode(SdfGiPreview.Mode.MESH_ALBEDO);
  * preview.setFrozen(false);
  * preview.resetHistory();
  * // 第四步：恢复场景配置，未覆盖的字段继承项目设置。所有可视化操作均不写项目或场景。
@@ -40,7 +43,8 @@ public final class SdfGiPreview {
     /** PROJECT follows the scene over Render → SDFGI. OFF disables the preview. Other modes force it on. */
     public enum Mode {
         PROJECT(0), OFF(0), LIGHTING(0), INDIRECT(1), CASCADES(2), VISIBILITY(3), COVERAGE(4),
-        POSITIONS(5), IRRADIANCE(6), MOMENTS(7), VOXELS(8);
+        POSITIONS(5), IRRADIANCE(6), MOMENTS(7), VOXELS(8),
+        GPU_DISTANCE(9), MESH_ALBEDO(10), MESH_NORMAL(11), MESH_EMISSION(12);
 
         private final int debug;
 

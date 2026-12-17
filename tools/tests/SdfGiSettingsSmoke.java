@@ -13,6 +13,7 @@ import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 
@@ -37,6 +38,7 @@ public final class SdfGiSettingsSmoke {
                 && settings.isVoxelOcclusion() && settings.isSharedVoxelization()
                 && settings.getWorldIndex().equals("GI/City,2.j3o") && settings.getStreamMiB() == 192
                 && settings.getGpuTargetMs() == 1.25f
+                && settings.getMinCellSize() == 0.125f && settings.getGpuGridSize() == 128
                 && settings.getMaxProbesPerFrame() == 47 && settings.getProbeCascades() == 2
                 && settings.getBaseProbeSpacing() == 1.25f && settings.getIntensity() == 3.5f
                 && settings.getNormalBias() == 0.3f && settings.getHysteresis() == 0.6f
@@ -59,8 +61,11 @@ public final class SdfGiSettingsSmoke {
                 && fields.snapshot().isFarField() && fields.snapshot().isSurfaceCards()
                 && !fields.snapshot().isGpuDistanceField() && !fields.snapshot().isVoxelOcclusion()
                 && !fields.snapshot().isSharedVoxelization()
+                && fields.snapshot().getMinCellSize() == 0f && fields.snapshot().getGpuGridSize() == 64
                 && validations.get() == 0, "Invalid project defaults");
         JButton restore = null;
+        JTextField pitch = null;
+        JComboBox<?> grid = null;
         var options = new HashMap<String, JCheckBox>();
         for (var component : fields.getComponents()) {
             if (component instanceof JCheckBox enabled) {
@@ -70,9 +75,17 @@ public final class SdfGiSettingsSmoke {
                 }
             } else if (component instanceof JButton button) {
                 restore = button;
+            } else if (component instanceof JComboBox<?> choice) {
+                grid = choice;
+                check(choice.isEnabled() && choice.getItemCount() == 2, "GPU grid choices");
+                choice.setSelectedItem("128");
             } else if (component instanceof JTextField field) {
+                if ("minCellSize".equals(field.getName())) {
+                    pitch = field;
+                }
                 field.setText(switch (field.getName()) {
                     case "spacing" -> "1.25";
+                    case "minCellSize" -> "0,125";
                     case "cascades" -> "2";
                     case "rays" -> "42";
                     case "probes" -> "47";
@@ -98,11 +111,14 @@ public final class SdfGiSettingsSmoke {
         JCheckBox shared = options.get("sharedVoxelization");
         check(shared.isEnabled(), "Sharing is unavailable for mesh surfaces");
         shared.doClick();
+        check(!pitch.isEnabled() && !grid.isEnabled(), "Shared grids must keep their fixed layout");
         options.get("surfaceCards").doClick();
         check(shared.isEnabled() && shared.isSelected(), "Card switch affected sharing");
         for (String required : new String[]{"gpuDistanceField", "voxelOcclusion"}) {
             options.get(required).doClick();
             check(!shared.isEnabled() && shared.isSelected(), "Missing prerequisite " + required);
+            check(pitch.isEnabled() && grid.isEnabled() == options.get("gpuDistanceField").isSelected(),
+                    "Independent layout disabled for " + required);
             options.get(required).doClick();
             check(shared.isEnabled() && shared.isSelected(), "Lost sharing choice after " + required);
         }

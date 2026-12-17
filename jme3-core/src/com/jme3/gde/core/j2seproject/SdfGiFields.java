@@ -8,6 +8,8 @@ import java.awt.Insets;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
@@ -21,9 +23,11 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * <pre>
  * 第一步：在项目属性 → Render → SDFGI 勾选启用。默认使用烘焙 SDF 和表面卡片。
  * 第二步：调整探针间距和级联数，用每帧探针数、每探针射线数和最大步数控制追踪量。
+ * 例如间距为 1 时，将 Min cell size 设为 0.125，GPU grid size 选 128，开启 GPU near field。
+ * 启用共享体素化时这两项暂停生效。取消共享可恢复设置，填 0 和选 64 可恢复默认值。
  * 如需降低屏幕采样成本，勾选 Half resolution。取消勾选恢复全分辨率。
  * 近景选择 GPU 后可继续用六向卡片，也可取消卡片改用网格材质色。远景由 CPU 和卡片负责。
- * 通过 Voxel visibility 比较体素和切比雪夫遮挡，Visualize → SDFGI → Voxel cells 查看单元。
+ * 通过 Voxel visibility 比较体素和切比雪夫遮挡，Visualize → SDFGI → Visibility cells 查看遮挡单元，GPU near field distance cells 查看近景距离格。
  * 同时勾选 GPU near field 和 Voxel visibility 后，可用 Shared voxelization 比较共享体素化效果。
  * 取消勾选后分别生成，缺少前置条件时保留选择。近景表面卡片可独立切换。
  * 需要自动调整更新量时设置 GPU target，填 0 恢复固定预算。
@@ -35,13 +39,13 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
 final class SdfGiFields extends JPanel {
     private final JCheckBox enabled = new JCheckBox(message("Render.sdfgi.enabled"));
     private final JCheckBox halfResolution = new JCheckBox(message("Render.sdfgi.half"));
-    private final JCheckBox gpuDistanceField = option("gpuDistanceField", 0, 7);
-    private final JCheckBox surfaceCards = option("surfaceCards", 2, 7);
-    private final JCheckBox farField = option("farField", 0, 8);
-    private final JCheckBox asyncFarField = option("asyncFarField", 2, 8);
-    private final JCheckBox voxelOcclusion = option("voxelOcclusion", 0, 9);
-    private final JCheckBox sdfShadows = option("sdfShadows", 2, 9);
-    private final JCheckBox sharedVoxelization = option("sharedVoxelization", 0, 10);
+    private final JCheckBox gpuDistanceField = option("gpuDistanceField", 0, 8);
+    private final JCheckBox surfaceCards = option("surfaceCards", 2, 8);
+    private final JCheckBox farField = option("farField", 0, 9);
+    private final JCheckBox asyncFarField = option("asyncFarField", 2, 9);
+    private final JCheckBox voxelOcclusion = option("voxelOcclusion", 0, 10);
+    private final JCheckBox sdfShadows = option("sdfShadows", 2, 10);
+    private final JCheckBox sharedVoxelization = option("sharedVoxelization", 0, 11);
     private final JButton defaults = new JButton(message("Render.sdfgi.defaults"));
     private final JTextField spacing = field("spacing", 0, 1);
     private final JTextField cascades = field("cascades", 0, 2);
@@ -51,9 +55,11 @@ final class SdfGiFields extends JPanel {
     private final JTextField rays = field("rays", 2, 2);
     private final JTextField steps = field("steps", 2, 3);
     private final JTextField history = field("hysteresis", 2, 4);
-    private final JTextField worldIndex = field("worldIndex", 0, 5);
-    private final JTextField streamMiB = field("streamMiB", 0, 6);
-    private final JTextField gpuTargetMs = field("gpuTargetMs", 2, 6);
+    private final JTextField minCellSize = field("minCellSize", 0, 5);
+    private final JComboBox<String> gpuGridSize = field("gpuGridSize", 2, 5, gridSizeChoice());
+    private final JTextField worldIndex = field("worldIndex", 0, 6);
+    private final JTextField streamMiB = field("streamMiB", 0, 7);
+    private final JTextField gpuTargetMs = field("gpuTargetMs", 2, 7);
     private boolean changing;
 
     SdfGiFields(Runnable validate) {
@@ -65,7 +71,7 @@ final class SdfGiFields extends JPanel {
         header.gridx = 2;
         halfResolution.setToolTipText(message("Render.sdfgi.half.tip"));
         add(halfResolution, header);
-        header.gridy = 10;
+        header.gridy = 11;
         header.anchor = GridBagConstraints.LINE_END;
         add(defaults, header);
         DocumentListener listener = new DocumentListener() {
@@ -93,6 +99,7 @@ final class SdfGiFields extends JPanel {
         }
         gpuDistanceField.addActionListener(event -> updateOptions());
         voxelOcclusion.addActionListener(event -> updateOptions());
+        sharedVoxelization.addActionListener(event -> updateOptions());
         farField.addActionListener(event -> updateOptions());
         defaults.addActionListener(event -> {
             load(new SDFGISettings());
@@ -124,11 +131,21 @@ final class SdfGiFields extends JPanel {
         sharedVoxelization.setEnabled(enabled.isEnabled() && gpuDistanceField.isSelected()
                 && voxelOcclusion.isSelected());
         asyncFarField.setEnabled(enabled.isEnabled() && farField.isSelected());
+        boolean shared = sharedVoxelization.isEnabled() && sharedVoxelization.isSelected();
+        minCellSize.setEnabled(enabled.isEnabled() && !shared);
+        gpuGridSize.setEnabled(minCellSize.isEnabled() && gpuDistanceField.isSelected());
+    }
+
+    static JComboBox<String> gridSizeChoice() {
+        return new JComboBox<>(new String[]{"64", "128"});
     }
 
     private JTextField field(String key, int column, int row) {
+        return field(key, column, row, new JTextField(7));
+    }
+
+    private <T extends JComponent> T field(String key, int column, int row, T value) {
         JLabel label = new JLabel(message("Render.sdfgi." + key));
-        JTextField value = new JTextField(7);
         label.setLabelFor(value);
         value.setName(key);
         String tip = message("Render.sdfgi." + key + ".tip");
@@ -166,6 +183,8 @@ final class SdfGiFields extends JPanel {
             sdfShadows.setSelected(settings.isSdfShadows());
             updateOptions();
             spacing.setText(Float.toString(settings.getBaseProbeSpacing()));
+            minCellSize.setText(Float.toString(settings.getMinCellSize()));
+            gpuGridSize.setSelectedItem(Integer.toString(settings.getGpuGridSize()));
             cascades.setText(Integer.toString(settings.getProbeCascades()));
             probes.setText(Integer.toString(settings.getMaxProbesPerFrame()));
             rays.setText(Integer.toString(settings.getRaysPerProbe()));
@@ -193,6 +212,8 @@ final class SdfGiFields extends JPanel {
         settings.setSharedVoxelization(sharedVoxelization.isSelected());
         settings.setSdfShadows(sdfShadows.isSelected());
         read(spacing, value -> settings.setBaseProbeSpacing(Float.parseFloat(value)));
+        read(minCellSize, value -> settings.setMinCellSize(Float.parseFloat(value)));
+        settings.setGpuGridSize(Integer.parseInt((String) gpuGridSize.getSelectedItem()));
         read(cascades, value -> settings.setProbeCascades(Integer.parseInt(value)));
         read(probes, value -> settings.setMaxProbesPerFrame(Integer.parseInt(value)));
         read(rays, value -> settings.setRaysPerProbe(Integer.parseInt(value)));
