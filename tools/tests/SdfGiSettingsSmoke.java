@@ -68,6 +68,13 @@ public final class SdfGiSettingsSmoke {
         JComboBox<?> grid = null;
         var options = new HashMap<String, JCheckBox>();
         for (var component : fields.getComponents()) {
+            var control = (javax.swing.JComponent) component;
+            String tip = control.getToolTipText();
+            check(tip != null && !tip.isBlank(), "Missing project help for " + control);
+            if (control instanceof javax.swing.JLabel label) {
+                check(tip.equals(((javax.swing.JComponent) label.getLabelFor()).getToolTipText()),
+                        "Different help on label and input for " + label.getText());
+            }
             if (component instanceof JCheckBox enabled) {
                 options.put(enabled.getName(), enabled);
                 if (!"farField".equals(enabled.getName()) && !"sharedVoxelization".equals(enabled.getName())) {
@@ -152,7 +159,9 @@ public final class SdfGiSettingsSmoke {
                     fields.snapshot();
                     throw new AssertionError("Invalid input accepted for " + field.getName());
                 } catch (IllegalArgumentException expected) {
-                    check(expected.getMessage().contains(field.getToolTipText()), "Missing range guidance");
+                    String guidance = PsoPropertiesPanelProvider.message("Render.sdfgi." + field.getName() + ".tip");
+                    check(expected.getMessage().contains(guidance) && !expected.getMessage().contains("<html>"),
+                            "Missing plain range guidance");
                 }
                 field.setText(valid);
             }

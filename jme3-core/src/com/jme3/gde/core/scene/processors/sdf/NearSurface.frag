@@ -61,6 +61,11 @@ vec3 shadeSurface(vec3 point, vec3 dir, bool fine, vec3 uv, float side, float pi
     if (dot(n, dir) > 0.0) {
         n = -n;
     }
+#ifdef SHOW_LEVELS
+    // Use the actual hit level, including any fitting of the fine grid.
+    // Avoid card and mesh lookups when only inspecting coverage.
+    vec3 albedo = fine ? vec3(0.06, 0.78, 0.90) : vec3(1.0, 0.55, 0.08);
+#else
     // The contour is half a cell in front of the surface. Look up the
     // owner near the surface itself to avoid picking the adjacent column
     // at a grazing angle. This correction is local to the editor view.
@@ -71,6 +76,7 @@ vec3 shadeSurface(vec3 point, vec3 dir, bool fine, vec3 uv, float side, float pi
     float offset;
     sdfGiRefine(point, dir, d, pitch, hit, offset);
     vec3 albedo = hit.status == SDFGI_HIT ? hit.diffuse : vec3(0.16, 0.19, 0.22);
+#endif
 #endif
     float key = max(0.0, dot(n, vec3(0.424, 0.848, 0.318)));
     float light = 0.32 + 0.55 * key + 0.13 * max(0.0, dot(n, -dir));

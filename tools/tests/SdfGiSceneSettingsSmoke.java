@@ -50,6 +50,18 @@ public final class SdfGiSceneSettingsSmoke {
         project.setBaseProbeSpacing(3f);
         fields.setProjectDefaults(project);
         fields.load(new Properties(), true);
+        Properties projectKeys = new Properties();
+        project.writeTo(projectKeys);
+        for (String property : projectKeys.stringPropertyNames()) {
+            var label = (JCheckBox) component(fields, "override." + property);
+            var input = (javax.swing.JComponent) component(fields, property);
+            String help = input.getToolTipText();
+            check(help != null && help.contains(label.getText()), "Missing value help for " + property);
+            String rowHelp = label.getToolTipText();
+            check(rowHelp.replaceAll("<[^>]*>", "").contains(help.replaceAll("<[^>]*>", ""))
+                    && rowHelp.contains("J3O"),
+                    "Missing parameter or inheritance help for " + property);
+        }
         String key = "sdfgi.baseProbeSpacing";
         JTextField spacing = (JTextField) component(fields, key);
         JCheckBox local = (JCheckBox) component(fields, "override." + key);
@@ -60,7 +72,8 @@ public final class SdfGiSceneSettingsSmoke {
             fields.snapshot();
             throw new AssertionError("Invalid spacing accepted");
         } catch (IllegalArgumentException expected) {
-            check(expected.getMessage().contains(spacing.getToolTipText()), "Missing range guidance");
+            check(expected.getMessage().contains("0.125") && !expected.getMessage().contains("<html>"),
+                    "Missing plain range guidance");
         }
         spacing.setText("0,5");
         project.setBaseProbeSpacing(8f);

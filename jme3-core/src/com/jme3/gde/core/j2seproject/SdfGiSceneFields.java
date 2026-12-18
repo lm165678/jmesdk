@@ -24,7 +24,8 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * value even if it happens to equal the current project default.
  * <pre>
  * 第一步：在 WorldSetting → SDFGI 左列勾选探针间距，右侧填入 0.5。
- * 需要更细的距离场时，单独勾选 Min cell size 并填 0.0625。GPU 近场可将 GPU grid size 设为 128。
+ * 悬停在左列可查看参数作用和继承规则，右列也会显示参数说明。
+ * 需要更细的距离场时，单独勾选 Finest cell size 并填 0.0625。GPU 近场可将 GPU grid size 设为 128。
  * 可见度与距离场分辨率可独立覆盖。距离按钮只覆盖探针间距和格长，其他值仍可继承。
  * 第二步：Apply 后保存 J3O。未勾选的值跟随项目，勾选的开关可在右列明确关闭。
  * 第三步：取消勾选并 Apply 恢复单项继承，用 Inherit all 恢复所有项目值。
@@ -37,7 +38,7 @@ public final class SdfGiSceneFields extends JPanel {
     private final JButton last = SdfGiFields.distanceButton(true);
     private boolean editable;
 
-    private record Row(JCheckBox override, JComponent value) {
+    private record Row(JCheckBox override, JComponent value, String id) {
         void showValue(String text) {
             if (value instanceof JCheckBox flag) {
                 flag.setSelected(Boolean.parseBoolean(text));
@@ -159,7 +160,7 @@ public final class SdfGiSceneFields extends JPanel {
         override.setName("override." + key);
         // A narrow Scene Detail dock must still leave space to edit the value.
         override.setMinimumSize(new Dimension(86, override.getPreferredSize().height));
-        override.setToolTipText(override.getText() + " — " + message("Render.sdfgi.override.tip"));
+        override.setToolTipText(SdfGiFields.tooltip(label, true));
         String defaultValue = project.getProperty(key);
         JComponent value;
         if ("gpuGridSize".equals(property) || "visibilityGridSize".equals(property)) {
@@ -176,8 +177,8 @@ public final class SdfGiSceneFields extends JPanel {
         value.setMinimumSize(new Dimension(56, value.getPreferredSize().height));
         value.setName(key);
         value.getAccessibleContext().setAccessibleName(override.getText());
-        value.setToolTipText(message(id + ".tip"));
-        Row row = new Row(override, value);
+        value.setToolTipText(SdfGiFields.tooltip(label, false));
+        Row row = new Row(override, value, id);
         rows.put(key, row);
         add(override, cell(0, rows.size()));
         add(value, cell(1, rows.size()));
@@ -248,7 +249,7 @@ public final class SdfGiSceneFields extends JPanel {
                 } catch (IllegalArgumentException error) {
                     row.value.requestFocusInWindow();
                     throw new IllegalArgumentException(message("Render.sdfgi.invalid",
-                            row.override.getText(), row.value.getToolTipText()), error);
+                            row.override.getText(), message(row.id + ".tip")), error);
                 }
             }
         }

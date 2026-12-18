@@ -19,6 +19,9 @@ import javax.swing.event.SwingPropertyChangeSupport;
  * Editor-only controls for the current scene's live SDFGI state. The EDT can request
  * changes and read the last reported status. The render thread owns the state,
  * the loaded scene and the project snapshot. Closing the scene discards overrides.
+ * GPU inspection uses a temporary copy of the merged settings. Changing the surface
+ * source resumes updates and rebuilds the preview field, including frozen history. Leaving inspection
+ * restores the latest scene and project settings, including edits made during inspection.
  * <pre>{@code
  * // 第一步：打开有 SDF 和表面缓存的场景，选择 Forward 或 Deferred 和 Lit。
  * SdfGiPreview preview = SceneApplication.getApplication().getSdfGiPreview();
@@ -29,12 +32,16 @@ import javax.swing.event.SwingPropertyChangeSupport;
  * preview.setMode(SdfGiPreview.Mode.VISIBILITY);
  * // Forward 和 Deferred 均可查看探针球，使用 POSITIONS、IRRADIANCE 或 MOMENTS。
  * preview.setMode(SdfGiPreview.Mode.IRRADIANCE);
- * // 查看遮挡格子。先在 WorldSetting → SDFGI 启用 GPU near field，再看距离场。
+ * // 查看遮挡格子和近景距离格。距离视图会按需临时启用 GPU 近景。
  * preview.setMode(SdfGiPreview.Mode.VOXELS);
  * preview.setMode(SdfGiPreview.Mode.GPU_DISTANCE);
- * // 在 SDK 中查看带表面颜色的连续距离场。切回 PROJECT 后不再渲染该视图。
+ * // 查看连续表面实际命中的 GPU 级别。青色为精细级，橙色为粗级，未命中时显示深灰。
+ * preview.setMode(SdfGiPreview.Mode.GPU_FIELD_LEVELS);
+ * // 对比连续距离场的网格颜色和烘焙卡片颜色。灰蓝色代表未匹配到表面。
  * preview.setMode(SdfGiPreview.Mode.GPU_SURFACE);
- * // 关闭 Near surface cards 后用 MESH_ALBEDO、MESH_NORMAL、MESH_EMISSION 检查网格属性。
+ * preview.setMode(SdfGiPreview.Mode.GPU_CARD_SURFACE);
+ * // 选择 MESH_ALBEDO、MESH_NORMAL 或 MESH_EMISSION 会临时使用网格属性。
+ * // 切换数据源会解除冻结并重建探针历史。退出调试后恢复原配置。
  * preview.setMode(SdfGiPreview.Mode.MESH_ALBEDO);
  * preview.setFrozen(false);
  * preview.resetHistory();
@@ -47,16 +54,36 @@ public final class SdfGiPreview {
     public enum Mode {
         PROJECT(0), OFF(0), LIGHTING(0), INDIRECT(1), CASCADES(2), VISIBILITY(3), COVERAGE(4),
         POSITIONS(5), IRRADIANCE(6), MOMENTS(7), VOXELS(8),
-        GPU_DISTANCE(9), GPU_SURFACE(9), MESH_ALBEDO(10), MESH_NORMAL(11), MESH_EMISSION(12);
+        GPU_DISTANCE(9), GPU_FIELD_LEVELS(9), GPU_SURFACE(9), GPU_CARD_SURFACE(9),
+        MESH_ALBEDO(10), MESH_NORMAL(11), MESH_EMISSION(12);
 
         private final int debug;
 
         Mode(int debug) {
             this.debug = debug;
         }
+
+        private boolean continuousSurface() {
+            return this == GPU_SURFACE || this == GPU_CARD_SURFACE || this == GPU_FIELD_LEVELS;
+        }
+
+        private SDFGISettings previewSettings(SDFGISettings source) {
+            SDFGISettings active = new SDFGISettings(source);
+            active.setEnabled(true);
+            // Zero gain releases the field, so there would be no cells to inspect.
+            if (debug >= 8 && active.getIntensity() == 0f) {
+                active.setIntensity(1f);
+            }
+            if (debug >= 9) {
+                active.setGpuDistanceField(true);
+                if (this != GPU_DISTANCE && this != GPU_FIELD_LEVELS) {
+                    active.setSurfaceCards(this == GPU_CARD_SURFACE);
+                }
+            }
+            return active;
+        }
     }
 
-    private Material surface;
     private volatile Mode mode = Mode.PROJECT;
     private volatile boolean frozen;
     private final AtomicBoolean reset = new AtomicBoolean();
@@ -70,6 +97,7 @@ public final class SdfGiPreview {
     private long revision;
     private SDFGISettings effective;
     private SDFGISettings applied;
+    private Mode appliedMode;
     private SDFGIAppState state;
     private AppStateManager manager;
 
@@ -194,29 +222,37 @@ public final class SdfGiPreview {
             status = "Select the Lit view";
             return;
         }
-        if (state == null || applied != effective) {
-            SDFGISettings active = new SDFGISettings(effective);
-            active.setEnabled(true);
+        if (state == null || applied != effective || appliedMode != selection) {
+            SDFGISettings active = selection.previewSettings(effective);
             if (state == null) {
                 state = new SDFGIAppState(root, view, active);
                 manager = states;
                 manager.attach(state);
             } else {
+                if (frozen && state.isFrozen()) {
+                    SDFGISettings previous = state.getEffectiveSettings();
+                    // A source switch discards the old grid. Freezing the first rebuild
+                    // frame would leave only the first batch of cards resident.
+                    if (previous.isGpuDistanceField() != active.isGpuDistanceField()
+                            || previous.isSurfaceCards() != active.isSurfaceCards()) {
+                        frozen = false;
+                    }
+                }
                 state.setSettings(active);
             }
+            // A debug material holds references to its field textures and surface buffer.
+            if (selection.continuousSurface()) {
+                Material material = new Material(states.getApplication().getAssetManager(),
+                        "com/jme3/gde/core/scene/processors/sdf/NearSurface.j3md");
+                material.setBoolean("ShowLevels", selection == Mode.GPU_FIELD_LEVELS);
+                state.setDistanceDebugMaterial(material);
+            } else {
+                state.setDistanceDebugMaterial(null);
+            }
             applied = effective;
+            appliedMode = selection;
         }
         state.setEnabled(true);
-        if (selection == Mode.GPU_SURFACE && effective.isGpuDistanceField()) {
-            if (surface == null) {
-                surface = new Material(states.getApplication().getAssetManager(),
-                        "com/jme3/gde/core/scene/processors/sdf/NearSurface.j3md");
-                state.setDistanceDebugMaterial(surface);
-            }
-        } else if (surface != null) {
-            state.setDistanceDebugMaterial(null);
-            surface = null;
-        }
         state.setDebugMode(selection.debug);
         state.setFrozen(frozen);
         if (reset.getAndSet(false)) {
@@ -238,7 +274,7 @@ public final class SdfGiPreview {
             // Drop bindings before a final Vulkan viewer close. AppState cleanup is deferred.
             state.setEnabled(false);
             state.setDistanceDebugMaterial(null);
-            surface = null;
+            appliedMode = null;
             manager.detach(state);
             manager = null;
             state = null;

@@ -1,5 +1,6 @@
 MaterialDef SDFGI continuous surface preview {
     MaterialParameters {
+        Boolean ShowLevels
         Boolean NearOnly
         Boolean MeshSurface
         Matrix4 Inverse
@@ -24,6 +25,7 @@ MaterialDef SDFGI continuous surface preview {
         VertexShader GLSL430: Common/MatDefs/SdfGi/Cells.vert
         FragmentShader GLSL430: com/jme3/gde/core/scene/processors/sdf/NearSurface.frag
         Defines {
+            SHOW_LEVELS : ShowLevels
             NEAR_ONLY : NearOnly
             MESH_SURFACE : MeshSurface
         }

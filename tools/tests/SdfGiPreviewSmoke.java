@@ -272,6 +272,13 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
                     preview.setMode(Mode.GPU_DISTANCE);
                 }
                 case 33 -> {
+                    preview.setFrozen(true);
+                    preview.setMode(Mode.GPU_SURFACE);
+                }
+                case 34 -> preview.setMode(Mode.GPU_CARD_SURFACE);
+                case 35 -> preview.setMode(Mode.GPU_FIELD_LEVELS);
+                case 36 -> preview.setMode(Mode.PROJECT);
+                case 37 -> {
                     project.setGpuDistanceField(true);
                     preview.setMode(Mode.PROJECT);
                     viewPort.setRenderPath(RenderPath.TiledDeferredGPU);
@@ -376,11 +383,35 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
                 }
             } else if (frame == 30) {
                 check(center() != distanceSample, "GPU distance ignored a subcell move");
-            } else if (frame == 31 || frame == 32) {
+            } else if (frame >= 31 && frame <= 34) {
                 checkDebug(0);
-                String hint = frame == 31 ? "Disable Near surface cards" : "Enable GPU near field";
-                check(preview.getStatus().contains(hint), "Missing diagnostic hint");
-            } else if (frame >= 33) {
+                checkNearField(128, 0.125f);
+                boolean cards = frame == 32 || frame == 34;
+                check(preview.getStatus().contains(cards ? "GPU/cards" : "GPU/mesh"), "Wrong debug source");
+                check(preview.getProjectDefaults().isSurfaceCards()
+                        && preview.getProjectDefaults().isGpuDistanceField() == (frame == 31),
+                        "Debugging edited project defaults");
+                if (frame == 34) {
+                    check(!preview.isFrozen(), "Card streaming stuck on first frame after switching sources");
+                }
+                if (frame == 31) {
+                    checkCenter(128, 128, 255);
+                } else {
+                    check(center() != original, "Missing temporary GPU view");
+                }
+            } else if (frame == 35) {
+                checkNearField(128, 0.125f);
+                check(preview.getStatus().contains("GPU/cards"), "Level view changed surface source");
+                var pixels = readPixels();
+                int center = (1600 * 450 + 800) * 4;
+                int red = Byte.toUnsignedInt(pixels.get(center));
+                int green = Byte.toUnsignedInt(pixels.get(center + 1));
+                int blue = Byte.toUnsignedInt(pixels.get(center + 2));
+                check(blue > green && green > 2 * red && green > 50, "Missing fine GPU distance surface");
+            } else if (frame == 36) {
+                var restored = stateManager.getState(SDFGIAppState.class).getEffectiveSettings();
+                check(!restored.isGpuDistanceField() && restored.isSurfaceCards(), "CPU settings not restored");
+            } else if (frame >= 37) {
                 check(frame < 100, "GI proxy never loaded. " + preview.getStatus());
                 if (viewPort.getSdfGiLighting() != null && preview.getStatus().contains("active=1")) {
                     checkDebug(0);

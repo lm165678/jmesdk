@@ -40,7 +40,8 @@ final class EditorSdfGiPanel extends JPanel implements SceneListener {
         add(fields, BorderLayout.CENTER);
         JPanel actions = new JPanel(new GridLayout(1, 2, 4, 0));
         inherit.setMargin(new java.awt.Insets(2, 4, 2, 4));
-        inherit.setToolTipText(inherit.getText());
+        inherit.setToolTipText(EditorMessages.text("SdfGiInheritTip"));
+        apply.setToolTipText(EditorMessages.text("SdfGiApplyTip"));
         actions.add(inherit);
         actions.add(apply);
         add(actions, BorderLayout.SOUTH);

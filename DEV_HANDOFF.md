@@ -1,3 +1,37 @@
+## 2026-12-18 SDFGI preview sources, field levels and settings help
+
+Pair the SDK master implementation containing this entry with engine
+dev_feature_opt_sdfgi 1ff440817f5f. Update the engine classes and shader
+resources together. The user builds the SDK. No SDK build, launch or
+installation was performed.
+
+- Project Render and WorldSetting SDFGI controls have English and Chinese
+  names and wrapped explanations on both the label and the value. Scene
+  overrides also explain inheritance. The storage keys are unchanged.
+  Fine cascade coverage sets the first horizontal radius. GI range sets
+  the final horizontal width. Both match spacing and distance pitch.
+  Editing spacing alone preserves a manual pitch. At spacing 1 with
+  three probe cascades these distances are 8 and 64. Intensity scales
+  bounce light independently of sky occlusion until zero disables GI.
+- Visualize → SDFGI → GPU distance field cascades shows actual distance
+  hits in cyan (fine) and amber (second GPU grid). It excludes the CPU
+  far field. Probe cascades visualizes a different set of grids.
+  Mesh albedo, normals, emission and the continuous mesh surface temporarily
+  request the mesh source. The separate card surface requests baked cards.
+  Source changes can rebuild history and resume frozen updates to allow
+  card uploads. Choose Use scene / project settings to restore the
+  latest configuration and drop the diagnostic material. No debug pass
+  remains in normal lighting. The four-record smoothing is preview only.
+- Targeted Java compilation and isolated SdfGiSettingsSmoke and
+  SdfGiSceneSettingsSmoke passed in en and zh-CN, including sparse
+  overrides, undo and persistence. Native SdfGiPreviewSmoke passed on
+  OpenGL/AWT and Vulkan/AWT. In TestSDFGI2.j3o the two grid colors were
+  visible at 0.125 pitch. Mesh surface, albedo and normal views resolved.
+  The emission view was black as expected for the inspected materials.
+  Gray-blue missing card hits are still possible. The local engine
+  build/sdfgi-scroll/SDFGI-contrast.html compares the sources and coverage.
+  Next check complete user-built SDK interaction and window performance.
+
 ## 2026-12-18 SDFGI surface view, independent grids and GI controls
 
 Pair the SDK implementation containing this entry with engine

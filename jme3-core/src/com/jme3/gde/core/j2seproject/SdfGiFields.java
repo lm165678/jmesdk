@@ -24,12 +24,14 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * <pre>
  * 第一步：在项目属性 → Render → SDFGI 勾选启用。默认使用烘焙 SDF 和表面卡片。
  * 第二步：调整探针间距和级联数，用每帧探针数、每探针射线数和最大步数控制追踪量。
- * 例如间距为 1 时，将 Min cell size 设为 0.125，GPU grid size 选 128，开启 GPU near field。
+ * 将鼠标停在名称或值上可查看作用、范围和生效条件。
+ * 例如间距为 1 时，将 Finest cell size 设为 0.125，GPU grid size 选 128，开启 GPU near field。
  * 启用共享体素化时这两项暂停生效。取消共享可恢复设置，填 0 和选 64 可恢复默认值。
  * 如需降低屏幕采样成本，勾选 Half resolution。取消勾选恢复全分辨率。
  * 近景选择 GPU 后可继续用六向卡片，也可取消卡片改用网格材质色。远景由 CPU 和卡片负责。
  * 通过 Voxel visibility 比较体素和切比雪夫遮挡，Visualize → SDFGI → Visibility cells 查看遮挡单元，GPU near field distance cells 查看近景距离格。
- * 第一档距离是第 0 级探针半径，最远距离为末级宽度。修改任一项会同步间距和格长。
+ * 精细级联覆盖距离是首级水平半径，GI 范围是末级水平总宽度。两个按钮都会重算间距和格长。
+ * 例如 3 级级联、间距 1 对应半径 8、总宽 64。只改间距时保留手动指定的格长。
  * 可见度和距离场可分别选择 128 格及 64 格加速。传播填 0 可覆盖整个距离场。
  * 更新帧数和收敛帧数设为 0 恢复手动预算与历史权重。反弹次数大于 1 时会增加射线。
  * 同时勾选 GPU near field 和 Voxel visibility 后，可用 Shared voxelization 比较共享体素化效果。
@@ -41,8 +43,8 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * </pre>
  */
 final class SdfGiFields extends JPanel {
-    private final JCheckBox enabled = new JCheckBox(message("Render.sdfgi.enabled"));
-    private final JCheckBox halfResolution = new JCheckBox(message("Render.sdfgi.half"));
+    private final JCheckBox enabled = option("enabled", 0, 0);
+    private final JCheckBox halfResolution = option("half", 2, 0);
     private final JCheckBox gpuDistanceField = option("gpuDistanceField", 0, 8);
     private final JCheckBox surfaceCards = option("surfaceCards", 2, 8);
     private final JCheckBox farField = option("farField", 0, 9);
@@ -81,15 +83,11 @@ final class SdfGiFields extends JPanel {
     SdfGiFields(Runnable validate) {
         super(new GridBagLayout());
         setBorder(BorderFactory.createTitledBorder("SDFGI"));
-        GridBagConstraints header = constraints(0, 0);
-        header.gridwidth = 2;
-        add(enabled, header);
-        header.gridx = 2;
-        halfResolution.setToolTipText(message("Render.sdfgi.half.tip"));
-        add(halfResolution, header);
-        header.gridy = 11;
-        header.anchor = GridBagConstraints.LINE_END;
-        add(defaults, header);
+        GridBagConstraints reset = constraints(2, 11);
+        reset.gridwidth = 2;
+        reset.anchor = GridBagConstraints.LINE_END;
+        defaults.setToolTipText(tooltip("defaults", false));
+        add(defaults, reset);
         for (int i = 0; i < 2; i++) {
             boolean outer = i == 1;
             JButton distance = distanceButton(outer);
@@ -143,10 +141,18 @@ final class SdfGiFields extends JPanel {
         return cell;
     }
 
+    // Keep wrapping local to Swing tooltips. Validation also uses the plain bundle text.
+    static String tooltip(String key, boolean override) {
+        String id = "Render.sdfgi." + key;
+        String note = override ? "<br><br>" + message("Render.sdfgi.override.tip") : "";
+        return "<html><div style='width: 240px'><b>" + message(id) + "</b><br>"
+                + message(id + ".tip") + note + "</div></html>";
+    }
+
     private JCheckBox option(String key, int column, int row) {
         JCheckBox box = new JCheckBox(message("Render.sdfgi." + key));
         box.setName(key);
-        box.setToolTipText(message("Render.sdfgi." + key + ".tip"));
+        box.setToolTipText(tooltip(key, false));
         GridBagConstraints cell = constraints(column, row);
         cell.gridwidth = 2;
         add(box, cell);
@@ -157,13 +163,13 @@ final class SdfGiFields extends JPanel {
         String key = outer ? "maxDistance" : "cascade0Distance";
         JButton button = new JButton(message("Render.sdfgi." + key));
         button.setName(key);
-        button.setToolTipText(message("Render.sdfgi." + key + ".tip"));
+        button.setToolTipText(tooltip(key, false));
         return button;
     }
 
     static boolean changeDistance(JComponent owner, SDFGISettings settings, boolean outer) {
         String key = outer ? "maxDistance" : "cascade0Distance";
-        String value = JOptionPane.showInputDialog(owner, message("Render.sdfgi." + key + ".tip"),
+        String value = JOptionPane.showInputDialog(owner, tooltip(key, false),
                 Float.toString(outer ? settings.getMaxDistance() : settings.getCascade0Distance()));
         if (value == null) {
             return false;
@@ -223,7 +229,7 @@ final class SdfGiFields extends JPanel {
         JLabel label = new JLabel(message("Render.sdfgi." + key));
         label.setLabelFor(value);
         value.setName(key);
-        String tip = message("Render.sdfgi." + key + ".tip");
+        String tip = tooltip(key, false);
         label.setToolTipText(tip);
         value.setToolTipText(tip);
         add(label, constraints(column, row));
@@ -331,8 +337,9 @@ final class SdfGiFields extends JPanel {
             String value = field.getText().strip();
             setter.accept("worldIndex".equals(field.getName()) ? value : value.replace(',', '.'));
         } catch (IllegalArgumentException error) {
+            String id = "Render.sdfgi." + field.getName();
             throw new IllegalArgumentException(message("Render.sdfgi.invalid",
-                    message("Render.sdfgi." + field.getName()), field.getToolTipText()), error);
+                    message(id), message(id + ".tip")), error);
         }
     }
 }
