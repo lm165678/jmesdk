@@ -1,3 +1,23 @@
+## 2026-12-19 Optional cached SDFGI bounces
+
+Pair SDK master b0410498a97e with engine dev_feature_opt_sdfgi
+41765e452b3f. Refresh engine classes and shaders together. The user
+owns SDK builds. No SDK build, export, install or launch here.
+
+- Project Render and scene WorldSetting SDFGI expose Cached bounces
+  (sdfgi.cachedBounces), default off. Enable the scene override and
+  value or inherit the project setting. Apply and wait for updated
+  probe batches to propagate. In this mode count 0 uses two hits,
+  2-4 set the limit, one hit or zero strength bypasses caching. Turn
+  the value off and Apply to release cache resources and resume traced
+  continuations. Independent engine sky and occlusion fixes apply in
+  both modes.
+- Isolated javac plus English and Chinese headless project/scene
+  Swing smoke passed. On the engine's isolated TestSDFGI2 test,
+  off/on/off restored identical raw RGB after convergence. No changes
+  to scene assets or unrelated project settings. See engine handoff
+  for measurements and the pending small-spacing motion investigation.
+
 ## 2026-12-19 SDFGI linked spacing in project and scene controls
 
 Pair the SDK master implementation containing this entry with engine
