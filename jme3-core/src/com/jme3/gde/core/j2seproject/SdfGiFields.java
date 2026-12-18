@@ -33,7 +33,9 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * 精细级联覆盖距离是首级水平半径，GI 范围是末级水平总宽度。两个按钮都会重算间距和格长。
  * 例如 3 级级联、间距 1 对应半径 8、总宽 64。只改间距时保留手动指定的格长。
  * 可见度和距离场可分别选择 128 格及 64 格加速。传播填 0 可覆盖整个距离场。
- * 更新帧数和收敛帧数设为 0 恢复手动预算与历史权重。反弹次数大于 1 时会增加射线。
+ * 更新帧数和收敛帧数设为 0 恢复手动预算与历史权重。
+ * 可选：勾选 Cached bounces，设 2 至 4 次反弹，后续命中从上一批探针读取。
+ * 默认关闭，取消并应用恢复原射线方案。
  * 同时勾选 GPU near field 和 Voxel visibility 后，可用 Shared voxelization 比较共享体素化效果。
  * 取消勾选后分别生成，缺少前置条件时保留选择。近景表面卡片可独立切换。
  * 需要自动调整更新量时设置 GPU target，填 0 恢复固定预算。
@@ -53,6 +55,7 @@ final class SdfGiFields extends JPanel {
     private final JCheckBox sdfShadows = option("sdfShadows", 2, 10);
     private final JCheckBox sharedVoxelization = option("sharedVoxelization", 0, 11);
     private final JButton defaults = new JButton(message("Render.sdfgi.defaults"));
+    private final JCheckBox cachedBounces = option("cachedBounces", 2, 18);
     private final JCheckBox linkProbeSpacing = option("linkProbeSpacing", 0, 18);
     private final SpacingField spacing = field("spacing", 0, 1, new SpacingField());
     private final JButton[] distances = {distanceButton(false), distanceButton(true)};
@@ -335,6 +338,7 @@ final class SdfGiFields extends JPanel {
             propagationCells.setText(String.valueOf(settings.getPropagationCells()));
             useOcclusion.setSelected(settings.isUseOcclusion());
             readSkyLight.setSelected(settings.isReadSkyLight());
+            cachedBounces.setSelected(settings.isCachedBounces());
             bounceCount.setText(String.valueOf(settings.getBounceCount()));
             bounceFeedback.setText(String.valueOf(settings.getBounceFeedback()));
             probeBias.setText(String.valueOf(settings.getProbeBias()));
@@ -370,6 +374,7 @@ final class SdfGiFields extends JPanel {
         read(propagationCells, value -> settings.setPropagationCells(Integer.parseInt(value)));
         settings.setUseOcclusion(useOcclusion.isSelected());
         settings.setReadSkyLight(readSkyLight.isSelected());
+        settings.setCachedBounces(cachedBounces.isSelected());
         read(bounceCount, value -> settings.setBounceCount(Integer.parseInt(value)));
         read(bounceFeedback, value -> settings.setBounceFeedback(Float.parseFloat(value)));
         read(probeBias, value -> settings.setProbeBias(Float.parseFloat(value)));

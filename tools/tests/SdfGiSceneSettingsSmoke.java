@@ -62,6 +62,15 @@ public final class SdfGiSceneSettingsSmoke {
                     && rowHelp.contains("J3O"),
                     "Missing parameter or inheritance help for " + property);
         }
+        String cache = "sdfgi.cachedBounces";
+        JCheckBox cacheOverride = (JCheckBox) component(fields, "override." + cache);
+        JCheckBox cacheValue = (JCheckBox) component(fields, cache);
+        check(!cacheValue.isEnabled() && !cacheValue.isSelected(), "Wrong cache default");
+        cacheOverride.doClick();
+        cacheValue.doClick();
+        check("true".equals(fields.snapshot().getProperty(cache)), "Cache override missing");
+        cacheOverride.doClick();
+        check(!fields.snapshot().containsKey(cache) && !cacheValue.isSelected(), "Restore cache inheritance");
         String key = "sdfgi.baseProbeSpacing";
         JTextField spacing = (JTextField) component(fields, key);
         JCheckBox local = (JCheckBox) component(fields, "override." + key);

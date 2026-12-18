@@ -57,6 +57,7 @@ public final class SdfGiSettingsSmoke {
         AtomicInteger validations = new AtomicInteger();
         SdfGiFields fields = new SdfGiFields(validations::incrementAndGet);
         fields.load(SDFGISettings.fromProperties(properties));
+        check(!fields.snapshot().isCachedBounces(), "Cached bounces enabled by default");
         check(!fields.snapshot().isEnabled() && !fields.snapshot().isHalfResolution()
                 && fields.snapshot().isFarField() && fields.snapshot().isSurfaceCards()
                 && !fields.snapshot().isGpuDistanceField() && !fields.snapshot().isVoxelOcclusion()
@@ -124,6 +125,7 @@ public final class SdfGiSettingsSmoke {
         check(validations.get() >= 11, "Text changes did not trigger validation");
         fields.snapshot().writeTo(properties);
         fields.load(SDFGISettings.fromProperties(properties));
+        check(fields.snapshot().isCachedBounces(), "Cached bounces lost on reload");
         check(fields.snapshot().getIntensity() == 3.5f, "Edited value did not reload");
         SDFGISettings active = fields.snapshot();
         check(active.isGpuDistanceField() && !active.isSurfaceCards() && active.isFarField()
@@ -158,6 +160,7 @@ public final class SdfGiSettingsSmoke {
         fields.setEditable(true);
         fields.snapshot().writeTo(properties);
         fields.load(SDFGISettings.fromProperties(properties));
+        check(fields.snapshot().isCachedBounces(), "Cached bounces lost on reload");
         check(shared.isEnabled() && shared.isSelected(), "Sharing did not reload");
         for (var component : fields.getComponents()) {
             if (component instanceof JTextField field) {

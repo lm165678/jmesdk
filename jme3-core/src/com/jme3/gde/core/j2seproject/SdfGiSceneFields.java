@@ -27,6 +27,7 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * 悬停在左列可查看参数作用和继承规则，右列也会显示参数说明。
  * 需要更细的距离场时，单独勾选 Finest cell size 并填 0.0625。GPU 近场可将 GPU grid size 设为 128。
  * 可见度与距离场分辨率可独立覆盖。距离按钮只覆盖探针间距和格长，其他值仍可继承。
+ * 如要单独启用缓存反弹，勾选 Cached bounces 的覆盖和值，设置反弹次数 2 至 4。
  * 第二步：Apply 后保存 J3O。未勾选的值跟随项目，勾选的开关可在右列明确关闭。
  * 第三步：取消勾选并 Apply 恢复单项继承，用 Inherit all 恢复所有项目值。
  * </pre>
@@ -82,6 +83,7 @@ public final class SdfGiSceneFields extends JPanel {
         row("propagationCells", "propagationCells");
         row("useOcclusion", "useOcclusion");
         row("readSkyLight", "readSkyLight");
+        row("cachedBounces", "cachedBounces");
         row("bounceCount", "bounceCount");
         row("bounceFeedback", "bounceFeedback");
         row("probeBias", "probeBias");
