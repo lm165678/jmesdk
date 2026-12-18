@@ -53,7 +53,9 @@ final class SdfGiFields extends JPanel {
     private final JCheckBox sdfShadows = option("sdfShadows", 2, 10);
     private final JCheckBox sharedVoxelization = option("sharedVoxelization", 0, 11);
     private final JButton defaults = new JButton(message("Render.sdfgi.defaults"));
-    private final JTextField spacing = field("spacing", 0, 1);
+    private final JCheckBox linkProbeSpacing = option("linkProbeSpacing", 0, 18);
+    private final SpacingField spacing = field("spacing", 0, 1, new SpacingField());
+    private final JButton[] distances = {distanceButton(false), distanceButton(true)};
     private final JTextField cascades = field("cascades", 0, 2);
     private final JTextField intensity = field("intensity", 0, 3);
     private final JTextField bias = field("normalBias", 0, 4);
@@ -90,9 +92,9 @@ final class SdfGiFields extends JPanel {
         add(defaults, reset);
         for (int i = 0; i < 2; i++) {
             boolean outer = i == 1;
-            JButton distance = distanceButton(outer);
+            JButton distance = distances[i];
             distance.addActionListener(event -> editDistance(outer));
-            GridBagConstraints cell = constraints(2 * i, 18);
+            GridBagConstraints cell = constraints(2 * i, 19);
             cell.gridwidth = 2;
             add(distance, cell);
         }
@@ -120,6 +122,10 @@ final class SdfGiFields extends JPanel {
                 input.getDocument().addDocumentListener(listener);
             }
         }
+        linkProbeSpacing.addActionListener(event -> {
+            updateOptions();
+            validate.run();
+        });
         gpuGridSize.addActionListener(event -> updateOptions());
         visibilityGridSize.addActionListener(event -> updateOptions());
         gpuDistanceField.addActionListener(event -> updateOptions());
@@ -203,9 +209,70 @@ final class SdfGiFields extends JPanel {
         }
     }
 
+    // 第一步：指定最细格长。第二步：勾选联动，间距和两个范围按钮只读。
+    // 第三步：取消勾选，恢复手动值。场景和项目都保留之前的输入。
+    static final class SpacingField extends JTextField {
+        private String manual;
+
+        SpacingField() {
+            super(7);
+        }
+
+        String manualText() {
+            return manual == null ? getText() : manual;
+        }
+
+        void loadManual(String text) {
+            if (manual == null) {
+                setText(text);
+            } else {
+                manual = text;
+            }
+        }
+
+        void display(boolean linked, String pitch) {
+            if (!linked) {
+                if (manual != null) {
+                    String value = manual;
+                    manual = null;
+                    setText(value);
+                }
+                return;
+            }
+            if (manual == null) {
+                manual = getText();
+            }
+            String value;
+            try {
+                SDFGISettings preview = new SDFGISettings();
+                preview.setMinCellSize(Float.parseFloat(pitch.strip().replace(',', '.')));
+                preview.setLinkProbeSpacing(true);
+                value = Float.toString(preview.getBaseProbeSpacing());
+            } catch (IllegalArgumentException incomplete) {
+                value = "";
+            }
+            if (!value.equals(getText())) {
+                setText(value);
+            }
+        }
+    }
+
     private void updateOptions() {
+        boolean linked = linkProbeSpacing.isSelected();
+        spacing.setEnabled(enabled.isEnabled() && !linked);
+        for (JButton distance : distances) {
+            distance.setEnabled(spacing.isEnabled());
+        }
+        if (!changing) {
+            changing = true;
+            try {
+                spacing.display(linked, minCellSize.getText());
+            } finally {
+                changing = false;
+            }
+        }
         surfaceCards.setEnabled(enabled.isEnabled() && gpuDistanceField.isSelected());
-        sharedVoxelization.setEnabled(enabled.isEnabled() && gpuDistanceField.isSelected()
+        sharedVoxelization.setEnabled(enabled.isEnabled() && !linked && gpuDistanceField.isSelected()
                 && voxelOcclusion.isSelected() && "64".equals(visibilityGridSize.getSelectedItem())
                 && cubic(yScale.getText()));
         asyncFarField.setEnabled(enabled.isEnabled() && farField.isSelected());
@@ -274,8 +341,8 @@ final class SdfGiFields extends JPanel {
             yScale.setText(String.valueOf(settings.getYScale()));
             updateFrames.setText(String.valueOf(settings.getUpdateFrames()));
             convergenceFrames.setText(String.valueOf(settings.getConvergenceFrames()));
-            updateOptions();
-            spacing.setText(Float.toString(settings.getBaseProbeSpacing()));
+            linkProbeSpacing.setSelected(settings.isLinkProbeSpacing());
+            spacing.loadManual(Float.toString(settings.getManualProbeSpacing()));
             minCellSize.setText(Float.toString(settings.getMinCellSize()));
             gpuGridSize.setSelectedItem(Integer.toString(settings.getGpuGridSize()));
             cascades.setText(Integer.toString(settings.getProbeCascades()));
@@ -291,10 +358,12 @@ final class SdfGiFields extends JPanel {
         } finally {
             changing = false;
         }
+        updateOptions();
     }
 
     SDFGISettings snapshot() {
         SDFGISettings settings = new SDFGISettings();
+        settings.setLinkProbeSpacing(linkProbeSpacing.isSelected());
         settings.setHalfJumpFlood(halfJumpFlood.isSelected());
         settings.setVisibilityGridSize(Integer.parseInt((String) visibilityGridSize.getSelectedItem()));
         settings.setHalfVisibility(halfVisibility.isSelected());
@@ -334,7 +403,7 @@ final class SdfGiFields extends JPanel {
 
     private static void read(JTextField field, java.util.function.Consumer<String> setter) {
         try {
-            String value = field.getText().strip();
+            String value = (field instanceof SpacingField input ? input.manualText() : field.getText()).strip();
             setter.accept("worldIndex".equals(field.getName()) ? value : value.replace(',', '.'));
         } catch (IllegalArgumentException error) {
             String id = "Render.sdfgi." + field.getName();

@@ -77,7 +77,8 @@ public final class SdfGiSettingsSmoke {
             }
             if (component instanceof JCheckBox enabled) {
                 options.put(enabled.getName(), enabled);
-                if (!"farField".equals(enabled.getName()) && !"sharedVoxelization".equals(enabled.getName())) {
+                if (!"farField".equals(enabled.getName()) && !"sharedVoxelization".equals(enabled.getName())
+                        && !"linkProbeSpacing".equals(enabled.getName())) {
                     enabled.doClick();
                 }
             } else if (component instanceof JButton button && button.getName() == null) {
@@ -131,6 +132,13 @@ public final class SdfGiSettingsSmoke {
         check(active.getPropagationCells() == 0 && active.getUpdateFrames() == 16
                 && active.getConvergenceFrames() == 30 && active.getBounceCount() == 2,
                 "SDFGI timing, bounce or propagation settings did not reload");
+        JCheckBox link = options.get("linkProbeSpacing");
+        link.doClick();
+        check(fields.snapshot().isLinkProbeSpacing() && fields.snapshot().getBaseProbeSpacing() == 1f,
+                "Derived project interval");
+        fields.load(fields.snapshot());
+        link.doClick();
+        check(fields.snapshot().getBaseProbeSpacing() == 1.25f, "Manual project interval lost");
         JCheckBox shared = options.get("sharedVoxelization");
         check(shared.isEnabled(), "Sharing is unavailable for mesh surfaces");
         shared.doClick();

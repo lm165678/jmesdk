@@ -1,3 +1,24 @@
+## 2026-12-19 SDFGI linked spacing in project and scene controls
+
+Pair the SDK master implementation containing this entry with engine
+dev_feature_opt_sdfgi 84335484d823. SDK baseline 1c65d00f6b5b. The
+engine settings class and shader resources must be refreshed together.
+The user owns SDK builds. No SDK build, packaging, install or launch.
+
+- Project Render and scene WorldSetting SDFGI expose the same optional
+  8 cells per probe switch, sdfgi.linkProbeSpacing. Default off. When
+  enabled, edit Finest cell size (0 uses 0.125). Show eight times that
+  value as read-only horizontal spacing, disable the manual spacing
+  override and the two distance dialogs, and suspend shared voxelization.
+  Switching off restores the stored manual interval and sharing request.
+  Scene overrides still merge with project defaults. The occlusion tip
+  explains that disabling bounced-light weights keeps sky masking.
+- Targeted javac of the two field panels and isolated headless EDT tests
+  SdfGiSettingsSmoke and SdfGiSceneSettingsSmoke passed. No scene or
+  asset edits. The engine handoff records offscreen room and Sponza
+  results. After the user's SDK build, check the toggle, inheritance,
+  save/reopen and manual restoration in the running editor.
+
 ## 2026-12-18 SDFGI preview sources, field levels and settings help
 
 Pair the SDK master implementation containing this entry with engine

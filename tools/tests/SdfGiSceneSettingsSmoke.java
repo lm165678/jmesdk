@@ -87,6 +87,18 @@ public final class SdfGiSceneSettingsSmoke {
         ((JCheckBox) component(fields, "override.sdfgi.gpuGridSize")).doClick();
         check(pitch.isEnabled() && !grid.isEnabled(), "CPU layout");
         pitch.setText("0,0625");
+        project.setLinkProbeSpacing(true);
+        fields.setProjectDefaults(project);
+        check(!spacing.isEnabled() && !local.isEnabled()
+                && !component(fields, "cascade0Distance").isEnabled()
+                && !component(fields, "maxDistance").isEnabled(), "Linked spacing still editable");
+        pitch.setText("0,25");
+        check("2.0".equals(spacing.getText()) && "0.5".equals(fields.snapshot().getProperty(key)),
+                "Derived spacing overwrote the manual scene value");
+        project.setLinkProbeSpacing(false);
+        fields.setProjectDefaults(project);
+        check(spacing.isEnabled() && "0,5".equals(spacing.getText()), "Restore manual interval");
+        pitch.setText("0,0625");
         project.setGpuDistanceField(true);
         fields.setProjectDefaults(project);
         check(grid.isEnabled() && "64".equals(grid.getSelectedItem()), "Inherited GPU mode");

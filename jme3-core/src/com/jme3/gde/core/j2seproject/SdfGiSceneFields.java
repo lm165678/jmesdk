@@ -44,6 +44,8 @@ public final class SdfGiSceneFields extends JPanel {
                 flag.setSelected(Boolean.parseBoolean(text));
             } else if (value instanceof JComboBox<?> choice) {
                 choice.setSelectedItem(text);
+            } else if (value instanceof SdfGiFields.SpacingField spacing) {
+                spacing.loadManual(text);
             } else {
                 ((JTextField) value).setText(text);
             }
@@ -56,7 +58,8 @@ public final class SdfGiSceneFields extends JPanel {
             if (value instanceof JComboBox<?> choice) {
                 return (String) choice.getSelectedItem();
             }
-            String text = ((JTextField) value).getText().strip();
+            String text = (value instanceof SdfGiFields.SpacingField spacing
+                    ? spacing.manualText() : ((JTextField) value).getText()).strip();
             return "sdfgi.worldIndex".equals(value.getName()) ? text : text.replace(',', '.');
         }
     }
@@ -68,6 +71,7 @@ public final class SdfGiSceneFields extends JPanel {
         add(new JLabel(message("Render.sdfgi.override")), cell(0, 0));
         add(new JLabel(message("Render.sdfgi.value")), cell(1, 0));
         row("enabled", "enabled");
+        row("linkProbeSpacing", "linkProbeSpacing");
         row("baseProbeSpacing", "spacing");
         row("minCellSize", "minCellSize");
         row("gpuGridSize", "gpuGridSize");
@@ -106,7 +110,7 @@ public final class SdfGiSceneFields extends JPanel {
         first.addActionListener(event -> editDistance(false));
         last.addActionListener(event -> editDistance(true));
         JTextField vertical = (JTextField) rows.get("sdfgi.yScale").value;
-        vertical.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+        var listener = new javax.swing.event.DocumentListener() {
             @Override
             public void insertUpdate(javax.swing.event.DocumentEvent event) {
                 updateGridOptions();
@@ -121,7 +125,10 @@ public final class SdfGiSceneFields extends JPanel {
             public void changedUpdate(javax.swing.event.DocumentEvent event) {
                 updateGridOptions();
             }
-        });
+        };
+        vertical.getDocument().addDocumentListener(listener);
+        JTextField pitch = (JTextField) rows.get("sdfgi.minCellSize").value;
+        pitch.getDocument().addDocumentListener(listener);
         load(new Properties(), false);
     }
 
@@ -172,7 +179,7 @@ public final class SdfGiSceneFields extends JPanel {
             flag.addActionListener(event -> updateGridOptions());
             value = flag;
         } else {
-            value = new JTextField(6);
+            value = "baseProbeSpacing".equals(property) ? new SdfGiFields.SpacingField() : new JTextField(6);
         }
         value.setMinimumSize(new Dimension(56, value.getPreferredSize().height));
         value.setName(key);
@@ -198,10 +205,17 @@ public final class SdfGiSceneFields extends JPanel {
     private void updateGridOptions() {
         boolean gpu = checked("gpuDistanceField");
         boolean fine = "128".equals(rows.get("sdfgi.visibilityGridSize").readValue());
-        boolean shared = gpu && checked("voxelOcclusion") && checked("sharedVoxelization")
+        boolean linked = checked("linkProbeSpacing");
+        Row spacing = rows.get("sdfgi.baseProbeSpacing");
+        spacing.override.setEnabled(editable && !linked);
+        spacing.value.setEnabled(editable && !linked && spacing.override.isSelected());
+        ((SdfGiFields.SpacingField) spacing.value).display(linked, rows.get("sdfgi.minCellSize").readValue());
+        Row sharing = rows.get("sdfgi.sharedVoxelization");
+        sharing.value.setEnabled(editable && !linked && sharing.override.isSelected());
+        boolean shared = !linked && gpu && checked("voxelOcclusion") && checked("sharedVoxelization")
                 && !fine && SdfGiFields.cubic(rows.get("sdfgi.yScale").readValue());
-        first.setEnabled(editable);
-        last.setEnabled(editable);
+        first.setEnabled(editable && !linked);
+        last.setEnabled(editable && !linked);
         Row jump = rows.get("sdfgi.halfJumpFlood");
         Row visibility = rows.get("sdfgi.halfVisibility");
         visibility.value.setEnabled(editable && visibility.override.isSelected() && checked("voxelOcclusion") && fine);
