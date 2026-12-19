@@ -54,7 +54,13 @@ final class AssetInspector extends JPanel {
     private final JComboBox<String> clips = new JComboBox<>();
     private final Timer animation = new Timer(50, event -> requestFrame());
     private final Runnable statusChanged;
+    private static final java.util.Set<AssetInspector> OPEN_MODELS =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
     private Selection selected;
+
+    static boolean hasModelPreview() {
+        return !OPEN_MODELS.isEmpty();
+    }
     private volatile long generation;
     private RequestProcessor.Task readTask;
     private boolean modelReady;
@@ -191,6 +197,9 @@ final class AssetInspector extends JPanel {
         }
         clear();
         selected = next;
+        if (next != null && next.kind() == AssetKind.MODEL) {
+            OPEN_MODELS.add(this);
+        }
         if (next == null) {
             return;
         }
@@ -438,6 +447,7 @@ final class AssetInspector extends JPanel {
             return;
         }
         generation++;
+        OPEN_MODELS.remove(this);
         selected = null;
         animation.stop();
         playing = false;

@@ -437,6 +437,89 @@ public final class GeneratedTextures {
                 encoder.write(image, temporary, levels));
     }
 
+    /**
+     * Publishes an existing normal DDS and its optional staged page pack on a worker.
+     * Both staged files must be siblings of the original. Close viewers first.
+     * <pre>
+     * // 第一步：在编码前记录原文件版本，并为已有 VT 准备同名临时页包。
+     * String revision = GeneratedTextures.contentRevision(dds);
+     * // 第二步：提交暂存结果。登记失败时恢复原文件。
+     * store.publishNormal(dds, staged, revision);
+     * </pre>
+     */
+    public void publishNormal(Path dds, Path staged, String revision) throws IOException {
+        synchronized (LOCK) {
+            Path file = checked(relative(dds));
+            Path pack = file.resolveSibling(file.getFileName() + ".vt");
+            Path pages = staged.resolveSibling(staged.getFileName() + ".vt");
+            boolean vt = Files.exists(pack, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            if (!file.getParent().equals(staged.getParent()) || Files.isSameFile(file, staged)
+                    || !Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    || !Files.isRegularFile(staged, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    || vt != Files.isRegularFile(pages, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    || vt && !Files.isRegularFile(pack, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    || !revision.equals(hash(file))) {
+                throw new IOException("DDS or VT changed during conversion");
+            }
+            Properties properties = read();
+            String owner = null;
+            for (String id : ids(properties)) {
+                if (relative(file).equals(properties.getProperty(id + ".output"))) {
+                    if (resolve(properties, id) == null) {
+                        throw new IOException("Managed DDS is out of date or modified");
+                    }
+                    owner = id;
+                    properties.setProperty(id + ".profile", NORMAL_PROFILE);
+                    properties.setProperty(id + ".outputHash", hash(staged));
+                    break;
+                }
+            }
+            Path backup = Files.createTempFile(file.getParent(), ".normal-backup-", ".tmp");
+            Path previous = backup.resolveSibling(backup.getFileName() + ".vt");
+            boolean backedUpPack = false;
+            boolean replaced = false;
+            boolean repacked = false;
+            boolean restored = true;
+            try {
+                Files.copy(file, backup, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+                if (vt) {
+                    Files.copy(pack, previous, StandardCopyOption.COPY_ATTRIBUTES);
+                    backedUpPack = true;
+                }
+                replace(staged, file);
+                replaced = true;
+                if (vt) {
+                    replace(pages, pack);
+                    repacked = true;
+                }
+                if (owner != null) {
+                    save(properties);
+                }
+            } catch (IOException | RuntimeException failure) {
+                restored = false;
+                if (replaced) {
+                    replace(backup, file);
+                }
+                if (repacked) {
+                    replace(previous, pack);
+                }
+                restored = true;
+                throw failure;
+            } finally {
+                if (restored) {
+                    Files.deleteIfExists(backup);
+                    if (backedUpPack) {
+                        Files.deleteIfExists(previous);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void replace(Path source, Path target) throws IOException {
+        Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    }
+
     private static boolean isCurrentProfile(String profile) {
         return NORMAL_PROFILE.equals(profile) || PROFILE.equals(profile) || PORTABLE_PROFILE.equals(profile);
     }

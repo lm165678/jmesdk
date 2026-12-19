@@ -15,7 +15,96 @@ import java.nio.file.Path;
  * activity indicator with the current mip and dimensions; the encoder has no
  * within-mip progress callback.
  */
-final class PortableModelDds {
+public final class PortableModelDds {
+    /**
+     * Rebuilds SDK DXT5 normal mips on a worker, retaining the original base blocks.
+     * The caller owns the separate staging file. Packed alpha is never discarded.
+     * <pre>
+     * // 第一步：在工作线程创建临时文件，保留原始 DDS。
+     * Path staged = Files.createTempFile(folder, ".normal-", ".dds");
+     * // 第二步：成功后再同步重建已有 VT 并发布，失败时删除临时文件。
+     * boolean changed = PortableModelDds.stageNormal(source, staged);
+     * </pre>
+     * @return false if the source already carries a JNV1 chain
+     */
+    public static boolean stageNormal(Path source, Path staged) throws IOException, InterruptedException {
+        if (Files.isSameFile(source, staged)) {
+            throw new IOException("Use a separate staging file");
+        }
+        try (var input = Files.newInputStream(source)) {
+            byte[] bytes = input.readNBytes(128);
+            ByteBuffer header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+            if (bytes.length != 128 || header.getInt(0) != 0x20534444 || header.getInt(4) != 124
+                    || header.getInt(76) != 32 || header.getInt(84) != 0x35545844
+                    || header.getInt(112) != 0 || header.getInt(24) > 1) {
+                throw new IOException("Requires a single 2D BC3/DXT5 DDS");
+            }
+            int w = header.getInt(16);
+            int h = header.getInt(12);
+            int levels = 32 - Integer.numberOfLeadingZeros(Math.max(w, h));
+            int stored = Math.max(1, header.getInt(28));
+            if (w < 1 || h < 1 || w > 16384 || h > 16384 || (long) w * h > 67108864L
+                    || levels < 2 || stored > levels) {
+                throw new IOException("Invalid or unsupported mip dimensions");
+            }
+            boolean tagged = header.getInt(32) == 0x31564e4a;
+            BufferedImage image = null;
+            byte[] base = null;
+            for (int level = 0; level < stored; level++) {
+                int width = Math.max(1, w >> level);
+                int height = Math.max(1, h >> level);
+                int size = Squish.getStorageRequirements(width, height, Squish.CompressionType.DXT5);
+                byte[] blocks = input.readNBytes(size);
+                if (blocks.length != size) {
+                    throw new IOException("Truncated DDS");
+                }
+                if (tagged && stored == levels) {
+                    continue;
+                }
+                byte[] pixels;
+                synchronized (PortableModelDds.class) {
+                    pixels = Squish.decompressImage(null, width, height, blocks, Squish.CompressionType.DXT5);
+                }
+                for (int i = 3; i < pixels.length; i += 4) {
+                    if (pixels[i] != (byte) 255) {
+                        throw new IOException("Alpha channel already in use");
+                    }
+                }
+                if (level == 0) {
+                    base = blocks;
+                    image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+                    int[] rgb = ((java.awt.image.DataBufferInt) image.getRaster().getDataBuffer()).getData();
+                    for (int i = 0; i < rgb.length; i++) {
+                        rgb[i] = (pixels[4 * i] & 255) << 16 | (pixels[4 * i + 1] & 255) << 8
+                                | (pixels[4 * i + 2] & 255);
+                    }
+                }
+            }
+            if (input.read() != -1) {
+                throw new IOException("Unexpected DDS payload");
+            }
+            if (tagged && stored == levels) {
+                return false;
+            }
+            header.putInt(8, header.getInt(8) | 0x20000);
+            header.putInt(28, levels);
+            header.putInt(32, 0x31564e4a);
+            header.putInt(108, header.getInt(108) | 0x400008);
+            try (var output = Files.newOutputStream(staged)) {
+                output.write(bytes);
+                output.write(base);
+                for (int level = 1; level < levels; level++) {
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw new InterruptedException("DDS conversion interrupted");
+                    }
+                    image = normalMip(image);
+                    output.write(compress(image));
+                }
+            }
+            return true;
+        }
+    }
+
 
     private PortableModelDds() {
     }

@@ -1275,6 +1275,13 @@ public final class AssetContentPanel extends JPanel implements org.openide.explo
             var targets = grid.getSelectedValuesList().stream()
                     .filter(entry -> !entry.file().isFolder())
                     .map(Entry::path).toList();
+            if (!targets.isEmpty() && targets.size() == grid.getSelectedValuesList().size()
+                    && targets.stream().allMatch(path -> path.toLowerCase(java.util.Locale.ROOT).endsWith(".dds"))) {
+                var owner = manager;
+                var files = grid.getSelectedValuesList().stream().map(Entry::file).toList();
+                menu.add(NormalVarianceAction.LABEL).addActionListener(event ->
+                        NormalVarianceAction.request(owner, files));
+            }
             if (!targets.isEmpty() && targets.stream().allMatch(VirtualTextureTools::supported)) {
                 var owner = manager;
                 JMenuItem build = new JMenuItem("Build virtual textures");
