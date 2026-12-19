@@ -1,3 +1,27 @@
+## 2026-12-19 Baked probe residency in SceneComposer
+
+Pair local SDK master 6b1a994e7dbb with engine dev_feature_opt_sdfgi
+49399147a2f2. Use matching engine classes and ProbeSampling.glsllib.
+The user builds the SDK. No SDK build, export, launch, install, SDFGI,
+VulkanDrv, saved project or bake changes.
+
+- WorldSetting → GI streaming → Probe mode. Full Resolution uses the
+  original baked grid and is the default, including old untagged scenes
+  except those with zero fine budget. Keep the GI/Streaming files.
+  Coarse Only uses the embedded fallback. Streaming enables independent
+  fine load/unload radii, transition distance, transition seconds and
+  fine sample budget. Atlas budget applies to all modes. Apply, then
+  save the scene to persist. Changing modes rebuilds the pool. Missing
+  bricks or insufficient space may cause coarse fallback. TestLPV used
+  one full page with 3375 samples and 128 MiB atlas in engine replay.
+- Isolated javac of the changed panel, preview and two test classes passed.
+  Standalone Swing validation and native AWT/OpenGL ProbeDisplaySmoke passed
+  with 64/512/181/64/512 markers. Updated the stale reflection signature
+  and assertions for existing light-blue coarse and green fine markers.
+  Engine tests covered serialized settings and GL/Vulkan rendering.
+  GiInspectorBakeCheck compiled only. Full IDE interactions remain to be
+  checked on the user's build. See engine handoff for measurements.
+
 ## 2026-12-19 Optional cached SDFGI bounces
 
 Pair SDK master b0410498a97e with engine dev_feature_opt_sdfgi
