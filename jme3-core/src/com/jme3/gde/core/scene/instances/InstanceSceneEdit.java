@@ -61,7 +61,7 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
                 throw rejected();
             }
         }
-        // A HISM can have thousands of siblings. Keep authored order without
+        // A clustered group can have thousands of siblings. Keep authored order without
         // doing a linear getChildIndex search for every sort comparison.
         sources = parent.getChildren().stream().filter(unique::contains).toList();
         if (sources.size() != selection.size()) {

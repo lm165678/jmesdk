@@ -44,12 +44,14 @@ import com.jme3.scene.AssetLinkNode;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.terrain.Terrain;
+import java.util.List;
 import org.openide.loaders.DataObject;
 
 /**
  * Object picking used by the scene editor's left mouse button. The controller
  * routes handle hits to the active transform tool and other clicks to selectAt.
- * E/R/T switch handles; platform Ctrl shortcuts never activate modal transforms.
+ * W/E/R switch handles. Ctrl-click toggles an object even under a handle.
+ * 第一步：点击一个物体。第二步：按住 Ctrl 点选其他物体或再次点击取消。第三步：松开 Ctrl 后可拖动手柄。
  * The secondary methods remain internal compatibility helpers for selection.
  */
 public class SelectTool extends SceneEditTool {
@@ -64,9 +66,15 @@ public class SelectTool extends SceneEditTool {
     /** Picks on press and reports an empty hit so the caller can deselect on click release. */
     public boolean selectAt(Vector2f point, com.jme3.renderer.Camera camera, JmeNode root,
             SceneComposerToolController controller) {
+        return selectAt(point, camera, root, controller, controller.isAdditiveSelection());
+    }
+
+    /** Use the modifier snapshot from the primary press, even after a focus transfer. */
+    public boolean selectAt(Vector2f point, com.jme3.renderer.Camera camera, JmeNode root,
+            SceneComposerToolController controller, boolean additive) {
         toolController = controller;
         setCamera(camera);
-        return pickSelection(point, root);
+        return pickSelection(point, root, additive);
     }
 
     private boolean wasDraggingR, wasDraggingL = false;
@@ -92,7 +100,7 @@ public class SelectTool extends SceneEditTool {
     public void actionSecondary(final Vector2f screenCoord, boolean pressed, final JmeNode rootNode, DataObject dataObject) {
         if (pressed) {
             if (!wasDraggingR && !wasDownR) {
-                pickSelection(screenCoord, rootNode);
+                pickSelection(screenCoord, rootNode, toolController.isAdditiveSelection());
             }
             wasDownR = true;
         } else {
@@ -102,7 +110,7 @@ public class SelectTool extends SceneEditTool {
         }
     }
 
-    private boolean pickSelection(Vector2f point, JmeNode root) {
+    private boolean pickSelection(Vector2f point, JmeNode root, boolean additive) {
         var collision = pickSceneSelection(camera, point, root);
         var probe = toolController.pickReflectionProbe(camera, point,
                 collision == null ? Float.POSITIVE_INFINITY : collision.getDistance());
@@ -126,37 +134,50 @@ public class SelectTool extends SceneEditTool {
         if (target != null) {
             Spatial selected = findAssetLinkNode(target);
             toolController.recordOrbitPick(selected, collision.getContactPoint());
-            boolean additive = toolController.isAdditiveSelection();
             java.awt.EventQueue.invokeLater(() -> publishSelection(root, root.getChild(selected), additive));
         }
         return false;
     }
 
+    /** Resolve the primary selection by authored spatial identity, independent of tree wrapper lifetime. */
+    public static List<Spatial> selectionAfterClick(List<Spatial> previous, Spatial hit, boolean additive) {
+        if (!additive) {
+            return List.of(hit);
+        }
+        var next = new java.util.ArrayList<>(previous);
+        if (!next.removeIf(spatial -> spatial == hit)) {
+            next.add(0, hit);
+        }
+        return List.copyOf(next);
+    }
+
     private void publishSelection(JmeNode root, AbstractSceneExplorerNode node, boolean additive) {
-        if (node == null) {
+        if (node == null || toolController.getRootNode() != root) {
             return;
         }
-        var selection = new java.util.ArrayList<AbstractSceneExplorerNode>();
-        if (additive) {
-            for (Spatial spatial : toolController.getSelectedSpatials()) {
-                var existing = root.getChild(spatial);
-                if (existing != null) {
-                    selection.add(existing);
-                }
+        var hit = node.getLookup().lookup(Spatial.class);
+        AbstractSceneExplorerNode[] nodes;
+        if (hit == null) {
+            nodes = new AbstractSceneExplorerNode[]{node};
+        } else {
+            var previous = toolController.getSelectedSpatials();
+            // Opening the scene can select its root before the first Ctrl-click.
+            if (previous.size() == 1 && previous.get(0) == root.getLookup().lookup(Spatial.class)) {
+                previous = List.of();
             }
-        }
-        if (!selection.remove(node)) {
-            selection.add(0, node);
-        }
-        var nodes = selection.toArray(AbstractSceneExplorerNode[]::new);
-        if (!com.jme3.gde.core.scene.instances.InstanceItems.compatible(
-                com.jme3.gde.core.scene.instances.InstanceSceneAction.treeSelection(nodes))) {
-            java.awt.Toolkit.getDefaultToolkit().beep();
-            return;
-        }
-        if (nodes.length == 0) {
-            toolController.setSelectedSpatials(java.util.List.of());
-            toolController.updateSelection(null);
+            var next = selectionAfterClick(previous, hit, additive);
+            if (!com.jme3.gde.core.scene.instances.InstanceItems.compatible(next)) {
+                java.awt.Toolkit.getDefaultToolkit().beep();
+                return;
+            }
+            nodes = next.stream().map(spatial -> spatial == hit ? node : root.getChild(spatial))
+                    .filter(java.util.Objects::nonNull).toArray(AbstractSceneExplorerNode[]::new);
+            // A second queued click can arrive before the global lookup change.
+            toolController.setSelectedSpatials(java.util.Arrays.stream(nodes)
+                    .map(wrapper -> wrapper.getLookup().lookup(Spatial.class)).toList());
+            if (nodes.length == 0) {
+                toolController.updateSelection(null);
+            }
         }
         SceneViewerTopComponent.findInstance().setActivatedNodes(nodes);
         SceneExplorerTopComponent.findInstance().setSelectedNode(nodes);

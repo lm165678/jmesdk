@@ -362,6 +362,10 @@ public class SceneComposerToolController extends SceneToolController {
      * @param camera
      */
     public void doEditToolActivatedPrimary(Vector2f mouseLoc, boolean pressed, Camera camera) {
+        doEditToolActivatedPrimary(mouseLoc, pressed, camera, isAdditiveSelection());
+    }
+
+    void doEditToolActivatedPrimary(Vector2f mouseLoc, boolean pressed, Camera camera, boolean toggle) {
         clearDetachedSelection();
         ShortcutManager scm = Lookup.getDefault().lookup(ShortcutManager.class);
 
@@ -371,15 +375,14 @@ public class SceneComposerToolController extends SceneToolController {
         } else if (editTool != null) {
             editTool.setCamera(camera);
             if (pressed) {
-                selectingWithPrimary = !SceneApplication.getApplication().isEditorHelpersVisible()
+                selectingWithPrimary = toggle || !SceneApplication.getApplication().isEditorHelpersVisible()
                         || editTool instanceof com.jme3.gde.scenecomposer.tools.SelectTool
                         || editTool.pickAxisMarker(camera, mouseLoc, editTool.axisPickType) == null;
             }
             if (selectingWithPrimary) {
-                com.jme3.gde.scenecomposer.tools.SelectTool selection = new com.jme3.gde.scenecomposer.tools.SelectTool();
                 if (pressed) {
-                    emptySelectionPress = selection.selectAt(mouseLoc, camera, rootNode, this)
-                            && !isAdditiveSelection();
+                    var selection = new com.jme3.gde.scenecomposer.tools.SelectTool();
+                    emptySelectionPress = selection.selectAt(mouseLoc, camera, rootNode, this, toggle) && !toggle;
                 }
             } else if (selected != null) {
                 editTool.actionPrimary(mouseLoc, pressed, rootNode, editorController.getCurrentDataObject());

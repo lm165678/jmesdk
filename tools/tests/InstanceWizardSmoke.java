@@ -86,6 +86,7 @@ public final class InstanceWizardSmoke extends SimpleApplication {
         wizard.putProperty("mainkey", new com.jme3.asset.ModelKey("props.glb"));
         panel.readSettings(wizard);
         check(!check.isSelected() && !type.isEnabled(), "opt-in default");
+        check("ClusteredInstanceNode".equals(type.getItemAt(1)), "shared scene / import label");
         check.doClick();
         type.setSelectedIndex(1);
         ((JSpinner) ((JPanel) form.getComponent(1)).getComponent(1)).setValue(19);

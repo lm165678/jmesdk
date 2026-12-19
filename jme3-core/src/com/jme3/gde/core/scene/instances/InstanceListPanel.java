@@ -25,7 +25,7 @@ import javax.swing.table.AbstractTableModel;
  * EDT inspector backed by scene-owned snapshots. Values are local to the group.
  * 第一步：在属性面板 Instance List 选择一行，双击修改位置、欧拉角（度）或缩放。
  * 第二步：Add 复制该行，Delete 键或按钮删除选中行。最后一个模板仅在本次会话保留。
- * 第三步：HISM 可修改叶容量、CPU 剔除后点击 Rebuild Tree。引擎在下一次使用树时重建。
+ * 第三步：ClusteredInstanceNode 可修改叶容量、CPU 剔除后点击 Rebuild Tree。引擎在下一次使用树时重建。
  */
 public final class InstanceListPanel extends JPanel {
     private record Row(Spatial source, String name, float[] values) {

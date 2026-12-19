@@ -12,9 +12,9 @@ import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
 
 /**
- * Shared scene/import settings. HISM uses the engine's adaptive spatial tree.
+ * Shared scene/import settings. ClusteredInstanceNode uses the engine's adaptive spatial tree.
  * 第一步：在导入窗口勾选实例化，或多选后选择 Tools / Instance。
- * 第二步：选择 InstancedNode 或 HISM，后者可设置叶容量和 CPU 剔除。
+ * 第二步：选择 InstancedNode 或 ClusteredInstanceNode，后者可设置叶容量和 CPU 剔除。
  * 第三步：确认后仅合并兼容的静态对象，未勾选时保留原始层级。
  */
 public record InstanceOptions(InstanceSceneEdit.Mode mode, int leafCapacity, boolean cpuCulling) {
@@ -31,7 +31,7 @@ public record InstanceOptions(InstanceSceneEdit.Mode mode, int leafCapacity, boo
 
     /** EDT-only form. Pass immutable settings to the scene or import owner. */
     public static final class Form extends JPanel {
-        private final JComboBox<String> type = new JComboBox<>(new String[]{"InstancedNode", "HISM (ClusteredInstancedNode)"});
+        private final JComboBox<String> type = new JComboBox<>(new String[]{"InstancedNode", text("clusteredInstances")});
         private final JSpinner capacity = new JSpinner(new SpinnerNumberModel(32, 4, 1024, 1));
         private final JCheckBox culling = new JCheckBox(text("instanceCpu"), true);
 

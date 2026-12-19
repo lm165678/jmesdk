@@ -245,8 +245,8 @@ final class PreviewMouseInput extends AwtMouseInput {
             case MouseEvent.BUTTON3 -> 1;
             default -> 0;
         };
-        MouseButtonEvent translated = new MouseButtonEvent(index, pressed,
-                pixelX(x), pixelY(source.getHeight() - y));
+        MouseButtonEvent translated = new PreviewMouseButtonEvent(index, pressed,
+                pixelX(x), pixelY(source.getHeight() - y), event.isControlDown());
         translated.setTime(System.nanoTime());
         events.add(translated);
     }

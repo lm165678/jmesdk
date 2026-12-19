@@ -174,13 +174,13 @@ public final class SceneViewerTopComponent extends TopComponent {
                 if (handleSceneEditShortcut(evt)) {
                     return;
                 }
-                // A key pressed before focus arrived may be missing from our key state.
-                // Include the AWT modifier mask.
-                if (evt.isControlDown() || evt.isAltDown() || evt.isMetaDown()) {
+                // Forward Ctrl itself for canvas input. Keep Ctrl shortcuts in NetBeans.
+                if ((evt.isControlDown() && evt.getKeyCode() != KeyEvent.VK_CONTROL)
+                        || evt.isAltDown() || evt.isMetaDown()) {
                     return;
                 }
                 SceneApplication.getApplication().enqueuePreviewTask(() -> {
-                    int code = AwtKeyInput.convertAwtKey(evt.getKeyCode());
+                    int code = previewKeyCode(evt);
                     KeyInputEvent keyEvent = new KeyInputEvent(code, evt.getKeyChar(), true, false);
                     keyEvent.setTime(evt.getWhen());
                     if (app.getActiveCameraController() != null) {
@@ -193,7 +193,7 @@ public final class SceneViewerTopComponent extends TopComponent {
             @Override
             public void keyReleased(final KeyEvent evt) {
                 SceneApplication.getApplication().enqueuePreviewTask(() -> {
-                    int code = AwtKeyInput.convertAwtKey(evt.getKeyCode());
+                    int code = previewKeyCode(evt);
                     KeyInputEvent keyEvent = new KeyInputEvent(code, evt.getKeyChar(), false, false);
                     keyEvent.setTime(evt.getWhen());
                     if (app.getActiveCameraController() != null) {
@@ -395,6 +395,13 @@ public final class SceneViewerTopComponent extends TopComponent {
         javax.swing.KeyStroke stroke = javax.swing.KeyStroke.getKeyStroke(key, modifiers);
         getInputMap(javax.swing.JComponent.WHEN_FOCUSED).put(stroke, command);
         getInputMap(javax.swing.JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(stroke, command);
+    }
+
+    private static int previewKeyCode(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.VK_CONTROL && event.getKeyLocation() == KeyEvent.KEY_LOCATION_RIGHT) {
+            return com.jme3.input.KeyInput.KEY_RCONTROL;
+        }
+        return AwtKeyInput.convertAwtKey(event.getKeyCode());
     }
 
     private boolean handleSceneEditShortcut(KeyEvent event) {

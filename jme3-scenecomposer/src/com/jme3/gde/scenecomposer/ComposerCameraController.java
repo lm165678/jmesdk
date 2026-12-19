@@ -28,6 +28,9 @@ import com.jme3.gde.core.scene.SceneApplication;
 import com.jme3.gde.core.scene.controller.AbstractCameraController;
 import com.jme3.gde.core.sceneexplorer.nodes.JmeNode;
 import com.jme3.input.event.KeyInputEvent;
+import com.jme3.input.event.MouseButtonEvent;
+import com.jme3.gde.core.scene.PreviewMouseButtonEvent;
+import java.util.ArrayDeque;
 import com.jme3.math.Vector2f;
 import com.jme3.renderer.Camera;
 
@@ -46,6 +49,7 @@ import com.jme3.renderer.Camera;
  * to frame its bounds; drags and transform handles do not trigger framing.
  * <pre>
  * 第一步：左键点击物体；按住左键拖动旋转镜头；按 Q 选择，按 W/E/R 后拖动轴只变换物体。
+ * 按住 Ctrl 点击可追加或取消选择，松开后恢复单选。Ctrl 点击物体时忽略变换轴。
  * 第二步：按住右键，移动鼠标转向，配合 WASD 漫游，Q 沿世界竖直方向上升，Z 下降，Shift 加速。
  * 第三步：松开右键停止漫游；工具栏 Help 可再次查看操作说明。
  * </pre>
@@ -57,6 +61,8 @@ public class ComposerCameraController extends AbstractCameraController {
     private float primaryStartX;
     private float primaryStartY;
     private boolean primaryOrbit;
+    private boolean primaryToggle;
+    private final ArrayDeque<MouseButtonEvent> primaryPresses = new ArrayDeque<>();
     private long lastClickTime;
     private com.jme3.scene.Spatial lastClickTarget;
     private float lastClickX;
@@ -93,7 +99,11 @@ public class ComposerCameraController extends AbstractCameraController {
     private final EditorFlyNavigation navigation = new EditorFlyNavigation();
 
     public ComposerCameraController(Camera cam, JmeNode rootNode) {
-        super(cam, SceneApplication.getApplication().getInputManager());
+        this(SceneApplication.getApplication().getInputManager(), cam);
+    }
+
+    ComposerCameraController(com.jme3.input.InputManager input, Camera cam) {
+        super(cam, input);
     }
 
     public void setToolController(SceneComposerToolController controller) {
@@ -125,6 +135,22 @@ public class ComposerCameraController extends AbstractCameraController {
     }
 
     @Override
+    public void beginInput() {
+        super.beginInput();
+        primaryPresses.clear();
+    }
+
+    @Override
+    public void onMouseButtonEvent(MouseButtonEvent event) {
+        super.onMouseButtonEvent(event);
+        // InputManager delivers all raw events before invoking mapped actions.
+        // Keep each press separate even if two clicks arrive in a single frame.
+        if (event.getButtonIndex() == 0 && event.isPressed()) {
+            primaryPresses.addLast(event);
+        }
+    }
+
+    @Override
     public void onAction(String name, boolean pressed, float tpf) {
         if ("MouseButtonRight".equals(name)) {
             if (pressed) {
@@ -149,8 +175,15 @@ public class ComposerCameraController extends AbstractCameraController {
                 overlayPressed = false;
                 return;
             }
+            if (pressed) {
+                var press = primaryPresses.pollFirst();
+                primaryStartX = press == null ? mouseX : press.getX();
+                primaryStartY = press == null ? mouseY : press.getY();
+                primaryToggle = press instanceof PreviewMouseButtonEvent awt ? awt.isControlDown()
+                        : toolController != null && toolController.isAdditiveSelection();
+            }
             if (pressed && !navigation.isFlying() && overlay != null && toolController != null) {
-                int key = overlay.hit(mouseX, mouseY);
+                int key = overlay.hit((int) primaryStartX, (int) primaryStartY);
                 if (key != -1) {
                     toolController.selectTransform(key);
                     overlayPressed = true;
@@ -158,10 +191,6 @@ public class ComposerCameraController extends AbstractCameraController {
                 }
             }
             if (!navigation.isFlying()) {
-                if (pressed) {
-                    primaryStartX = mouseX;
-                    primaryStartY = mouseY;
-                }
                 boolean click = !pressed && buttonDownL && !primaryOrbit
                         && toolController != null && toolController.allowsPrimaryOrbit();
                 if (click) {
@@ -170,7 +199,7 @@ public class ComposerCameraController extends AbstractCameraController {
                 primaryOrbit = false;
                 buttonDownL = pressed;
                 checkClick(0, pressed);
-                if (click) {
+                if (click && !primaryToggle) {
                     focusDoubleClick();
                 } else if (!pressed) {
                     lastClickTarget = null;
@@ -304,6 +333,8 @@ public class ComposerCameraController extends AbstractCameraController {
         lastClickTarget = null;
         lastClickTime = 0;
         primaryOrbit = false;
+        primaryToggle = false;
+        primaryPresses.clear();
         navigation.reset();
         if (toolController != null) {
             toolController.resetShortcutState();
@@ -313,8 +344,15 @@ public class ComposerCameraController extends AbstractCameraController {
 
     @Override
     public void checkClick(int button, boolean pressed) {
-        if (button == 0 && toolController != null) {
-            toolController.doEditToolActivatedPrimary(new Vector2f(mouseX, mouseY), pressed, cam);
+        if (button == 0) {
+            Vector2f point = pressed ? new Vector2f(primaryStartX, primaryStartY) : new Vector2f(mouseX, mouseY);
+            primaryClick(point, pressed, primaryToggle);
+        }
+    }
+
+    void primaryClick(Vector2f point, boolean pressed, boolean toggle) {
+        if (toolController != null) {
+            toolController.doEditToolActivatedPrimary(point, pressed, cam, toggle);
         }
     }
 
