@@ -198,6 +198,21 @@ public final class ModelTextureMappingSmoke {
             require(dds != null && manager.loadTexture(key).getImage().hasNormalVariance() == variance,
                     "Model NormalMap conversion did not follow the checkbox");
         }
+        Path cached = store.ensureNormalBc3(key, true, (image, output, levels) -> {
+            throw new AssertionError("Valid normal cache must skip encoding");
+        });
+        byte[] damaged = Files.readAllBytes(cached);
+        damaged[damaged.length - 1] ^= 1;
+        Files.write(cached, damaged);
+        require(store.resolve(key) == null, "Modified output must invalidate the cache");
+        store.ensureNormalBc3(key, true, PortableModelDds::writeNormal);
+        require(store.resolve(key) != null && !Arrays.equals(damaged, Files.readAllBytes(cached)),
+                "Modified DDS must be regenerated");
+        pixels.setRGB(0, 0, 0xff8080ff);
+        ImageIO.write(pixels, "png", root.resolve(key).toFile());
+        require(store.resolve(key) == null, "Modified source must invalidate the cache");
+        store.ensureNormalBc3(key, true, PortableModelDds::writeNormal);
+        require(store.resolve(key) != null, "Updated source must be registered");
         System.out.println("MODEL_NORMAL_VARIANCE_TOGGLE_PASS");
     }
 

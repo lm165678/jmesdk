@@ -1,6 +1,8 @@
 package com.jme3.gde.core.assets;
 
+import com.jme3.gde.texturetools.TextureToolchain;
 import gr.zdimensions.jsquish.Squish;
+import java.util.concurrent.ForkJoinPool;
 import java.awt.AlphaComposite;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
@@ -11,7 +13,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * BC3 encoder using bundled Java Squish. Worker-thread callers receive a status-bar
+ * Custom normal mips use the installed BC3 codec with Java Squish fallback.
+ * Worker-thread callers receive a status-bar
  * activity indicator with the current mip and dimensions; the encoder has no
  * within-mip progress callback.
  */
@@ -90,6 +93,7 @@ public final class PortableModelDds {
             header.putInt(28, levels);
             header.putInt(32, 0x31564e4a);
             header.putInt(108, header.getInt(108) | 0x400008);
+            TextureToolchain tools = normalTools();
             try (var output = Files.newOutputStream(staged)) {
                 output.write(bytes);
                 output.write(base);
@@ -98,7 +102,7 @@ public final class PortableModelDds {
                         throw new InterruptedException("DDS conversion interrupted");
                     }
                     image = normalMip(image);
-                    output.write(compress(image));
+                    output.write(compressMip(image, tools));
                 }
             }
             return true;
@@ -131,6 +135,7 @@ public final class PortableModelDds {
         header.putInt(height).putInt(width);
         header.putInt(Squish.getStorageRequirements(width, height, Squish.CompressionType.DXT5));
         header.putInt(0).putInt(levels);
+        TextureToolchain tools = normal ? normalTools() : null;
         normal = normal && levels > 1 && opaque(image);
         if (normal) {
             header.putInt(32, 0x31564e4a);
@@ -149,14 +154,50 @@ public final class PortableModelDds {
                 }
                 progress.progress("Compressing mip " + (level + 1) + "/" + levels
                         + " (" + image.getWidth() + " x " + image.getHeight() + ")");
-                output.write(compress(image));
-                if (level + 1 < levels) {
-                    image = normal ? normalMip(image) : downsample(image);
+                if (normal && level + 1 < levels && (long) image.getWidth() * image.getHeight() >= 262144
+                        && ForkJoinPool.getCommonPoolParallelism() > 1) {
+                    // Overlap one read-only mip reduction with the serialized native codec.
+                    BufferedImage current = image;
+                    var next = ForkJoinPool.commonPool().submit(() -> normalMip(current));
+                    try {
+                        output.write(compressMip(current, tools));
+                    } finally {
+                        // Do not let a worker retain the caller's pixels after failure or cancellation.
+                        next.quietlyJoin();
+                    }
+                    image = next.join();
+                } else {
+                    output.write(compressMip(image, tools));
+                    if (level + 1 < levels) {
+                        image = normal ? normalMip(image) : downsample(image);
+                    }
                 }
             }
         } finally {
             progress.finish();
         }
+    }
+
+    private static TextureToolchain normalTools() throws IOException {
+        try {
+            return TextureToolchain.installed();
+        } catch (IOException missing) {
+            if ("jni".equals(System.getProperty("jme.sdk.texture.backend"))) {
+                throw missing;
+            }
+            return null;
+        }
+    }
+
+    private static byte[] compressMip(BufferedImage image, TextureToolchain tools)
+            throws IOException, InterruptedException {
+        if (tools != null) {
+            byte[] blocks = tools.encodeBc3Mip(image);
+            if (blocks != null) {
+                return blocks;
+            }
+        }
+        return compress(image);
     }
 
     // Protect the bundled encoder's shared compression working state.

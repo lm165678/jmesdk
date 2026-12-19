@@ -38,6 +38,7 @@ import javax.imageio.ImageIO;
 public final class GeneratedTextures {
     public static final String MANIFEST = ".jme-textures.properties";
     private static final String PROFILE = "compressonator-4.6.0:BC3:mips-full:cpu:v1";
+    // Persisted compatibility ID for the JNV1 payload, shared by both BC3 encoders.
     private static final String NORMAL_PROFILE = "jsquish:BC3:jnv1:v1";
     private static final String PORTABLE_PROFILE = "jsquish:BC3:mips-full:cpu:v1";
     private static final Object LOCK = new Object();
@@ -332,10 +333,10 @@ public final class GeneratedTextures {
                 }
             }
             sourceHash = hash(source);
-            if (id != null) {
-                Path valid = resolve(properties, id);
-                if (valid != null && NORMAL_PROFILE.equals(profile)
-                        == NORMAL_PROFILE.equals(properties.getProperty(id + ".profile"))) {
+            if (id != null && NORMAL_PROFILE.equals(profile)
+                    == NORMAL_PROFILE.equals(properties.getProperty(id + ".profile"))) {
+                Path valid = verifiedOutput(properties, id, source, sourceHash);
+                if (valid != null) {
                     return valid;
                 }
             }
@@ -526,10 +527,14 @@ public final class GeneratedTextures {
 
     private Path resolve(Properties properties, String id) throws IOException {
         Path source = checked(properties.getProperty(id + ".source"));
+        return Files.isRegularFile(source) ? verifiedOutput(properties, id, source, null) : null;
+    }
+
+    // Reuse only the revision already computed under this registry lock.
+    private Path verifiedOutput(Properties properties, String id, Path source, String sourceHash) throws IOException {
         Path output = checked(properties.getProperty(id + ".output"));
-        if (Files.isRegularFile(source) && Files.isRegularFile(output)
-                && isCurrentProfile(properties.getProperty(id + ".profile"))
-                && hash(source).equals(properties.getProperty(id + ".sourceHash"))
+        if (Files.isRegularFile(output) && isCurrentProfile(properties.getProperty(id + ".profile"))
+                && (sourceHash == null ? hash(source) : sourceHash).equals(properties.getProperty(id + ".sourceHash"))
                 && hash(output).equals(properties.getProperty(id + ".outputHash"))) {
             return output;
         }

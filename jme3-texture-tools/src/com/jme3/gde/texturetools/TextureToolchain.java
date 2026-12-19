@@ -170,6 +170,28 @@ public final class TextureToolchain {
         return out.array();
     }
 
+    /**
+     * Encodes one custom BC3 mip without filtering or writing a DDS header.
+     * Call on a worker with stable pixels. Returns null for CLI or absent automatic
+     * JNI support so the caller can preserve the mip with its portable encoder.
+     * Explicit JNI selection requires the installed library.
+     * <pre>
+     * // 第一步：后台任务取得随 SDK 安装的工具，默认自动选择 JNI。
+     * TextureToolchain tools = TextureToolchain.installed();
+     * // 第二步：逐层编码已生成的方差贴图，返回空时改用原有 Java 编码器。
+     * byte[] blocks = tools.encodeBc3Mip(image);
+     * if (blocks != null) {
+     *     output.write(blocks);
+     * }
+     * </pre>
+     */
+    public byte[] encodeBc3Mip(BufferedImage image) throws IOException, InterruptedException {
+        if (!useNativeCodec()) {
+            return null;
+        }
+        return NativeTextureCodec.encode(image, 3, 4, false);
+    }
+
     /** Encodes BC1 through BC5 or BC7 on the CPU with the requested DDS mip count. */
     public void dds(Path input, Path output, String format, int levels) throws IOException, InterruptedException {
         if (!List.of("BC1", "BC2", "BC3", "BC4", "BC5", "BC7").contains(format) || levels < 1 || levels > 20) {

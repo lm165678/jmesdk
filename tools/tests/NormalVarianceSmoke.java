@@ -50,6 +50,23 @@ public final class NormalVarianceSmoke {
                     }
                 }
             }
+            // Odd dimensions cross the parallel reduction threshold and include partial BC3 blocks.
+            BufferedImage large = new BufferedImage(515, 513, BufferedImage.TYPE_INT_RGB);
+            for (int y = 0; y < large.getHeight(); y++) {
+                for (int x = 0; x < large.getWidth(); x++) {
+                    large.setRGB(x, y, x % 2 == 0 ? 0xff1980cc : 0xffe680cc);
+                }
+            }
+            PortableModelDds.writeNormal(large, file, 10);
+            try (var stream = Files.newInputStream(file)) {
+                var loaded = new DDSLoader().load(stream);
+                var data = loaded.getData(0);
+                if (!loaded.hasNormalVariance() || loaded.getMipMapSizes().length != 10
+                        || loaded.getWidth() != 515 || loaded.getHeight() != 513
+                        || data.limit() != java.util.Arrays.stream(loaded.getMipMapSizes()).sum()) {
+                    throw new AssertionError("Invalid non-power-of-two mip chain");
+                }
+            }
             System.out.println("NORMAL_VARIANCE_PASS");
         } finally {
             Files.deleteIfExists(file);
