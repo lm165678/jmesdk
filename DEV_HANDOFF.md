@@ -1,3 +1,17 @@
+## 2026-12-19 Temporal stability and specular filtering
+
+Engine dev_feature_opt_sdfgi e5f8421719b6 pairs with SDK master 16452e484b71.
+Refresh engine classes and shader resources together. SDK build stays with the user.
+
+FPP TAA HDR weighting defaults on. Directional Source Angle (full degrees) and
+local Source Radius (world units) default to zero. Reimport models to generate
+JNV1 BC3 for opaque NormalMap-only PNG/JPEG bindings. Standalone imports detect
+normals per file and offer Normal variance (Toksvig). Packed alpha keeps the
+ordinary mip chain. Older DDS assets remain usable without variance.
+Isolated Java checks PostAntiAliasingSmoke and NormalVarianceSmoke passed.
+No SDK build, launch or production model conversion performed. Check batch
+import and the user's Windows viewport after rebuilding with the paired engine.
+
 ## 2026-12-19 SSGI resolution and denoising
 
 SDK master f59764c39445 pairs with engine dev_feature_opt_sdfgi d49bb268b790.
