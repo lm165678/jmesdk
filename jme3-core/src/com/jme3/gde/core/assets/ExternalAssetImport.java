@@ -753,8 +753,10 @@ public final class ExternalAssetImport {
                 }
                 boolean hasMoreTextures = --remainingTextures > 0;
                 TextureChoice choice = textureDefaults;
+                boolean detected = looksNormal(relative, pixels);
+                boolean batch = choice != null;
                 if (choice == null) {
-                    choice = ui(progress, () -> textureChoice(relative, pixels, hasMoreTextures));
+                    choice = ui(progress, () -> textureChoice(relative, pixels, hasMoreTextures, detected));
                     if (choice == null) {
                         return;
                     }
@@ -774,7 +776,8 @@ public final class ExternalAssetImport {
                 if (inputs.containsKey(output)) {
                     throw new IOException("Batch already contains the texture output: " + output);
                 }
-                PortableModelDds.write(resized, stage.resolve(output), levels);
+                PortableModelDds.write(resized, stage.resolve(output), levels,
+                        batch ? detected && choice.autoNormals() : choice.normal());
                 outputs.add(output);
                 consumed.add(relative);
                 if (choice.retain()) {
@@ -1014,10 +1017,31 @@ public final class ExternalAssetImport {
                 keep.isSelected(), action == ImportBatchPrompt.Choice.SAME_TYPE);
     }
 
-    private record TextureChoice(int width, int height, boolean mips, boolean retain, boolean applyToBatch) {
+    private record TextureChoice(int width, int height, boolean mips, boolean retain,
+            boolean normal, boolean autoNormals, boolean applyToBatch) {
     }
 
-    private static TextureChoice textureChoice(Path file, BufferedImage image, boolean hasMoreTextures) {
+    static boolean looksNormal(Path file, BufferedImage image) {
+        String name = file.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+        if (name.matches(".*(?:normal(?:map)?|[_.-](?:nrm|nor|n))(?:[_.-].*)")) {
+            return true;
+        }
+        int matches = 0;
+        for (int i = 0; i < 64; i++) {
+            int pixel = image.getRGB((i % 8 * 2 + 1) * image.getWidth() / 16,
+                    (i / 8 * 2 + 1) * image.getHeight() / 16);
+            int x = (pixel >> 16 & 255) - 128;
+            int y = (pixel >> 8 & 255) - 128;
+            int z = (pixel & 255) - 128;
+            int lengthSquared = x * x + y * y + z * z;
+            if (z > 75 && lengthSquared > 13700 && lengthSquared < 19000) {
+                matches++;
+            }
+        }
+        return matches >= 56;
+    }
+
+    private static TextureChoice textureChoice(Path file, BufferedImage image, boolean hasMoreTextures, boolean detected) {
         JPanel panel = new JPanel(new java.awt.GridLayout(0, 2, 8, 6));
         JSpinner width = new JSpinner(new SpinnerNumberModel(image.getWidth(), 1, 16384, 1));
         JSpinner height = new JSpinner(new SpinnerNumberModel(image.getHeight(), 1, 16384, 1));
@@ -1029,6 +1053,11 @@ public final class ExternalAssetImport {
         panel.add(width);
         panel.add(new JLabel("Height"));
         panel.add(height);
+        JCheckBox normal = new JCheckBox("Normal variance (Toksvig)", detected);
+        normal.setToolTipText("Opaque normal maps only. Packed alpha is preserved. Batch detection runs per file.");
+        mip.addItemListener(event -> normal.setEnabled(mip.isSelected()));
+        panel.add(normal);
+        panel.add(new JLabel("Requires mipmaps"));
         panel.add(mip);
         panel.add(retain);
         if (hasMoreTextures) {
@@ -1051,6 +1080,7 @@ public final class ExternalAssetImport {
                     throw new IllegalArgumentException("Texture exceeds 64 million pixels");
                 }
                 return new TextureChoice(w, h, mip.isSelected(), retain.isSelected(),
+                        normal.isSelected(), !detected || normal.isSelected(),
                         action == ImportBatchPrompt.Choice.SAME_TYPE);
             } catch (Exception failure) {
                 DialogDisplayer.getDefault().notify(new NotifyDescriptor.Message(failure.getMessage(), NotifyDescriptor.ERROR_MESSAGE));

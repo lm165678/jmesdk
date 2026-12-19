@@ -46,6 +46,10 @@ public final class PostAntiAliasingSmoke {
         if (defaultRoundTrip.getControl(WorldSettings.class).getDisplayOutput() != DisplayOutput.Sdr) {
             throw new AssertionError("New scenes must save SDR without changing the output selector");
         }
+        if (!chain.getFilter(TemporalAAFilter.class).isHdrWeighting()) {
+            throw new AssertionError("TAA HDR weighting should default on");
+        }
+        editor.configure("TAAHdrWeighting", 0);
         editor.configure("TAACurrentWeight", .2);
         editor.configure("TAABaseVelocity", 0);
         editor.configure("TAATransparentVelocity", 0);
@@ -61,7 +65,7 @@ public final class PostAntiAliasingSmoke {
                     || settings.getEditorOptions().get("AntiAliasing") != mode) {
                 throw new AssertionError("AA mode did not round-trip");
             }
-            if (Math.abs(taa.getCurrentFrameWeight() - .2f) > .00001f
+            if (taa.isHdrWeighting() || Math.abs(taa.getCurrentFrameWeight() - .2f) > .00001f
                     || taa.isBasePassOutputsVelocity() || taa.isTranslucentVelocityEnabled()) {
                 throw new AssertionError("TAA parameters were lost");
             }

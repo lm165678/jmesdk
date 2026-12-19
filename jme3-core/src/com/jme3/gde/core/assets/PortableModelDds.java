@@ -21,6 +21,15 @@ final class PortableModelDds {
     }
 
     static void write(BufferedImage image, Path path, int levels) throws IOException, InterruptedException {
+        write(image, path, levels, false);
+    }
+
+    static void writeNormal(BufferedImage image, Path path, int levels) throws IOException, InterruptedException {
+        write(image, path, levels, true);
+    }
+
+    static void write(BufferedImage image, Path path, int levels, boolean normal)
+            throws IOException, InterruptedException {
         int width = image.getWidth();
         int height = image.getHeight();
         long rgbaSize = (long) width * height * 4;
@@ -33,6 +42,10 @@ final class PortableModelDds {
         header.putInt(height).putInt(width);
         header.putInt(Squish.getStorageRequirements(width, height, Squish.CompressionType.DXT5));
         header.putInt(0).putInt(levels);
+        normal = normal && levels > 1 && opaque(image);
+        if (normal) {
+            header.putInt(32, 0x31564e4a);
+        }
         header.putInt(76, 32).putInt(80, 4).putInt(84, 0x35545844);
         header.putInt(108, levels > 1 ? 0x401008 : 0x1000);
 
@@ -49,7 +62,7 @@ final class PortableModelDds {
                         + " (" + image.getWidth() + " x " + image.getHeight() + ")");
                 output.write(compress(image));
                 if (level + 1 < levels) {
-                    image = downsample(image);
+                    image = normal ? normalMip(image) : downsample(image);
                 }
             }
         } finally {
@@ -74,6 +87,54 @@ final class PortableModelDds {
             }
         }
         return Squish.compressImage(rgba, width, height, null, Squish.CompressionType.DXT5);
+    }
+
+    // Preserve packed height maps and their original mip chain.
+    private static boolean opaque(BufferedImage image) {
+        if (image.getColorModel().hasAlpha()) {
+            for (int y = 0; y < image.getHeight(); y++) {
+                for (int x = 0; x < image.getWidth(); x++) {
+                    if ((image.getRGB(x, y) >>> 24) != 255) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    private static BufferedImage normalMip(BufferedImage src) {
+        int w = Math.max(1, src.getWidth() / 2);
+        int h = Math.max(1, src.getHeight() / 2);
+        BufferedImage dst = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                double nx = 0;
+                double ny = 0;
+                double nz = 0;
+                int count = 0;
+                for (int j = y * src.getHeight() / h; j < (y + 1) * src.getHeight() / h; j++) {
+                    for (int i = x * src.getWidth() / w; i < (x + 1) * src.getWidth() / w; i++) {
+                        int p = src.getRGB(i, j);
+                        int r = 2 * ((p >> 16) & 255) - 255;
+                        int g = 2 * ((p >> 8) & 255) - 255;
+                        int b = 2 * (p & 255) - 255;
+                        double scale = (p >>> 24) / Math.sqrt(r * r + g * g + b * b);
+                        nx += r * scale;
+                        ny += g * scale;
+                        nz += b * scale;
+                        count++;
+                    }
+                }
+                double length = Math.sqrt(nx * nx + ny * ny + nz * nz);
+                int alpha = Math.min(255, (int) Math.round(length / count));
+                int rgb = length < 1e-6 ? 0x8080ff : (int) Math.round(127.5 * (1 + nx / length)) << 16
+                        | (int) Math.round(127.5 * (1 + ny / length)) << 8
+                        | (int) Math.round(127.5 * (1 + nz / length));
+                dst.setRGB(x, y, alpha << 24 | rgb);
+            }
+        }
+        return dst;
     }
 
     private static BufferedImage downsample(BufferedImage source) {

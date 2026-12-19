@@ -38,6 +38,7 @@ import javax.imageio.ImageIO;
 public final class GeneratedTextures {
     public static final String MANIFEST = ".jme-textures.properties";
     private static final String PROFILE = "compressonator-4.6.0:BC3:mips-full:cpu:v1";
+    private static final String NORMAL_PROFILE = "jsquish:BC3:jnv1:v1";
     private static final String PORTABLE_PROFILE = "jsquish:BC3:mips-full:cpu:v1";
     private static final Object LOCK = new Object();
     private final Path root;
@@ -333,7 +334,8 @@ public final class GeneratedTextures {
             sourceHash = hash(source);
             if (id != null) {
                 Path valid = resolve(properties, id);
-                if (valid != null) {
+                if (valid != null && NORMAL_PROFILE.equals(profile)
+                        == NORMAL_PROFILE.equals(properties.getProperty(id + ".profile"))) {
                     return valid;
                 }
             }
@@ -420,8 +422,23 @@ public final class GeneratedTextures {
         }
     }
 
+    /**
+     * Generates managed normal DDS on the import worker. Packed alpha falls back
+     * to ordinary BC3. Use ensurePortableBc3 to restore the ordinary profile.
+     * <pre>
+     * // 第一步：根据模型的 NormalMap 参数选择法线编码器。
+     * // 第二步：生成带方差的 DDS，保留逻辑资源名。
+     * store.ensureNormalBc3(key, true, encoder);
+     * </pre>
+     */
+    public Path ensureNormalBc3(String key, boolean logical, PortableBc3Encoder encoder)
+            throws IOException, InterruptedException {
+        return ensure(key, NORMAL_PROFILE, false, logical, (source, image, temporary, levels) ->
+                encoder.write(image, temporary, levels));
+    }
+
     private static boolean isCurrentProfile(String profile) {
-        return PROFILE.equals(profile) || PORTABLE_PROFILE.equals(profile);
+        return NORMAL_PROFILE.equals(profile) || PROFILE.equals(profile) || PORTABLE_PROFILE.equals(profile);
     }
 
     private Path resolve(Properties properties, String id) throws IOException {

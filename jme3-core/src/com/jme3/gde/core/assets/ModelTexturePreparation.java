@@ -60,8 +60,8 @@ import org.openide.filesystems.FileUtil;
  * and compression I/O failures abort conversion before the J3O is opened.
  * Imported compressed images, procedural pixels without keys, non-2D textures,
  * and dependency-JAR assets are otherwise preserved with explicit skip messages.
- * Full mip chains use the encoder's default filtering; no specialized normal-map
- * renormalization or alpha-coverage adjustment is implied.
+ * Opaque NormalMap-only bindings use JNV1 mean-length mips. Shared textures
+ * and packed alpha retain ordinary BC3. No alpha-coverage adjustment is applied.
  * <pre>
  * 第一步：复制模型及原始纹理到项目资源目录，GLB 无需手工拆出内嵌 PNG/JPEG。
  * 第二步：Convert to J3O 自动解到 模型名.textures/imageN-内容哈希.png。
@@ -116,7 +116,9 @@ public final class ModelTexturePreparation {
         }
         Path root = folder.toPath().toAbsolutePath().normalize();
         GeneratedTextures store = new GeneratedTextures(root);
-        Set<Texture> textures = textures(model);
+        Map<Texture, Boolean> bindings = new IdentityHashMap<>();
+        Set<Texture> textures = textures(model, bindings);
+        Map<String, Boolean> normals = new LinkedHashMap<>();
         Map<String, Boolean> keys = new LinkedHashMap<>();
         boolean fbx = sourceModel != null && "fbx".equalsIgnoreCase(sourceModel.getExt());
         for (Texture texture : textures) {
@@ -147,6 +149,7 @@ public final class ModelTexturePreparation {
             if (lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
                 // A previously mapped DDS still has the source key: revalidate it too.
                 boolean compressed = texture.getImage() != null && texture.getImage().getFormat().isCompressed();
+                normals.merge(name, bindings.get(texture), Boolean::logicalAnd);
                 keys.merge(name, compressed, (first, second) -> first && second);
             }
         }
@@ -182,7 +185,9 @@ public final class ModelTexturePreparation {
                             + key.substring(key.lastIndexOf('/') + 1));
                 }
                 Path output;
-                if (!fbx && !directKeys) {
+                if (Boolean.TRUE.equals(normals.get(key))) {
+                    output = store.ensureNormalBc3(key, !fbx && !directKeys, PortableModelDds::writeNormal);
+                } else if (!fbx && !directKeys) {
                     output = store.ensureLogicalDds(key, tools);
                 } else if (portableDds) {
                     output = store.ensurePortableBc3(key, PortableModelDds::write);
@@ -243,6 +248,10 @@ public final class ModelTexturePreparation {
     }
 
     private static Set<Texture> textures(Spatial model) {
+        return textures(model, new IdentityHashMap<>());
+    }
+
+    private static Set<Texture> textures(Spatial model, Map<Texture, Boolean> bindings) {
         Set<Texture> result = Collections.newSetFromMap(new IdentityHashMap<>());
         model.depthFirstTraversal(spatial -> {
             if (spatial instanceof Geometry geometry && geometry.getMaterial() != null) {
@@ -258,6 +267,7 @@ public final class ModelTexturePreparation {
                     }
                     if (parameter instanceof MatParamTexture texture && texture.getTextureValue() != null) {
                         result.add(texture.getTextureValue());
+                        bindings.merge(texture.getTextureValue(), "NormalMap".equals(parameter.getName()), Boolean::logicalAnd);
                     }
                 }
             }

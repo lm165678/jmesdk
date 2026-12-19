@@ -118,6 +118,9 @@ public class JmeLight extends AbstractSceneExplorerNode {
         set.remove("Volumetric Scattering Intensity");
         set.remove("Cast Volumetric Shadow");
         set.remove("Contact Shadows");
+        set.remove("Source Angle");
+        set.remove("Source Radius");
+        set.remove("Packed Source Size");
         if (obj.getType() == Light.Type.Ambient || obj.getType() == Light.Type.Probe) {
             set.remove("Cast Shadow");
         }
@@ -137,6 +140,11 @@ public class JmeLight extends AbstractSceneExplorerNode {
             var contact = makeProperty(obj, boolean.class, "isContactShadows", "setContactShadows", "Contact Shadows");
             contact.setShortDescription("Trace short shadows on deferred receivers when Screen Space Shadow is enabled in FPP. Independent of shadow maps.");
             shadows.put(contact);
+            var size = obj instanceof com.jme3.light.DirectionalLight
+                    ? makeProperty(obj, float.class, "getSourceAngle", "setSourceAngle", "Source Angle")
+                    : makeProperty(obj, float.class, "getSourceRadius", "setSourceRadius", "Source Radius");
+            size.setShortDescription("PBR highlights only. Full angle in degrees or local radius in world units. Zero disables.");
+            set.put(size);
             var settings = obj.getShadowSettings();
             Class<?> type = com.jme3.shadow.LightShadowSettings.class;
             shadows.put(makeEmbedProperty(settings, type, int.class, "getMapSize", "setMapSize", "Resolution (64-4096)"));

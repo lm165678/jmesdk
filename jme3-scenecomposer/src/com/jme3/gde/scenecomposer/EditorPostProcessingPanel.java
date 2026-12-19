@@ -159,6 +159,7 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         JPanel taa = new InspectorColumns("scene.postprocessing.TAA");
         aaCards.add(taa, "2");
         number(taa, "TAACurrentWeight", .1, .01, 1, .01);
+        toggle(taa, "TAAHdrWeighting", true);
         toggle(taa, "TAATransparentVelocity", true);
         number(taa, "TAAAlphaThreshold", .5, 0, 1, .05);
         number(fxaa, "FXAASubPixelShift", 0.25, 0, 1, 0.01);

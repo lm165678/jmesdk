@@ -49,6 +49,7 @@ import java.util.Map;
  * LWJGL3 和 Vulkan 的 SimpleApplication 窗口在场景挂载后使用已保存的两项设置。
  * 未保存的项沿用 AppSettings，移除场景后恢复应用设置或下一优先级场景的设置。
  * 抗锯齿分组选择 Off / FXAA / TAA；切换保留参数，TAA 从新历史开始。
+ * 选择 TAA 后默认启用 HDR weighting，取消后恢复线性混合并重置历史。
  * 选择 TAA 或 FSR2 后，在 Post processing 的 Opaque velocity pass 选择速度生成方式。
  * 默认 GBufferPass；选择 Separate Pass 重新绘制不透明物体的速度，切回可恢复。
  * 保存场景后 TAA 和 FSR2 共用新选择；旧场景原有的 TAA 选项保留到首次切换。
@@ -158,6 +159,8 @@ final class EditorPostProcessing {
             filters.get("TAA").setEnabled(value == 2);
             filters.get("FXAA").setEnabled(value == 1);
             ((TemporalAAFilter) filters.get("TAA")).resetHistory();
+        } else if (processor != null && option.equals("TAAHdrWeighting")) {
+            ((TemporalAAFilter) filters.get("TAA")).setHdrWeighting(value != 0);
         } else if (processor != null && option.equals("TAACurrentWeight")) {
             ((TemporalAAFilter) filters.get("TAA")).setCurrentFrameWeight((float) value);
         } else if (processor != null && option.equals("OpaqueVelocityPass")) {
