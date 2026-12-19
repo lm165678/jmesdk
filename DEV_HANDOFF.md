@@ -1,3 +1,47 @@
+## 2026-12-19 Scene instancing and Import Model preview
+
+Engine dev_feature_opt_sdfgi eb810da9cf22 pairs with SDK master b6da918c554c.
+The implementation is SDK-only. It uses the existing InstancedNode and
+ClusteredInstancedNode, renderer and material definitions.
+
+- In a writable scene use Ctrl-click to toggle selection in the viewport or
+  Scene Explorer. Use W/E/R for translation, rotation and scale with the
+  active object's pivot. Selected descendants follow their selected ancestor.
+  A right click on a multi-selection exposes Batch and Instance. In the
+  explorer these entries are under Tools. Right drag still navigates.
+- Batch combines compatible static geometry. Instance matches sibling groups
+  by mesh streams, material state, LOD and shadows. Keep unmatched pieces in
+  place. Choose ordinary or HISM. HISM defaults to 32 per leaf (4 to 1024)
+  and CPU culling on. Rebuild Tree invalidates the derived CPU tree until the
+  next CPU culling pass. GPU Scene uses its own per-instance culling.
+- Click a source to edit one instance, or select the group in the tree.
+  Ctrl-select matching sources in the same owner. Shift-drag a W handle for
+  one copy per source. Delete removes selected sources. The Properties
+  Instance List edits local translation, rotation in degrees and scale.
+  Add copies the chosen or first row at its current transform. After removing
+  all instances the template survives only in the current editing session.
+  Group nonuniform scaling projects onto each local TRS basis without shear.
+- FBX and glTF conversion and the legacy Import Model destination page share
+  opt-in instancing, off by default. The detached export copy skips dynamic
+  models and incompatible sources. Conversion serializes before replacement.
+  Local moves have a backup-based fallback. Virtual file stream replacement
+  is non-atomic. The legacy preview loads on a worker. Drag left to orbit,
+  use the wheel to zoom and Fit to reframe at the current angle. Key light,
+  ambient light and the PBR environment live on the preview root.
+
+Verified by targeted javac and standalone tools/tests programs on Windows.
+InstanceSceneEditSmoke and InstanceEditingSmoke covered picking, merge,
+shuffled selections, nested transforms, duplicate drag, cancellation, undo,
+deletion, J3O reload and HISM settings. InstanceImportSmoke covered an
+embedded two-node glTF and two copies of Brown Ammo Box.fbx through export
+and J3O reload in all three modes. The FBX fixture lacked its texture and
+used neutral materials. Collision, SDF and surface baking were off for this test.
+InstanceViewerSmoke and InstanceWizardSmoke passed AWT and native OpenGL 4.3
+readback on RTX 5080, including instance deletion/undo, CPU tree rebuild,
+wizard settings, Lighting/PBR shading, camera input, Fit and preview cleanup.
+No SDK build, install or launch. Next verify NetBeans focus and menu routing,
+live property edits, full wizard file copying and Vulkan during user testing.
+
 ## 2026-12-19 Existing DDS normal conversion and VT
 
 Engine dev_feature_opt_sdfgi eb810da9cf22 pairs with SDK master a898c48731d0.
