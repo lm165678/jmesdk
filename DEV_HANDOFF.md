@@ -1,3 +1,14 @@
+## 2026-12-19 Model texture filtering
+
+Engine dev_feature_opt_sdfgi eb810da9cf22 pairs with SDK master a68c23f8fede.
+Convert to J3O defaults to Override texture filtering with trilinear minification
+and bilinear magnification. Clear the override to retain source filters.
+Reused J3O materials bypass this option. Reconvert old exports to apply it.
+Isolated ModelConversionSmoke and ModelTextureMappingSmoke passed, including
+nearest glTF + external PNG to embedded J3O with mipmaps, GLB normal texture
+round trips for all presets, source preservation and batch dialog checks.
+No SDK build, launch or Bistro visual test.
+
 ## 2026-12-19 Model normal variance import
 
 Engine dev_feature_opt_sdfgi eb810da9cf22 pairs with SDK master a8b561eec8f3.
