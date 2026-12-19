@@ -1,3 +1,36 @@
+## 2026-12-19 Viewport Ctrl selection and clustered instance naming
+
+Engine dev_feature_opt_sdfgi eb810da9cf22 pairs with SDK master a23101ddb855.
+This SDK-only follow-up supersedes the clustered option label below.
+
+- In the 3DViewer hold Ctrl and click a scene object to add it or toggle it
+  off. Ctrl-click on empty space keeps the selection. A plain click replaces
+  it. Ctrl-click picks through transform handles and skips double-click
+  framing. Instance selections still require compatible sources in one group.
+- The viewer had filtered out Ctrl itself and dropped the AWT mouse modifier.
+  Each press now carries its own position and Ctrl state through input
+  dispatch, including when focus arrives after Ctrl. Selection compares the
+  source Spatial by identity and updates before the next queued click.
+- Tools / Instance, Convert to J3O and the legacy Import Model wizard display
+  ClusteredInstanceNode in English and Chinese. New clustered groups use the
+  same name. The engine class remains ClusteredInstancedNode. Existing assets,
+  leaf capacity and CPU culling behavior are unchanged.
+
+Targeted javac checks passed on Windows. ViewportSelectionSmoke fed eight
+clicks through AWT and InputManager in one frame with three same-name spheres.
+It checked the camera click callback, picking and selection logic, including
+Ctrl before focus, deselection and ordinary replacement. InstanceEditingSmoke
+and the isolated OpenGL/AWT InstanceWizardSmoke passed, including the shared
+label and cluster controls. The separate SdkEditorSmoke width assertion failed
+both before and after this change. A diagnostic copy laying out the parent
+panel before its fields passed the width and shortcut checks. No inspector
+layout or SdkEditorSmoke changes were made.
+
+The user owns SDK builds. No full SDK build or launch was performed. In the
+next interactive SDK run check viewport outlines and Scene Explorer selection
+together while toggling objects across focus changes and inspect the Convert
+to J3O dropdown.
+
 ## 2026-12-19 Scene instancing and Import Model preview
 
 Engine dev_feature_opt_sdfgi eb810da9cf22 pairs with SDK master b6da918c554c.
