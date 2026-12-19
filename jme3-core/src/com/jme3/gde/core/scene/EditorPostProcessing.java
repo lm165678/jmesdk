@@ -33,8 +33,10 @@ import java.util.Map;
  * 第五步：Automatic exposure 默认开启，Min/Max 限制曝光乘数的 EV 范围，非 EV100。
  * 第六步：AO 的 Show Only 输出不经过后续曝光、Bloom、调色；取消后自动恢复。
  * 第七步：勾选 Legacy reference 查看旧的固定 ToneMap+FXAA；取消恢复新链及参数。
- * 第八步：在延迟渲染视口打开 FPP 的 SSGI。
+ * 第八步：在延迟或 Forward 视口打开 FPP 的 SSGI，至少选中一个子项。
  * 第九步：保留 Specular GI 并关闭 Diffuse GI 可单独预览 SSR，关闭 SSGI 恢复。
+ * 第十步：在延迟管线下调节 Diffuse denoise passes，默认 1，设为 0 跳过降噪。
+ * 第十一步：可选开启 Temporal reflections 累积反射，默认关闭。关闭该项释放反射历史。
  * Shader sRGB output 默认开启，关闭后优先使用硬件 sRGB。
  * 开启后先在线性浮点目标合成，再由 shader 编码读回；关闭恢复硬件 sRGB 目标。
  * SDR output dithering 默认勾选，缓解 SDR 输出中的色带；已有场景恢复保存的选择。
@@ -260,12 +262,16 @@ final class EditorPostProcessing {
             ((ScreenSpaceShadowFilter) filters.get("ScreenSpaceShadow")).setStrength((float) value);
         } else if (processor != null && option.equals("ContactSteps")) {
             ((ScreenSpaceShadowFilter) filters.get("ScreenSpaceShadow")).setSteps((int) value);
+        } else if (processor != null && option.equals("SsgiTemporal")) {
+            ((SSGIFilter) filters.get("SSGI")).setTemporalReflections(value != 0);
         } else if (processor != null && option.equals("SsgiHiZ")) {
             ((SSGIFilter) filters.get("SSGI")).setHiZEnabled(value != 0);
         } else if (processor != null && option.equals("DiffuseGI")) {
             ((SSGIFilter) filters.get("SSGI")).setDiffuseGI(value != 0);
         } else if (processor != null && option.equals("SpecularGI")) {
             ((SSGIFilter) filters.get("SSGI")).setSpecularGI(value != 0);
+        } else if (processor != null && option.equals("SsgiDenoise")) {
+            ((SSGIFilter) filters.get("SSGI")).setDiffuseDenoisePasses((int) value);
         } else if (processor != null && option.equals("SsgiRadius")) {
             ((SSGIFilter) filters.get("SSGI")).setRadius((float) value);
         } else if (processor != null && option.equals("SsgiIntensity")) {
