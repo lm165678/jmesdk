@@ -173,10 +173,11 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         number(shadows, "ContactSteps", 12, 1, 64, 1);
         JPanel ssgi = section(stack, "SSGI");
         toggle(ssgi, "SSGI", false);
+        toggle(ssgi, "SsgiHalfResolution", true);
         toggle(ssgi, "DiffuseGI", true);
         number(ssgi, "SsgiRadius", 2, 0.01, 100, 0.1);
         number(ssgi, "SsgiIntensity", 1, 0, Float.MAX_VALUE, 0.05);
-        number(ssgi, "SsgiDenoise", 1, 0, 3, 1);
+        number(ssgi, "SsgiDenoise", 1, 0, 8, 1);
         toggle(ssgi, "SsgiTemporalDiffuse", true);
         toggle(ssgi, "SpecularGI", true);
         toggle(ssgi, "SsgiHiZ", false);
