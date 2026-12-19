@@ -94,6 +94,18 @@ public final class SceneExplorerTopComponent extends TopComponent implements Exp
     public SceneExplorerTopComponent() {
         initComponents();
         initActions();
+        ((BeanTreeView) explorerScrollPane).setSelectionMode(
+                javax.swing.tree.TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
+        explorerManager.addVetoableChangeListener(event -> {
+            if (ExplorerManager.PROP_SELECTED_NODES.equals(event.getPropertyName())
+                    && event.getNewValue() instanceof Node[] nodes && nodes.length > 1) {
+                var sources = com.jme3.gde.core.scene.instances.InstanceSceneAction.treeSelection(nodes);
+                if (!com.jme3.gde.core.scene.instances.InstanceItems.compatible(sources)) {
+                    throw new java.beans.PropertyVetoException(
+                            com.jme3.gde.core.assets.WorldEditorMessages.text("instanceMixed"), event);
+                }
+            }
+        });
         setName(NbBundle.getMessage(SceneExplorerTopComponent.class, "CTL_SceneExplorerTopComponent"));
         setToolTipText(NbBundle.getMessage(SceneExplorerTopComponent.class, "HINT_SceneExplorerTopComponent"));
         setIcon(IconList.jmeLogo.getImage());

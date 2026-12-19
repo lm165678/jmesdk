@@ -470,6 +470,7 @@
                 <package>com.jme3.gde.core.properties</package>
                 <package>com.jme3.gde.core.properties.preview</package>
                 <package>com.jme3.gde.core.scene</package>
+                <package>com.jme3.gde.core.scene.instances</package>
                 <package>com.jme3.gde.core.scene.controller</package>
                 <package>com.jme3.gde.core.scene.controller.toolbars</package>
                 <package>com.jme3.gde.core.scene.processors</package>

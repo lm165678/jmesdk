@@ -51,6 +51,9 @@ public class DeleteShortcut extends ShortcutTool {
     }
 
     private void delete() {
+        if (toolController.deleteInstances()) {
+            return;
+        }
         Spatial selected = toolController.getSelectedSpatial();
 
         if (toolController.getRootNode().isReadOnly()

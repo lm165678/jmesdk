@@ -7,6 +7,7 @@ import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /** Render-thread group translation; creation and movement share one undo entry.
  * 第一步：Ctrl+左键多选；第二步：W 平移，Shift+拖动复制；第三步：右键取消或 Ctrl+Z 整组撤销。
@@ -14,7 +15,8 @@ import java.util.List;
  * parent; world displacement is converted separately through each parent.
  */
 final class GroupMoveGesture {
-    private final SceneComposerToolController controller;
+    private final Consumer<List<Spatial>> select;
+    private final Consumer<List<Spatial>> refresh;
     private final List<Spatial> sources = new ArrayList<>();
     private final List<Spatial> targets = new ArrayList<>();
     private final List<Node> parents = new ArrayList<>();
@@ -23,51 +25,49 @@ final class GroupMoveGesture {
     private boolean started;
 
     GroupMoveGesture(SceneComposerToolController controller, boolean duplicate) {
-        this.controller = controller;
+        this(controller.getRootNode().isReadOnly() ? List.of()
+                : GroupTransformGesture.roots(controller.getRootNode().getLookup().lookup(Spatial.class),
+                        controller.getSelectedSpatials()),
+                duplicate, selection -> {
+                    controller.setSelectedSpatials(selection);
+                    controller.setSelected(selection.get(0));
+                    controller.selectedSpatialTransformed();
+                    controller.setNeedsSave(true);
+                }, selection -> refresh(controller, selection));
+    }
+
+    GroupMoveGesture(List<Spatial> roots, boolean duplicate, Consumer<List<Spatial>> select,
+            Consumer<List<Spatial>> refresh) {
         this.duplicate = duplicate;
-        Spatial scene = controller.getRootNode().getLookup().lookup(Spatial.class);
-        List<Spatial> selected = controller.getSelectedSpatials();
-        for (Spatial spatial : selected) {
-            if (spatial == scene || spatial.getParent() == null
-                    || !(scene instanceof Node root) || !spatial.hasAncestor(root)) {
-                continue;
-            }
-            boolean nested = false;
-            for (Spatial other : selected) {
-                if (other instanceof Node node && spatial != other && spatial.hasAncestor(node)) {
-                    nested = true;
-                }
-            }
-            for (Spatial ancestor = spatial; ancestor != scene; ancestor = ancestor.getParent()) {
-                if (ancestor instanceof com.jme3.scene.AssetLinkNode) {
-                    nested = true;
-                }
-            }
-            if (!nested && !controller.getRootNode().isReadOnly()) {
-                sources.add(spatial);
-                parents.add(spatial.getParent());
-                before.add(spatial.getLocalTranslation().clone());
-            }
+        this.select = select;
+        this.refresh = refresh;
+        for (Spatial spatial : roots) {
+            sources.add(spatial);
+            parents.add(spatial.getParent());
+            before.add(spatial.getLocalTranslation().clone());
+        }
+    }
+
+    private void attach(Node parent, Spatial target) {
+        if (com.jme3.gde.core.scene.instances.InstanceItems.editable(parent)) {
+            com.jme3.gde.core.scene.instances.InstanceItems.attach(
+                    (com.jme3.scene.instancing.InstancedNode) parent, target, parent.getQuantity());
+        } else {
+            parent.attachChild(target);
         }
     }
 
     void move(Vector3f delta) {
         if (!started) {
-            for (int i = 0; i < sources.size(); i++) {
-                Spatial source = sources.get(i);
-                Spatial target = duplicate ? source.clone(true) : source;
-                if (duplicate) {
-                    com.jme3.gde.core.scene.SceneCopyIdentity.renew(target);
-                    String base = (source.getName() == null ? "Object" : source.getName()) + " Copy";
-                    String name = base;
-                    int suffix = 2;
-                    while (parents.get(i).getChild(name) != null) {
-                        name = base + " " + suffix++;
-                    }
-                    target.setName(name);
-                    parents.get(i).attachChild(target);
-                }
-                targets.add(target);
+            if (sources.isEmpty() || delta.lengthSquared() <= 1e-10f) {
+                return;
+            }
+            try {
+                start();
+            } catch (RuntimeException failure) {
+                cancel();
+                targets.clear();
+                throw failure;
             }
             started = true;
         }
@@ -79,12 +79,28 @@ final class GroupMoveGesture {
         update(targets);
     }
 
-    private void update(List<Spatial> selection) {
-        Spatial root = controller.getRootNode().getLookup().lookup(Spatial.class);
-        while (root.getParent() != null) {
-            root = root.getParent();
+    private void start() {
+        for (int i = 0; i < sources.size(); i++) {
+            Spatial source = sources.get(i);
+            boolean instance = com.jme3.gde.core.scene.instances.InstanceItems.editable(parents.get(i));
+            Spatial target = duplicate ? source.clone(!instance) : source;
+            if (duplicate) {
+                com.jme3.gde.core.scene.SceneCopyIdentity.renew(target);
+                String base = (source.getName() == null ? "Object" : source.getName()) + " Copy";
+                String name = base;
+                int suffix = 2;
+                while (parents.get(i).getChild(name) != null) {
+                    name = base + " " + suffix++;
+                }
+                target.setName(name);
+                attach(parents.get(i), target);
+            }
+            targets.add(target);
         }
-        root.updateGeometricState();
+    }
+
+    private void update(List<Spatial> selection) {
+        com.jme3.gde.core.scene.SceneGraphUpdates.update(parents.get(0));
         for (Spatial spatial : selection) {
             var rigid = spatial.getControl(com.jme3.bullet.control.RigidBodyControl.class);
             if (rigid != null) {
@@ -95,16 +111,12 @@ final class GroupMoveGesture {
                 character.setPhysicsLocation(spatial.getWorldTranslation());
             }
         }
-        controller.setSelectedSpatials(selection);
-        if (!selection.isEmpty()) {
-            controller.setSelected(selection.get(0));
-        }
-        controller.selectedSpatialTransformed();
-        controller.setNeedsSave(true);
+        select.accept(selection);
     }
 
-    private void refresh(List<Spatial> selection) {
+    private static void refresh(SceneComposerToolController controller, List<Spatial> selection) {
         var sceneNode = controller.getRootNode();
+        var parents = selection.stream().map(Spatial::getParent).distinct().toList();
         java.awt.EventQueue.invokeLater(() -> {
             sceneNode.refresh(true);
             for (Node parent : parents) {
@@ -127,6 +139,9 @@ final class GroupMoveGesture {
     }
 
     void cancel() {
+        if (targets.isEmpty()) {
+            return;
+        }
         for (int i = 0; i < targets.size(); i++) {
             if (duplicate) {
                 targets.get(i).removeFromParent();
@@ -135,7 +150,7 @@ final class GroupMoveGesture {
             }
         }
         update(sources);
-        refresh(sources);
+        refresh.accept(sources);
     }
 
     AbstractUndoableSceneEdit finish() {
@@ -146,7 +161,10 @@ final class GroupMoveGesture {
         for (Spatial spatial : targets) {
             after.add(spatial.getLocalTranslation().clone());
         }
-        refresh(started ? targets : sources);
+        if (!duplicate && after.equals(before)) {
+            return null;
+        }
+        refresh.accept(targets);
         return new AbstractUndoableSceneEdit() {
             @Override
             public void sceneUndo() {
@@ -156,12 +174,12 @@ final class GroupMoveGesture {
             public void sceneRedo() {
                 for (int i = 0; i < targets.size(); i++) {
                     if (duplicate) {
-                        parents.get(i).attachChild(targets.get(i));
+                        attach(parents.get(i), targets.get(i));
                     }
                     targets.get(i).setLocalTranslation(after.get(i));
                 }
                 update(targets);
-                refresh(targets);
+                refresh.accept(targets);
             }
         };
     }

@@ -131,7 +131,11 @@ public class JmeSpatialChildren extends Children.Keys<Object> {
                     if (spatial instanceof com.jme3.scene.Node) {
                         com.jme3.scene.Node n = (com.jme3.scene.Node)spatial;
                         keys = new ArrayList<Object>(spatial.getLocalLightList().size() + spatial.getNumControls() + n.getChildren().size());
-                        keys.addAll(n.getChildren());
+                        for (Spatial child : n.getChildren()) {
+                            if (!(child instanceof com.jme3.scene.instancing.InstancedGeometry)) {
+                                keys.add(child);
+                            }
+                        }
 //                        return keys;
                     } else {
                         // we only build keys when we now how many elements there will be.

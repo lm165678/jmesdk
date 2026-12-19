@@ -52,7 +52,19 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
         boolean lod, int lodLevels, boolean normals, boolean tangents,
         boolean sdf, boolean surface, boolean materials, AnimationEditorSupport.Preference editor, Bake bake,
         boolean separateCollisionBodies, int desktopStartLevel, int mobileStartLevel, String materialSource,
-        boolean lightmapUv, boolean singleRootCharacter) {
+        boolean lightmapUv, boolean singleRootCharacter,
+        com.jme3.gde.core.scene.instances.InstanceOptions instancing) {
+    /** Existing callers and imports keep authored objects separate by default. */
+    public ModelConversionOptions(boolean collision, Collision collisionShape, boolean lod, int lodLevels,
+            boolean normals, boolean tangents, boolean sdf, boolean surface, boolean materials,
+            AnimationEditorSupport.Preference editor, Bake bake, boolean separateCollisionBodies,
+            int desktopStartLevel, int mobileStartLevel, String materialSource, boolean lightmapUv,
+            boolean singleRootCharacter) {
+        this(collision, collisionShape, lod, lodLevels, normals, tangents, sdf, surface, materials, editor,
+                bake, separateCollisionBodies, desktopStartLevel, mobileStartLevel, materialSource, lightmapUv,
+                singleRootCharacter, null);
+    }
+
     /** Low-cost defaults; budgets describe output payload, not whole-process memory. */
     public record Bake(int sdfX, int sdfY, int sdfZ, int sdfMiB,
             int surfaceResolution, int surfaceMiB, boolean reduceSurface) {
@@ -138,6 +150,13 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
         }
     }
 
+    /** Opt in for this conversion only. Null preserves the original hierarchy. */
+    public ModelConversionOptions withInstancing(com.jme3.gde.core.scene.instances.InstanceOptions settings) {
+        return new ModelConversionOptions(collision, collisionShape, lod, lodLevels, normals, tangents, sdf,
+                surface, materials, editor, bake, separateCollisionBodies, desktopStartLevel, mobileStartLevel,
+                materialSource, lightmapUv, singleRootCharacter, settings);
+    }
+
     public static ModelConversionOptions defaults() {
         return new ModelConversionOptions(true, Collision.MESH, true, 5, true, true, true, true, true);
     }
@@ -188,6 +207,14 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
             rows.add(new JLabel("Original resources"));
             rows.add(retainSource);
         }
+        JCheckBox instance = new JCheckBox();
+        var instanceSettings = new com.jme3.gde.core.scene.instances.InstanceOptions.Form();
+        instanceSettings.active(false);
+        instance.addActionListener(e -> instanceSettings.active(instance.isSelected()));
+        rows.add(new JLabel(WorldEditorMessages.text("instanceImport")));
+        rows.add(instance);
+        rows.add(new JLabel(WorldEditorMessages.text("instanceType")));
+        rows.add(instanceSettings);
         JCheckBox collision = flag(rows, "Collision");
         JComboBox<String> shape = new JComboBox<>(new String[]{text("Mesh"), text("Box"), text("Sphere")});
         row(rows, "Shape", shape);
@@ -304,7 +331,7 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
                                 : AnimationEditorSupport.Preference.SCENE, bake, separate.isSelected(),
                         lod.isSelected() ? value(desktopStart) : 0, lod.isSelected() ? value(mobileStart) : 0,
                         materialSource.getText().isEmpty() ? null : materialSource.getText(), lightmapUv.isSelected(),
-                        singleRoot.isSelected());
+                        singleRoot.isSelected(), instance.isSelected() ? instanceSettings.value() : null);
                 return new BatchChoice(options, retainSource != null && retainSource.isSelected(), applyToBatch);
             } catch (IllegalArgumentException | java.text.ParseException error) {
                 DialogDisplayer.getDefault().notify(new NotifyDescriptor.Message(error.getMessage(), NotifyDescriptor.ERROR_MESSAGE));

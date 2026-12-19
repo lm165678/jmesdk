@@ -46,6 +46,12 @@ import org.openide.util.actions.Presenter;
  */
 public class ToolPopup extends AbstractAction implements Presenter.Popup {
 
+    // NetBeans intersects action identities for a multi-node popup.
+    public static final ToolPopup SPATIAL = new ToolPopup();
+
+    private ToolPopup() {
+    }
+
     protected AbstractSceneExplorerNode exNode;
     protected DataObject dataObject;
 
@@ -59,6 +65,19 @@ public class ToolPopup extends AbstractAction implements Presenter.Popup {
 
     public JMenuItem getPopupPresenter() {
         JMenu result = new JMenu("Tools..");
+        if (this == SPATIAL) {
+            var selected = com.jme3.gde.core.sceneexplorer.SceneExplorerTopComponent.findInstance()
+                    .getExplorerManager().getSelectedNodes();
+            var sources = com.jme3.gde.core.scene.instances.InstanceSceneAction.treeSelection(selected);
+            if (sources.size() == 1) {
+                var single = new ToolPopup((AbstractSceneExplorerNode) selected[0]);
+                result = (JMenu) single.getPopupPresenter();
+            } else {
+                result.add(new com.jme3.gde.core.scene.instances.InstanceSceneAction(true, sources));
+            }
+            result.add(new com.jme3.gde.core.scene.instances.InstanceSceneAction(false, sources));
+            return result;
+        }
         for (ToolAction di : Lookup.getDefault().lookupAll(ToolAction.class)) {
             if(di.getNodeClass().isAssignableFrom(exNode.getClass())){
                 result.add(new JMenuItem(di.getAction(exNode, dataObject)));

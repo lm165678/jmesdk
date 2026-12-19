@@ -33,6 +33,7 @@ import org.openide.loaders.DataObject;
  * @author kbender
  */
 public class RotateTool extends SceneEditTool {
+    private GroupTransformGesture group;
 
     private Vector3f pickedMarker;
     private Quaternion startRotate;
@@ -109,6 +110,7 @@ public class RotateTool extends SceneEditTool {
         Vector3f worldAxis = ring.getWorldRotation().mult(Vector3f.UNIT_Z);
         float radius = ((Torus) ring.getMesh()).getOuterRadius() * ring.getWorldScale().x;
         localAxis = selected.getWorldRotation().inverse().mult(worldAxis).normalizeLocal();
+        group = GroupTransformGesture.begin(toolController);
         startRotate = selected.getLocalRotation().clone();
         lastRotate = startRotate.clone();
         appliedAngle = 0f;
@@ -116,7 +118,13 @@ public class RotateTool extends SceneEditTool {
     }
 
     private void finishDrag() {
-        if (drag != null && !startRotate.equals(lastRotate)) {
+        if (group != null) {
+            var edit = group.finish();
+            group = null;
+            if (edit != null) {
+                actionPerformed(edit);
+            }
+        } else if (drag != null && !startRotate.equals(lastRotate)) {
             actionPerformed(new RotateUndo(toolController.getSelectedSpatial(), startRotate, lastRotate));
         }
         drag = null;
@@ -148,7 +156,11 @@ public class RotateTool extends SceneEditTool {
                     ? Math.round(angle * FastMath.RAD_TO_DEG) * FastMath.DEG_TO_RAD : angle;
             Quaternion delta = new Quaternion().fromAngleAxis(appliedAngle, localAxis);
             Quaternion rotation = startRotate.mult(delta);
-            toolController.updateSelectedRotation(rotation, pickedMarker);
+            if (group != null) {
+                group.rotate(delta);
+            } else {
+                toolController.updateSelectedRotation(rotation, pickedMarker);
+            }
             lastRotate = rotation;
             updateToolsTransformation();
         }
@@ -163,7 +175,12 @@ public class RotateTool extends SceneEditTool {
 
     private void cancel() {
         if (drag != null) {
-            toolController.getSelectedSpatial().setLocalRotation(startRotate);
+            if (group != null) {
+                group.cancel();
+                group = null;
+            } else {
+                toolController.getSelectedSpatial().setLocalRotation(startRotate);
+            }
             drag = null;
             setDefaultAxisMarkerColors();
             pickedMarker = null;

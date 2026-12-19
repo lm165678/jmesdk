@@ -212,7 +212,9 @@ public class MoveTool extends SceneEditTool {
                 duplicateGesture = toolController.isRotationSnapEnabled();
                 startPosition = toolController.getSelectedSpatial().getLocalTranslation().clone();
                 lastPosition = startPosition.clone();
-                if (toolController.getSelectedSpatials().size() > 1) {
+                if (toolController.getSelectedSpatials().size() > 1
+                        || duplicateGesture && com.jme3.gde.core.scene.instances.InstanceItems.item(
+                                toolController.getSelectedSpatial()) != null) {
                     groupMove = new GroupMoveGesture(toolController, duplicateGesture);
                 }
                 wasDragging = true;
@@ -246,10 +248,8 @@ public class MoveTool extends SceneEditTool {
         } else if (wasDragging) {
             Vector3f diff = axisDrag == null ? planeDrag.translation(screenCoord) : axisDrag.translation(screenCoord);
             if (groupMove != null) {
-                if (diff.lengthSquared() > 1e-10f) {
-                    groupMove.move(diff);
-                    updateToolsTransformation();
-                }
+                groupMove.move(diff);
+                updateToolsTransformation();
                 return;
             }
             if (duplicateGesture && duplicate == null && diff.lengthSquared() > 1e-10f) {

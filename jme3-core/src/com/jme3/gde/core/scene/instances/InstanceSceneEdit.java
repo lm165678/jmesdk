@@ -17,7 +17,6 @@ import com.jme3.scene.instancing.ClusteredInstancedNode;
 import com.jme3.scene.instancing.InstancedNode;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,12 +37,14 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
     private final List<Integer> indices = new ArrayList<>();
     private final Map<Geometry, Material> originals = new IdentityHashMap<>();
     private final Map<Material, Material> instanceMaterials = new IdentityHashMap<>();
+    private final Map<Geometry, Mesh> originalMeshes = new IdentityHashMap<>();
+    private final Map<Geometry, Geometry> representatives = new IdentityHashMap<>();
     private final Spatial result;
     private final Mode mode;
     private final Runnable changed;
     private boolean applied;
 
-    private InstanceSceneEdit(List<Spatial> selection, Mode mode, Runnable changed) {
+    private InstanceSceneEdit(List<Spatial> selection, Mode mode, Runnable changed, boolean matched) {
         this.mode = mode;
         this.changed = changed;
         if (selection == null || selection.size() < 2 || selection.size() > 100_000) {
@@ -55,16 +56,30 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
         }
         var unique = java.util.Collections.newSetFromMap(new IdentityHashMap<Spatial, Boolean>());
         List<Geometry> geometries = new ArrayList<>();
-        sources = new ArrayList<>(selection);
-        for (Spatial source : sources) {
+        for (Spatial source : selection) {
             if (!unique.add(source) || source.getParent() != parent || WorldEditorSupport.isManagedContainer(source)) {
                 throw rejected();
             }
         }
-        sources.sort(Comparator.comparingInt(parent::getChildIndex));
+        // A HISM can have thousands of siblings. Keep authored order without
+        // doing a linear getChildIndex search for every sort comparison.
+        sources = parent.getChildren().stream().filter(unique::contains).toList();
+        if (sources.size() != selection.size()) {
+            throw rejected();
+        }
+        List<Geometry> first = new ArrayList<>();
         for (Spatial source : sources) {
-            indices.add(parent.getChildIndex(source));
-            validate(source, geometries);
+            List<Geometry> part = new ArrayList<>();
+            validate(source, part, mode);
+            if (first.isEmpty()) {
+                first.addAll(part);
+            }
+            for (int i = 0; i < part.size(); i++) {
+                Geometry geometry = part.get(i);
+                representatives.put(geometry, matched ? first.get(i) : geometry);
+                originalMeshes.put(geometry, geometry.getMesh());
+            }
+            geometries.addAll(part);
         }
         if (geometries.isEmpty()) {
             throw rejected();
@@ -76,7 +91,7 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
             result = merge(geometries);
         } else {
             for (Geometry geometry : geometries) {
-                Material material = geometry.getMaterial();
+                Material material = representatives.get(geometry).getMaterial();
                 if (material.getMaterialDef().getMaterialParam("UseInstancing") == null) {
                     throw rejected();
                 }
@@ -88,20 +103,31 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
             }
             result = mode == Mode.CLUSTERED ? new ClusteredInstancedNode(WorldEditorMessages.text("clusteredInstances"))
                     : new InstancedNode(WorldEditorMessages.text("instances"));
+            result.setShadowMode(geometries.get(0).getShadowMode());
         }
+    }
+
+    static InstanceSceneEdit prepareMatched(List<Spatial> selection, Mode mode) {
+        return new InstanceSceneEdit(selection, mode, () -> { }, true);
+    }
+
+    List<Spatial> sources() {
+        return sources;
     }
 
     /** Preflights detached result preparation; call only with scene-thread ownership. */
     public static InstanceSceneEdit prepare(List<Spatial> selection, Mode mode, Runnable changed) {
-        return new InstanceSceneEdit(selection, java.util.Objects.requireNonNull(mode), java.util.Objects.requireNonNull(changed));
+        return new InstanceSceneEdit(selection, java.util.Objects.requireNonNull(mode), java.util.Objects.requireNonNull(changed), false);
     }
 
     public Spatial getResult() {
         return result;
     }
 
-    private void validate(Spatial spatial, List<Geometry> geometries) {
-        if (spatial.getNumControls() != 0 || spatial.getLocalLightList().size() != 0
+    static void validate(Spatial spatial, List<Geometry> geometries, Mode mode) {
+        boolean lodOnly = mode != Mode.MERGE && spatial instanceof Geometry
+                && spatial.getNumControls() == 1 && spatial.getControl(0) instanceof com.jme3.scene.control.LodControl;
+        if ((spatial.getNumControls() != 0 && !lodOnly) || spatial.getLocalLightList().size() != 0
                 || !spatial.getLocalMatParamOverrides().isEmpty() || spatial instanceof GeometryGroupNode
                 || spatial.getCullHint() == Spatial.CullHint.Always || spatial.getBatchHint() == Spatial.BatchHint.Never
                 || mode == Mode.MERGE && !spatial.getUserDataKeys().isEmpty()) {
@@ -118,14 +144,18 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
                 throw rejected();
             }
             for (VertexBuffer buffer : mesh.getBufferList()) {
-                if (buffer.isInstanced()) {
+                if (buffer.isInstanced() || buffer.getData() == null
+                        || buffer.getData() instanceof java.nio.DoubleBuffer) {
                     throw rejected();
                 }
+            }
+            if (mode != Mode.MERGE && geometry.getMaterial().getMaterialDef().getMaterialParam("UseInstancing") == null) {
+                throw rejected();
             }
             geometries.add(geometry);
         } else if (spatial.getClass() == Node.class) {
             for (Spatial child : ((Node) spatial).getChildren()) {
-                validate(child, geometries);
+                validate(child, geometries, mode);
             }
         } else {
             throw rejected();
@@ -137,7 +167,7 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
         long vertices = 0;
         for (Geometry geometry : geometries) {
             vertices += geometry.getVertexCount();
-            if (vertices > 250_000 || geometry.getMesh() != first.getMesh() || geometry.getMaterial() != first.getMaterial()
+            if (vertices > 250_000 || !geometry.getMaterial().contentEquals(first.getMaterial())
                     || geometry.getShadowMode() != first.getShadowMode() || geometry.getLodLevel() != first.getLodLevel()) {
                 throw rejected();
             }
@@ -202,20 +232,31 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
         if (applied || result.getParent() != null) {
             throw rejected();
         }
-        for (Spatial source : sources) {
-            if (source.getParent() != parent) {
-                throw rejected();
+        // Previous groups can already have reduced this same sibling list.
+        indices.clear();
+        for (int i = 0; i < parent.getQuantity() && indices.size() < sources.size(); i++) {
+            if (parent.getChild(i) == sources.get(indices.size())) {
+                indices.add(i);
             }
         }
+        if (indices.size() != sources.size()) {
+            throw rejected();
+        }
         try {
-            for (Spatial source : sources) {
-                source.removeFromParent();
-                if (result instanceof InstancedNode instances) {
-                    instances.attachChild(source);
-                }
+            for (int i = indices.size() - 1; i >= 0; i--) {
+                parent.detachChildAt(indices.get(i));
             }
             if (result instanceof InstancedNode instances) {
-                originals.forEach((geometry, material) -> geometry.setMaterial(instanceMaterials.get(material)));
+                for (Spatial source : sources) {
+                    instances.attachChild(source);
+                }
+                representatives.forEach((geometry, representative) -> {
+                    Mesh mesh = originalMeshes.get(representative);
+                    if (geometry.getMesh() != mesh) {
+                        geometry.setMesh(mesh);
+                    }
+                    geometry.setMaterial(instanceMaterials.get(originals.get(representative)));
+                });
                 instances.instance();
             }
             parent.attachChildAt(result, Math.min(indices.get(0), parent.getQuantity()));
@@ -244,6 +285,11 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
             source.removeFromParent();
         }
         originals.forEach(Geometry::setMaterial);
+        originalMeshes.forEach((geometry, mesh) -> {
+            if (geometry.getMesh() != mesh) {
+                geometry.setMesh(mesh);
+            }
+        });
         for (int i = 0; i < sources.size(); i++) {
             parent.attachChildAt(sources.get(i), Math.min(indices.get(i), parent.getQuantity()));
         }
@@ -255,7 +301,7 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
         return WorldEditorMessages.text(mode == Mode.MERGE ? "mergeGeometry" : mode == Mode.CLUSTERED ? "clusteredInstances" : "instances");
     }
 
-    private static IllegalArgumentException rejected() {
+    static IllegalArgumentException rejected() {
         return new IllegalArgumentException(WorldEditorMessages.text("instanceSelectionInvalid"));
     }
 }

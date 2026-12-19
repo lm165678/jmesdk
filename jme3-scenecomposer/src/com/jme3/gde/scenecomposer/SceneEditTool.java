@@ -324,7 +324,8 @@ public abstract class SceneEditTool {
         Node scene = root.getLookup().lookup(Node.class);
         for (CollisionResult hit : pickResults(camera, pointer, scene)) {
             Geometry geometry = hit.getGeometry();
-            if (geometry.getQueueBucket() != com.jme3.renderer.queue.RenderQueue.Bucket.Sky
+            if (!(geometry instanceof com.jme3.scene.instancing.InstancedGeometry)
+                    && geometry.getQueueBucket() != com.jme3.renderer.queue.RenderQueue.Bucket.Sky
                     && !isHiddenForSelection(geometry)) {
                 return hit;
             }

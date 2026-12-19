@@ -62,9 +62,9 @@ public class UberAssetLocator implements AssetLocator {
     //ugly static due to Locator instantiation
 
     private static final Logger logger = Logger.getLogger(UberAssetLocator.class.getName());
-    private static final List<UberAssetInfo> locatedAssets = new ArrayList<UberAssetInfo>();
-    private static boolean findMode = true;
-    private static String assetBaseFolder;
+    private static final List<UberAssetInfo> locatedAssets = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static volatile boolean findMode = true;
+    private static volatile String assetBaseFolder;
 
     public static boolean isFindMode() {
         return findMode;
@@ -134,7 +134,7 @@ public class UberAssetLocator implements AssetLocator {
         }
         if (findMode) {
             FileObject file = findFile(key);
-            if (file == null) {
+            if (file == null || !findMode) {
                 return null;
             }
             logger.log(Level.INFO, "Storing location for {0}", key.getName());
@@ -168,6 +168,18 @@ public class UberAssetLocator implements AssetLocator {
     }
 
     private FileObject getUserPath(AssetKey key) {
+        if (!java.awt.EventQueue.isDispatchThread()) {
+            var answer = new java.util.concurrent.FutureTask<FileObject>(() -> getUserPath(key));
+            java.awt.EventQueue.invokeLater(answer);
+            try {
+                return answer.get();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return null;
+            } catch (java.util.concurrent.ExecutionException failed) {
+                throw new IllegalStateException("Cannot select the missing import resource", failed.getCause());
+            }
+        }
         NotifyDescriptor.Confirmation msg = new NotifyDescriptor.Confirmation(
                 "Referenced file " + key.getName() + " cannot be found!\nDo you want to look for it?",
                 NotifyDescriptor.YES_NO_OPTION,

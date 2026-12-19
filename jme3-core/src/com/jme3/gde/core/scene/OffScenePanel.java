@@ -57,13 +57,9 @@ import com.jme3.util.Screenshots;
 import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.geom.AffineTransform;
-import java.awt.image.AffineTransformOp;
 import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
 import java.util.concurrent.Callable;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  *
@@ -71,7 +67,6 @@ import java.util.logging.Logger;
  */
 public class OffScenePanel extends javax.swing.JPanel implements SceneProcessor {
 
-    private static final Logger logger = Logger.getLogger(OffScenePanel.class.getName());
     private int width = 640, height = 480;
     private ByteBuffer cpuBuf;
 //    private byte[] cpuArray;
@@ -83,8 +78,6 @@ public class OffScenePanel extends javax.swing.JPanel implements SceneProcessor 
     //AWT image
     private final Object imageLock = new Object();
     private BufferedImage image;
-    private AffineTransform tx = AffineTransform.getScaleInstance(1, -1);
-    private AffineTransformOp op;
     //camera
     protected Quaternion rot = new Quaternion();
     protected Vector3f vector = new Vector3f();
@@ -129,36 +122,50 @@ public class OffScenePanel extends javax.swing.JPanel implements SceneProcessor 
         });
     }
 
+    /** Enqueues preview creation. Pair with stopPreview on exit or cancellation. */
     public void startPreview() {
-//        java.awt.EventQueue.invokeLater(new Runnable() {
-//
-//            public void run() {
-//                if(!SceneViewerTopComponent.findInstance().isOpened()){
-//                    SceneViewerTopComponent.findInstance().open();
-//                }
-//            }
-//        });
-        SceneApplication.getApplication().enqueue(new Callable<Object>() {
-            @Override
-            public Object call() throws Exception {
-                setupOffView();
-                setupOffBuffer();
-                attachScene();
-                return null;
-            }
+        SceneApplication.getApplication().enqueue(() -> {
+            startPreview(SceneApplication.getApplication().getRenderManager());
+            return null;
         });
     }
 
+    /** Only the owning render thread may create views and framebuffer resources. */
+    protected final void startPreview(RenderManager manager) {
+        if (viewPort != null) {
+            return;
+        }
+        rm = manager;
+        setupOffView();
+        setupOffBuffer();
+        attachScene();
+    }
+
     public void stopPreview() {
-        //TODO add your handling code here:
-        SceneApplication.getApplication().enqueue(new Callable<Object>() {
-            @Override
-            public Object call() throws Exception {
-                SceneApplication.getApplication().getRenderManager().removePreView(viewPort);
-                return null;
-            }
+        SceneApplication.getApplication().enqueue(() -> {
+            releasePreview();
+            return null;
         });
-        logger.log(Level.FINE, "Component hidden");
+    }
+
+    /** Render thread only. Repeated wizard close notifications are harmless. */
+    protected final void releasePreview() {
+        if (viewPort == null) {
+            return;
+        }
+        rm.removePreView(viewPort);
+        viewPort.removeProcessor(this);
+        viewPort.detachScene(rootNode);
+        viewPort.setOutputFrameBuffer(null);
+        rm.getRenderer().deleteFrameBuffer(offBuffer);
+        viewPort = null;
+        camera = null;
+        offBuffer = null;
+        cpuBuf = null;
+        synchronized (imageLock) {
+            image = null;
+        }
+        repaint();
     }
 
     private void setupScene() {
@@ -180,6 +187,9 @@ public class OffScenePanel extends javax.swing.JPanel implements SceneProcessor 
     }
 
     private void setupOffBuffer() {
+        if (offBuffer != null) {
+            rm.getRenderer().deleteFrameBuffer(offBuffer);
+        }
         image = new BufferedImage(width, height,
                 BufferedImage.TYPE_4BYTE_ABGR);
         cpuBuf = BufferUtils.createByteBuffer(width * height * 4);
@@ -196,7 +206,7 @@ public class OffScenePanel extends javax.swing.JPanel implements SceneProcessor 
     private void setupOffView() {
         camera = new Camera(width, height);
         // create a pre-view. a view that is rendered before the main view
-        viewPort = SceneApplication.getApplication().getRenderManager().createPreView("Offscreen View", camera);
+        viewPort = rm.createPreView("Offscreen View", camera);
         viewPort.setBackgroundColor(ColorRGBA.DarkGray);
         viewPort.setClearFlags(true, true, true);
         viewPort.addProcessor(this);
@@ -230,36 +240,14 @@ public class OffScenePanel extends javax.swing.JPanel implements SceneProcessor 
 
     @Override
     public void postFrame(FrameBuffer fb) {
-//        cpuBuf.clear();
-        SceneApplication.getApplication().getRenderer().readFrameBufferWithFormat(offBuffer, cpuBuf,Format.BGRA8);
-//
-//        // copy native memory to java memory
-//        cpuBuf.clear();
-//        cpuBuf.get(cpuArray);
-//        cpuBuf.clear();
-//
-//        // flip the components the way AWT likes them
-//        for (int i = 0; i < width * height * 4; i += 4) {
-//            byte b = cpuArray[i + 0];
-//            byte g = cpuArray[i + 1];
-//            byte r = cpuArray[i + 2];
-//            byte a = cpuArray[i + 3];
-//
-//            cpuArray[i + 0] = a;
-//            cpuArray[i + 1] = b;
-//            cpuArray[i + 2] = g;
-//            cpuArray[i + 3] = r;
-//        }
-
+        cpuBuf.clear();
+        rm.getRenderer().readFrameBufferWithFormat(offBuffer, cpuBuf, Format.BGRA8);
         synchronized (imageLock) {
             Screenshots.convertScreenShot(cpuBuf, image);
-//            WritableRaster wr = image.getRaster();
-//            DataBufferByte db = (DataBufferByte) wr.getDataBuffer();
-//            System.arraycopy(cpuArray, 0, db.getData(), 0, cpuArray.length);
         }
         repaint();
     }
-    
+
     @Override
     public void setProfiler(AppProfiler profiler) {
         /* We don't support profiling yet */
@@ -275,10 +263,6 @@ public class OffScenePanel extends javax.swing.JPanel implements SceneProcessor 
         Graphics2D g2d = (Graphics2D) gfx;
         synchronized (imageLock) {
             if (image != null) {
-                tx.translate(0, -image.getHeight());
-                if (op == null) {
-                    op = new AffineTransformOp(tx, AffineTransformOp.TYPE_NEAREST_NEIGHBOR);
-                }
                 g2d.drawImage(image, null, 0, 0);
             }
         }

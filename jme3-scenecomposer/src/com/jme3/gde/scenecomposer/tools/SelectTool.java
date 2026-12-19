@@ -120,7 +120,8 @@ public class SelectTool extends SceneEditTool {
         if (!toolController.isSelectTerrain() && isTerrain(hit)) {
             return false;
         }
-        Spatial target = toolController.isSelectGeometries() ? hit
+        Spatial instance = com.jme3.gde.core.scene.instances.InstanceItems.item(hit);
+        Spatial target = instance != null ? instance : toolController.isSelectGeometries() ? hit
                 : findModelNodeParent(hit, root.getLookup().lookup(Spatial.class));
         if (target != null) {
             Spatial selected = findAssetLinkNode(target);
@@ -148,6 +149,11 @@ public class SelectTool extends SceneEditTool {
             selection.add(0, node);
         }
         var nodes = selection.toArray(AbstractSceneExplorerNode[]::new);
+        if (!com.jme3.gde.core.scene.instances.InstanceItems.compatible(
+                com.jme3.gde.core.scene.instances.InstanceSceneAction.treeSelection(nodes))) {
+            java.awt.Toolkit.getDefaultToolkit().beep();
+            return;
+        }
         if (nodes.length == 0) {
             toolController.setSelectedSpatials(java.util.List.of());
             toolController.updateSelection(null);
@@ -172,6 +178,9 @@ public class SelectTool extends SceneEditTool {
         Spatial parent = child.getParent();
         if (parent != null && sceneRoot instanceof Node root
                 && (parent == root || parent.hasAncestor(root))) {
+            if (parent == root) {
+                return child;
+            }
             return parent;
         }
         return child;

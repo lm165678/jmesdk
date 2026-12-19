@@ -1,101 +1,152 @@
 package com.jme3.gde.core.scene.instances;
 
-import com.jme3.gde.core.assets.WorldEditorMessages;
+import static com.jme3.gde.core.assets.WorldEditorMessages.text;
 import com.jme3.gde.core.assets.WorldEditorSupport;
 import com.jme3.gde.core.icons.EditorToolIcon;
 import com.jme3.gde.core.scene.SceneApplication;
+import com.jme3.gde.core.scene.SceneRequest;
 import com.jme3.gde.core.sceneexplorer.SceneExplorerTopComponent;
 import com.jme3.gde.core.sceneexplorer.nodes.AbstractSceneExplorerNode;
+import com.jme3.gde.core.sceneexplorer.nodes.JmeSpatial;
+import com.jme3.gde.core.sceneviewer.SceneViewerTopComponent;
+import com.jme3.gde.core.undoredo.AbstractUndoableSceneEdit;
 import com.jme3.gde.core.undoredo.SceneUndoRedoManager;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.instancing.InstancedNode;
 import java.awt.BorderLayout;
+import java.awt.EventQueue;
 import java.awt.event.ActionEvent;
-import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Function;
 import javax.swing.AbstractAction;
-import javax.swing.JComboBox;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import org.openide.DialogDisplayer;
 import org.openide.NotifyDescriptor;
 import org.openide.util.Lookup;
 
-/** Explicit scene-tree operation; all source preflight/mutation runs on the scene thread. */
+/** Both popup presenters use a frozen selection. Revalidate after modal dialogs on the scene thread. */
 public final class InstanceSceneAction extends AbstractAction {
-    private final Spatial clicked;
+    private final boolean merge;
+    private final List<Spatial> sources;
+    private final SceneRequest scene;
 
-    public InstanceSceneAction(Spatial clicked) {
-        super(WorldEditorMessages.text("instanceTools"), new EditorToolIcon("instance"));
-        this.clicked = clicked;
-        setEnabled(!WorldEditorSupport.isManagedContainer(clicked));
+    public InstanceSceneAction(boolean merge, List<Spatial> sources) {
+        super(text(merge ? "instanceBatch" : "instanceMenu"), new EditorToolIcon("instance"));
+        this.merge = merge;
+        this.sources = List.copyOf(sources);
+        scene = SceneApplication.getApplication().getCurrentSceneRequest();
+        setEnabled(sources.size() > 1 && scene != null && scene.getJmeNode() != null && !scene.getJmeNode().isReadOnly());
+    }
+
+    public static List<Spatial> treeSelection(org.openide.nodes.Node[] nodes) {
+        for (var node : nodes) {
+            if (!(node instanceof JmeSpatial wrapper) || wrapper.isReadOnly()
+                    || node.getLookup().lookup(Spatial.class) == null) {
+                return List.of();
+            }
+        }
+        return java.util.Arrays.stream(nodes).map(n -> n.getLookup().lookup(Spatial.class)).toList();
     }
 
     @Override
     public void actionPerformed(ActionEvent event) {
-        var selected = SceneExplorerTopComponent.getDefault().getExplorerManager().getSelectedNodes();
-        var scene = SceneApplication.getApplication().getCurrentSceneRequest();
-        if (scene == null || scene.getDataObject() == null) {
+        InstanceOptions options = merge ? new InstanceOptions(InstanceSceneEdit.Mode.MERGE, 32, true) : ask();
+        if (options == null) {
             return;
         }
-        ArrayList<Spatial> sources = new ArrayList<>();
-        for (var node : selected) {
-            Spatial spatial = node.getLookup().lookup(Spatial.class);
-            if (!(node instanceof AbstractSceneExplorerNode wrapper) || wrapper.isReadOnly() || spatial == null) {
-                WorldEditorSupport.error(new IllegalArgumentException(WorldEditorMessages.text("instanceSelectionInvalid")));
-                return;
+        SceneApplication.getApplication().enqueue(() -> {
+            if (active(scene)) {
+                try {
+                    sources.forEach(source -> check(scene, source));
+                    List<Spatial> parents = sources.stream().map(Spatial::getParent).distinct().map(Spatial.class::cast).toList();
+                    InstanceBatch batch = InstanceBatch.prepare(sources, options,
+                            selected -> refresh(scene, parents, selected));
+                    install(scene, batch);
+                } catch (RuntimeException failure) {
+                    WorldEditorSupport.error(failure);
+                }
             }
-            sources.add(spatial);
-        }
-        if (sources.size() < 2 || !sources.contains(clicked)) {
-            WorldEditorSupport.error(new IllegalArgumentException(WorldEditorMessages.text("instanceSelectionInvalid")));
-            return;
-        }
-        JComboBox<String> mode = new JComboBox<>(new String[]{WorldEditorMessages.text("mergeGeometry"),
-            WorldEditorMessages.text("instances"), WorldEditorMessages.text("clusteredInstances")});
+            return null;
+        });
+    }
+
+    private static InstanceOptions ask() {
+        var settings = new InstanceOptions.Form();
         JPanel form = new JPanel(new BorderLayout(8, 12));
-        JTextArea hint = new JTextArea(WorldEditorMessages.text("instanceToolsHint"), 6, 44);
+        JTextArea hint = new JTextArea(text("instanceToolsHint"), 5, 44);
         hint.setEditable(false);
         hint.setLineWrap(true);
         hint.setWrapStyleWord(true);
         hint.setOpaque(false);
-        form.add(mode, BorderLayout.NORTH);
+        form.add(settings, BorderLayout.NORTH);
         form.add(hint, BorderLayout.CENTER);
-        if (DialogDisplayer.getDefault().notify(new NotifyDescriptor.Confirmation(form,
-                WorldEditorMessages.text("instanceTools"), NotifyDescriptor.OK_CANCEL_OPTION)) != NotifyDescriptor.OK_OPTION) {
-            return;
-        }
-        InstanceSceneEdit.Mode operation = InstanceSceneEdit.Mode.values()[mode.getSelectedIndex()];
-        SceneApplication.getApplication().enqueue(() -> {
+        while (DialogDisplayer.getDefault().notify(new NotifyDescriptor.Confirmation(form,
+                text("instanceMenu"), NotifyDescriptor.OK_CANCEL_OPTION)) == NotifyDescriptor.OK_OPTION) {
             try {
-                if (SceneApplication.getApplication().getCurrentSceneRequest() != scene) {
-                    return null;
-                }
-                for (Spatial source : sources) {
-                    Spatial root = source;
-                    while (root != null && root != scene.getRootNode()) {
-                        root = root.getParent();
-                    }
-                    if (root == null) {
-                        throw new IllegalArgumentException(WorldEditorMessages.text("instanceSelectionInvalid"));
-                    }
-                }
-                SceneUndoRedoManager undo = Lookup.getDefault().lookup(SceneUndoRedoManager.class);
-                if (undo == null) {
-                    throw new IllegalStateException("Scene undo service is unavailable");
-                }
-                InstanceSceneEdit edit = InstanceSceneEdit.prepare(sources, operation, () -> {
-                    scene.getDataObject().setModified(true);
-                    java.awt.EventQueue.invokeLater(() -> {
-                        if (SceneApplication.getApplication().getCurrentSceneRequest() == scene) {
-                            scene.getJmeNode().refresh(true);
-                        }
-                    });
-                });
-                edit.sceneRedo();
-                undo.addEdit(this, edit);
+                return settings.value();
+            } catch (java.text.ParseException invalid) {
+                WorldEditorSupport.error(invalid);
+            }
+        }
+        return null;
+    }
+
+    private static boolean active(SceneRequest scene) {
+        return scene != null && SceneApplication.getApplication().getCurrentSceneRequest() == scene
+                && scene.getDataObject() != null && scene.getJmeNode() != null && !scene.getJmeNode().isReadOnly();
+    }
+
+    private static void check(SceneRequest scene, Spatial source) {
+        for (Spatial cursor = source; cursor != null; cursor = cursor.getParent()) {
+            if (cursor instanceof com.jme3.scene.AssetLinkNode || WorldEditorSupport.isManagedContainer(cursor)) {
+                throw InstanceSceneEdit.rejected();
+            }
+            if (cursor == scene.getRootNode()) {
+                return;
+            }
+        }
+        throw InstanceSceneEdit.rejected();
+    }
+
+    private static void install(SceneRequest scene, AbstractUndoableSceneEdit edit) {
+        SceneUndoRedoManager undo = Lookup.getDefault().lookup(SceneUndoRedoManager.class);
+        if (undo == null) {
+            throw new IllegalStateException("Scene undo service is unavailable");
+        }
+        edit.sceneRedo();
+        undo.addEdit(scene, edit);
+    }
+
+    /** Scene thread only. A stale list or a detached owner must not edit the next scene. */
+    public static void edit(SceneRequest scene, InstancedNode owner, Function<Runnable, AbstractUndoableSceneEdit> factory) {
+        if (active(scene)) {
+            try {
+                check(scene, owner);
+                install(scene, factory.apply(() -> refresh(scene, List.of(owner), List.of(owner))));
             } catch (RuntimeException failure) {
                 WorldEditorSupport.error(failure);
             }
-            return null;
+        }
+    }
+
+    private static void refresh(SceneRequest scene, List<Spatial> parents, List<Spatial> selected) {
+        scene.getDataObject().setModified(true);
+        EventQueue.invokeLater(() -> {
+            if (!active(scene)) {
+                return;
+            }
+            var root = scene.getJmeNode();
+            for (Spatial parent : parents) {
+                var node = root.getChild(parent);
+                if (node != null) {
+                    node.refresh(true);
+                }
+            }
+            var nodes = selected.stream().map(root::getChild).filter(java.util.Objects::nonNull)
+                    .toArray(AbstractSceneExplorerNode[]::new);
+            SceneViewerTopComponent.findInstance().setActivatedNodes(nodes);
+            SceneExplorerTopComponent.findInstance().setSelectedNode(nodes);
         });
     }
 }

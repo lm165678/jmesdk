@@ -93,6 +93,12 @@ final class ModelConversionPreparation {
             }
             ModelTexturePreparation.prepare(result, assets, sourceFile, phase);
         }
+        // Work only on the detached export copy, after texture/material resolution
+        // and collision baking so derived draw geometries are never baked twice.
+        if (options.instancing() != null) {
+            int groups = com.jme3.gde.core.scene.instances.InstanceBatch.convert(result, options.instancing());
+            LOG.info("Static instance groups created: " + groups);
+        }
         return result;
     }
 

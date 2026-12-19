@@ -322,12 +322,14 @@ public class AssetDataObject extends MultiDataObject {
             return;
         }
         final Savable savable;
+        boolean converting = false;
         if (this instanceof SpatialAssetDataObject && "j3o".equalsIgnoreCase(saveExtension)
                 && !"j3o".equalsIgnoreCase(getPrimaryFile().getExt())
                 && this.savable instanceof com.jme3.scene.Spatial model) {
             // Prepare conversion before opening the destination, which would truncate it.
             ProjectAssetManager assets = getLookup().lookup(ProjectAssetManager.class);
             savable = ModelConversionPreparation.prepareForExport(model, conversionOptions, assets, assets, getPrimaryFile());
+            converting = true;
         } else {
             savable = this.savable;
         }
@@ -342,7 +344,9 @@ public class AssetDataObject extends MultiDataObject {
 //        FileLock lock = null;
         OutputStream out = null;
         try {
-            if (saveExtension == null) {
+            if (converting) {
+                saveConversion(savable);
+            } else if (saveExtension == null) {
                 out = getPrimaryFile().getOutputStream();
             } else {
                 FileObject outFileObject = getPrimaryFile().getParent().getFileObject(getPrimaryFile().getName(), saveExtension);
@@ -352,8 +356,10 @@ public class AssetDataObject extends MultiDataObject {
                 out = outFileObject.getOutputStream();
                 outFileObject.getParent().refresh();
             }
-            try (BufferedOutputStream bout = new BufferedOutputStream(out)) {
-                exp.save(savable, bout);
+            if (out != null) {
+                try (BufferedOutputStream bout = new BufferedOutputStream(out)) {
+                    exp.save(savable, bout);
+                }
             }
         } finally {
 //            if (lock != null) {
@@ -366,9 +372,42 @@ public class AssetDataObject extends MultiDataObject {
             if (ownsProgress) {
                 progressHandle.finish();
             }
-            setModified(false);
         }
+        setModified(false);
         logger.log(Level.INFO, "File {0} saved successfully", getPrimaryFile().getNameExt());
+    }
+
+    /**
+     * Complete serialization before touching the target. Local files use a sibling
+     * atomic move where available. NetBeans virtual files use a non-atomic stream
+     * after staging. Local stream replacement retains a backup on restore failure.
+     */
+    private void saveConversion(Savable model) throws IOException {
+        var folder = getPrimaryFile().getParent();
+        var directory = org.openide.filesystems.FileUtil.toFile(folder);
+        var staged = directory == null ? java.nio.file.Files.createTempFile("model-", ".tmp")
+                : java.nio.file.Files.createTempFile(directory.toPath(), ".model-", ".tmp");
+        try {
+            new BinaryExporter().save(model, staged.toFile());
+            var file = folder.getFileObject(getPrimaryFile().getName(), saveExtension);
+            if (file == null) {
+                file = folder.createData(getPrimaryFile().getName(), saveExtension);
+            }
+            try (var lock = file.lock()) {
+                var local = org.openide.filesystems.FileUtil.toFile(file);
+                if (local == null) {
+                    try (var stream = file.getOutputStream(lock)) {
+                        java.nio.file.Files.copy(staged, stream);
+                    }
+                } else {
+                    AnimationEditorSupport.replaceStaged(file, lock, staged, local.toPath());
+                }
+            }
+            file.refresh();
+            folder.refresh();
+        } finally {
+            java.nio.file.Files.deleteIfExists(staged);
+        }
     }
 
     @Override

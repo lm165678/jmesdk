@@ -61,6 +61,9 @@ public class ComposerCameraController extends AbstractCameraController {
     private com.jme3.scene.Spatial lastClickTarget;
     private float lastClickX;
     private float lastClickY;
+    private boolean rightClick;
+    private int popupX;
+    private int popupY;
     private boolean pointerCaptured;
     private boolean previousCursorVisible;
 
@@ -109,6 +112,9 @@ public class ComposerCameraController extends AbstractCameraController {
     public void onKeyEvent(KeyInputEvent event) {
         super.onKeyEvent(event);
         navigation.key(event);
+        if (event.isPressed() && buttonDownR) {
+            rightClick = false;
+        }
         if (toolController != null) {
             toolController.doKeyPressed(event, !navigation.isFlying() && !buttonDownL && !overlayPressed);
             if (event.isPressed() && event.getKeyCode() == com.jme3.input.KeyInput.KEY_ESCAPE && buttonDownL) {
@@ -121,11 +127,21 @@ public class ComposerCameraController extends AbstractCameraController {
     @Override
     public void onAction(String name, boolean pressed, float tpf) {
         if ("MouseButtonRight".equals(name)) {
-            if (pressed && buttonDownL) {
-                checkClick(0, false);
-                buttonDownL = false;
+            if (pressed) {
+                rightClick = !buttonDownL && !buttonDownM && !overlayPressed;
+                popupX = Math.round(mouseX);
+                popupY = Math.round(mouseY);
+                if (buttonDownL && toolController != null) {
+                    toolController.doEditToolActivatedSecondary(new Vector2f(mouseX, mouseY), true, cam);
+                    buttonDownL = false;
+                }
+            } else {
+                capturePointer(false);
+                if (rightClick && toolController != null && !toolController.getRootNode().isReadOnly()) {
+                    showBatchPopup();
+                }
+                rightClick = false;
             }
-            capturePointer(pressed);
             navigation.setFlying(pressed);
             buttonDownR = pressed;
         } else if ("MouseButtonLeft".equals(name)) {
@@ -163,6 +179,28 @@ public class ComposerCameraController extends AbstractCameraController {
         } else if ("MouseButtonMiddle".equals(name)) {
             buttonDownM = pressed;
         }
+    }
+
+    /** Right click opens the frozen multi-selection. Dragging keeps fly navigation. */
+    private void showBatchPopup() {
+        var sources = toolController.getSelectedSpatials();
+        if (sources.size() < 2 || !com.jme3.gde.core.scene.instances.InstanceItems.compatible(sources)) {
+            return;
+        }
+        var app = SceneApplication.getApplication();
+        var scene = app.getCurrentSceneRequest();
+        float x = (float) popupX / cam.getWidth();
+        float y = 1f - (float) popupY / cam.getHeight();
+        java.awt.EventQueue.invokeLater(() -> {
+            var panel = app.getMainPanel();
+            if (scene != app.getCurrentSceneRequest() || panel == null || !panel.isShowing()) {
+                return;
+            }
+            var popup = new javax.swing.JPopupMenu();
+            popup.add(new com.jme3.gde.core.scene.instances.InstanceSceneAction(true, sources));
+            popup.add(new com.jme3.gde.core.scene.instances.InstanceSceneAction(false, sources));
+            popup.show(panel, Math.round(x * panel.getWidth()), Math.round(y * panel.getHeight()));
+        });
     }
 
     private void focusDoubleClick() {
@@ -213,6 +251,13 @@ public class ComposerCameraController extends AbstractCameraController {
     @Override
     public void onAnalog(String name, float value, float tpf) {
         if (navigation.isFlying()) {
+            if (name.startsWith("MouseAxis")) {
+                if (rightClick && Math.abs(mouseX - popupX) < 4 && Math.abs(mouseY - popupY) < 4) {
+                    return;
+                }
+                rightClick = false;
+                capturePointer(true);
+            }
             navigation.look(cam, focus, name, value);
         } else {
             if (buttonDownL && !overlayPressed && !primaryOrbit
@@ -254,6 +299,7 @@ public class ComposerCameraController extends AbstractCameraController {
             checkClick(0, false);
         }
         capturePointer(false);
+        rightClick = false;
         overlayPressed = false;
         lastClickTarget = null;
         lastClickTime = 0;

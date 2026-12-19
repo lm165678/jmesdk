@@ -7,29 +7,20 @@ package com.jme3.gde.modelimporter;
 import com.jme3.asset.AssetKey;
 import com.jme3.gde.core.assets.AssetData;
 import com.jme3.gde.core.assets.ProjectAssetManager;
-import com.jme3.gde.core.scene.OffScenePanel;
-import com.jme3.math.Vector3f;
+import static com.jme3.gde.core.assets.WorldEditorMessages.text;
 import com.jme3.scene.Spatial;
-import java.util.Iterator;
 import java.util.List;
-import java.util.logging.Logger;
-import java.util.logging.Level;
 import javax.swing.JPanel;
-import org.openide.DialogDisplayer;
-import org.openide.NotifyDescriptor;
 import org.openide.WizardDescriptor;
 import org.openide.filesystems.FileObject;
-import org.openide.util.Exceptions;
 
 @SuppressWarnings({"unchecked", "serial", "rawtypes"})
 public final class ModelImporterVisualPanel3 extends JPanel {
 
-    private static final Logger logger = Logger.getLogger(ModelImporterVisualPanel3.class.getName());
     private ModelImporterWizardPanel3 panel;
-    private OffScenePanel offPanel;
-    private ProjectAssetManager manager;
-    private AssetData data;
-    private AssetKey mainKey;
+    private final ImportPreview offPanel;
+    private int generation;
+    private boolean previewActive;
     private Spatial currentModel;
     private List<FileObject> assets;
     private List<AssetKey> assetKeys;
@@ -41,8 +32,12 @@ public final class ModelImporterVisualPanel3 extends JPanel {
     public ModelImporterVisualPanel3(ModelImporterWizardPanel3 panel) {
         initComponents();
         this.panel = panel;
-        offPanel = new OffScenePanel(320, 320);
+        offPanel = new ImportPreview();
         jPanel1.add(offPanel);
+        var fit = new javax.swing.JButton(text("importFit"));
+        fit.setToolTipText(text("importOrbit"));
+        fit.addActionListener(e -> offPanel.fit());
+        jToolBar1.add(fit, jToolBar1.getComponentCount() - 1);
     }
 
     @Override
@@ -51,84 +46,115 @@ public final class ModelImporterVisualPanel3 extends JPanel {
     }
 
     public void loadSettings(WizardDescriptor wiz) {
-        logger.log(Level.INFO, "Start offview panel");
-        offPanel.startPreview();
+        var manager = (ProjectAssetManager) wiz.getProperty("manager");
+        var key = (AssetKey) wiz.getProperty("mainkey");
+        var data = (AssetData) wiz.getProperty("assetdata");
+        int ticket = ++generation;
+        UberAssetLocator.setFindMode(true);
+        currentModel = null;
+        assets = null;
+        assetKeys = null;
+        failedKeys = null;
         jList1.setListData(new Object[0]);
         jList2.setListData(new Object[0]);
-        manager = (ProjectAssetManager) wiz.getProperty("manager");
-        mainKey = (AssetKey) wiz.getProperty("mainkey");
-        data = (AssetData) wiz.getProperty("assetdata");
-        loadModel();
-        offPanel.detachAll();
-        if (currentModel != null) {
-            logger.log(Level.INFO, "Attaching model {0}", currentModel);
-            offPanel.attach(currentModel);
-        } else {
-            jList2.setListData(new Object[]{mainKey});
-        }
+        statusLabel.setText(text("importLoading"));
+        infoTextArea.setText(text("importOrbit"));
+        previewActive = true;
+        offPanel.startPreview();
+        offPanel.showModel(null);
+        panel.fireChangeEvent();
+        new javax.swing.SwingWorker<Loaded, Void>() {
+            @Override
+            protected Loaded doInBackground() {
+                return loadModel(manager, data);
+            }
+
+            @Override
+            protected void done() {
+                if (ticket != generation) {
+                    return;
+                }
+                try {
+                    Loaded loaded = get();
+                    if (loaded != null) {
+                        currentModel = loaded.model();
+                        assets = loaded.files();
+                        assetKeys = loaded.keys();
+                        failedKeys = loaded.failed();
+                        jList1.setListData(assetKeys.toArray());
+                        jList2.setListData(failedKeys.toArray());
+                        offPanel.showModel(currentModel);
+                    }
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                } catch (java.util.concurrent.ExecutionException failed) {
+                    com.jme3.gde.core.assets.WorldEditorSupport.error(failed.getCause());
+                }
+                if (currentModel == null) {
+                    jList2.setListData(new Object[]{key});
+                }
+                String state = currentModel == null ? "failed" : failedKeys.isEmpty() ? "good" : "missing";
+                statusLabel.setText(org.openide.util.NbBundle.getMessage(ModelImporterVisualPanel3.class,
+                        "ModelImporterVisualPanel3.statusLabel.text_" + state));
+                infoTextArea.setText("good".equals(state) ? text("importOrbit")
+                        : org.openide.util.NbBundle.getMessage(ModelImporterVisualPanel3.class,
+                                "ModelImporterVisualPanel3.infoTextArea.text_" + state));
+                panel.fireChangeEvent();
+            }
+        }.execute();
     }
 
     public void applySettings(WizardDescriptor wiz) {
-        UberAssetLocator.setFindMode(false);
         wiz.putProperty("assetfiles", assets);
         wiz.putProperty("assetlist", assetKeys);
         wiz.putProperty("failedlist", failedKeys);
         wiz.putProperty("model", currentModel);
-        offPanel.detachAll();
-        logger.log(Level.INFO, "Stop offview panel");
-        offPanel.stopPreview();
+        stopPreview();
+    }
+
+    private void stopPreview() {
+        if (previewActive) {
+            previewActive = false;
+            generation++;
+            UberAssetLocator.setFindMode(false);
+            offPanel.detachAll();
+            offPanel.stopPreview();
+        }
+    }
+
+    @Override
+    public void removeNotify() {
+        stopPreview();
+        super.removeNotify();
     }
 
     public boolean checkValid() {
         return currentModel != null;
     }
 
-    private void loadModel() {
-        assets = null;
-        assetKeys = null;
-        failedKeys = null;
+    private record Loaded(Spatial model, List<FileObject> files, List<AssetKey> keys, List<AssetKey> failed) {
+    }
+
+    private static Loaded loadModel(ProjectAssetManager manager, AssetData data) {
         manager.registerLocator(manager.getAssetFolderName(), UberAssetLocator.class);
         try {
-            currentModel = (Spatial) data.loadAsset();
-            if (currentModel != null) {
-                assetKeys = data.getAssetKeyList();
-                failedKeys = data.getFailedList();
-                assets = data.getAssetList();
-                //TODO:workaround for manually found assets not being added for some reason...
-                //Should be reported in located assets callback of assetmanager..
-                for (Iterator<UberAssetLocator.UberAssetInfo> it = UberAssetLocator.getLocatedList().iterator(); it.hasNext();) {
-                    logger.log(Level.WARNING, "Applying workaround, adding manually located assets to asset success list!");
-                    UberAssetLocator.UberAssetInfo uberAssetInfo = it.next();
-                    if(!assetKeys.contains(uberAssetInfo.getKey())){
-                        assetKeys.add(uberAssetInfo.getKey());
-                        assets.add(uberAssetInfo.getFileObject());
-                    }
-                }
-                jList1.setListData(assetKeys.toArray());
-                jList2.setListData(failedKeys.toArray());
-                if (!failedKeys.isEmpty()) {
-                    statusLabel.setText(org.openide.util.NbBundle.getMessage(ModelImporterVisualPanel3.class, "ModelImporterVisualPanel3.statusLabel.text_missing"));
-                    infoTextArea.setText(org.openide.util.NbBundle.getMessage(ModelImporterVisualPanel3.class, "ModelImporterVisualPanel3.infoTextArea.text_missing"));
-                } else {
-                    statusLabel.setText(org.openide.util.NbBundle.getMessage(ModelImporterVisualPanel3.class, "ModelImporterVisualPanel3.statusLabel.text_good"));
-                    infoTextArea.setText(org.openide.util.NbBundle.getMessage(ModelImporterVisualPanel3.class, "ModelImporterVisualPanel3.infoTextArea.text_good"));
-                }
-            } else {
-                statusLabel.setText(org.openide.util.NbBundle.getMessage(ModelImporterVisualPanel3.class, "ModelImporterVisualPanel3.statusLabel.text_failed"));
-                infoTextArea.setText(org.openide.util.NbBundle.getMessage(ModelImporterVisualPanel3.class, "ModelImporterVisualPanel3.infoTextArea.text_failed"));
+            Spatial model = (Spatial) data.loadAsset();
+            if (model == null) {
+                return null;
             }
-        } catch (Exception e) {
-            statusLabel.setText("Error importing file");
-            NotifyDescriptor.Message msg = new NotifyDescriptor.Message(
-                    "Error importing file!\n"
-                    + "(" + e + ")",
-                    NotifyDescriptor.ERROR_MESSAGE);
-            DialogDisplayer.getDefault().notifyLater(msg);
-            Exceptions.printStackTrace(e);
+            var keys = new java.util.ArrayList<>(data.getAssetKeyList());
+            var files = new java.util.ArrayList<>(data.getAssetList());
+            for (var located : UberAssetLocator.getLocatedList()) {
+                if (!keys.contains(located.getKey())) {
+                    keys.add(located.getKey());
+                    files.add(located.getFileObject());
+                }
+            }
+            return new Loaded(model, files, keys, List.copyOf(data.getFailedList()));
+        } finally {
+            data.closeAsset();
+            manager.unregisterLocator(manager.getAssetFolderName(), UberAssetLocator.class);
         }
-        data.closeAsset();
-        manager.unregisterLocator(manager.getAssetFolderName(), UberAssetLocator.class);
-        panel.fireChangeEvent();
     }
 
     /**
@@ -295,19 +321,19 @@ public final class ModelImporterVisualPanel3 extends JPanel {
     }// </editor-fold>//GEN-END:initComponents
 
     private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton2ActionPerformed
-        offPanel.zoomCamera(-.1f);
+        offPanel.zoom(1);
     }//GEN-LAST:event_jButton2ActionPerformed
 
     private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
-        offPanel.zoomCamera(.1f);
+        offPanel.zoom(-1);
     }//GEN-LAST:event_jButton1ActionPerformed
 
     private void jButton3ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton3ActionPerformed
-        offPanel.rotateCamera(Vector3f.UNIT_Y, .1f);
+        offPanel.orbit(.1f, 0f);
     }//GEN-LAST:event_jButton3ActionPerformed
 
     private void jButton4ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton4ActionPerformed
-        offPanel.rotateCamera(Vector3f.UNIT_Y, -.1f);
+        offPanel.orbit(-.1f, 0f);
     }//GEN-LAST:event_jButton4ActionPerformed
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JTextArea infoTextArea;

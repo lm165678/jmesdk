@@ -74,6 +74,8 @@ public final class ModelDetailTopComponent extends TopComponent {
     private int defaultProgressMaximum;
     private java.awt.CardLayout contexts;
     private JPanel giPanel;
+    private final com.jme3.gde.core.scene.instances.InstanceListPanel instanceList =
+            new com.jme3.gde.core.scene.instances.InstanceListPanel();
     private Spatial giTarget;
 
     private void embedInProperties() {
@@ -96,6 +98,7 @@ public final class ModelDetailTopComponent extends TopComponent {
         contextual.add(embedded, "model");
         giPanel = new JPanel(new BorderLayout());
         contextual.add(giPanel, "gi");
+        contextual.add(instanceList, "instances");
         contextual.add(new JLabel(ui("NoModelOperations"), SwingConstants.CENTER), "none");
         contexts.show(contextual, "none");
         JPanel original = new JPanel(new BorderLayout());
@@ -354,6 +357,7 @@ public final class ModelDetailTopComponent extends TopComponent {
         panel.embedInProperties();
         panel.enableModelInputs(false);
         if (panel.contexts != null && panel.selected != spatial) {
+            panel.instanceList.showOwner(null, null, null);
             panel.showContext("none");
         }
         panel.cancelOnSelectionChange(spatial, SceneApplication.getApplication().getCurrentSceneRequest());
@@ -400,10 +404,14 @@ public final class ModelDetailTopComponent extends TopComponent {
         }
         SceneApplication.getApplication().enqueue(() -> {
             var request = SceneApplication.getApplication().getCurrentSceneRequest();
+            Spatial item = com.jme3.gde.core.scene.instances.InstanceItems.item(spatial);
+            Spatial candidate = item == null ? spatial : item.getParent();
+            boolean instances = com.jme3.gde.core.scene.instances.InstanceItems.editable(candidate)
+                    && request != null && request.getJmeNode() != null && !request.getJmeNode().isReadOnly();
             boolean gi = spatial instanceof com.jme3.environment.gi.GiProbeVolume
                     && request != null && request.getJmeNode() != null && !request.getJmeNode().isReadOnly()
                     && (spatial == request.getRootNode() || (request.getRootNode() instanceof Node root && spatial.hasAncestor(root)));
-            int count = ModelBakeSupport.isEditableSceneModel(spatial) ? ModelBakeSupport.geometries(spatial).size() : 0;
+            int count = !instances && ModelBakeSupport.isEditableSceneModel(spatial) ? ModelBakeSupport.geometries(spatial).size() : 0;
             int uvCount = count > 0 ? LightmapUvEdits.receivers(spatial).size() : 0;
             SwingUtilities.invokeLater(() -> {
                 if (panel.selected == spatial) {
@@ -414,7 +422,10 @@ public final class ModelDetailTopComponent extends TopComponent {
                     panel.enableModelInputs(count > 0);
                     panel.physics.showSelection(count > 0 ? spatial : null, controller);
                     if (panel.contexts != null) {
-                        if (gi) {
+                        if (instances) {
+                            panel.instanceList.showOwner(request, (com.jme3.scene.instancing.InstancedNode) candidate, item);
+                            panel.showContext("instances");
+                        } else if (gi) {
                             if (panel.giTarget != spatial) {
                                 panel.giPanel.removeAll();
                                 JPanel giContent = new com.jme3.gde.core.sceneexplorer.nodes.actions.impl.BakeGiProbeVolumeAction()

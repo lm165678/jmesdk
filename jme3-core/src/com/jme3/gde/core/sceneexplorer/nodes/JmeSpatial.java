@@ -146,8 +146,7 @@ public class JmeSpatial extends AbstractSceneExplorerNode {
                         new NewLightPopup(this),
                         new ControlsPopup(this),
                         Actions.alwaysEnabled(new AddUserDataAction(this), "Add User Data", "", false),
-                        new ToolPopup(this),
-                        new com.jme3.gde.core.scene.instances.InstanceSceneAction(spatial),
+                        ToolPopup.SPATIAL,
                         com.jme3.gde.core.scene.vegetation.VegetationEditorTopComponent.nodeAction(),
                         SystemAction.get(RenameAction.class),
                         SystemAction.get(CopyAction.class),
@@ -226,6 +225,13 @@ public class JmeSpatial extends AbstractSceneExplorerNode {
             }
             com.jme3.scene.Node parent = spatial.getParent();
             if (parent == null) {
+                return null;
+            }
+            if (parent instanceof com.jme3.scene.instancing.InstancedNode owner
+                    && com.jme3.gde.core.scene.instances.InstanceItems.editable(owner)) {
+                com.jme3.gde.core.scene.instances.InstanceSceneAction.edit(request, owner,
+                        changed -> com.jme3.gde.core.scene.instances.InstanceItems.remove(
+                                owner, java.util.List.of(spatial), changed));
                 return null;
             }
             int index = parent.getChildIndex(spatial);

@@ -84,6 +84,8 @@ public final class ImportModel implements ActionListener {
         if (context.getLookup().lookup(ProjectAssetManager.class) == null) {
             return;
         }
+        // A new import starts with instancing off, even after another wizard was completed.
+        panels = null;
         final WizardDescriptor wiz = new WizardDescriptor(getPanels());
         // {0} will be replaced by WizardDesriptor.Panel.getComponent().getName()
         wiz.setTitleFormat(new MessageFormat("{0}"));
@@ -189,35 +191,51 @@ public final class ImportModel implements ActionListener {
         }
         DataObject targetModel;
         ProjectAssetManager tempProjectManager = null;
+        SpatialAssetDataObject temporaryOwner = null;
+        AssetData targetData = null;
         try {
             targetModel = DataObject.find(newFile);
-            if (targetModel instanceof SpatialAssetDataObject) {
-                //Load model
-                tempProjectManager = targetModel.getLookup().lookup(ProjectAssetManager.class);
-                if (tempProjectManager != null) {
-                    logger.log(Level.INFO, "Using real ProjectAssetManager for import instatiation.");
-                } else {
-                    logger.log(Level.WARNING, "Using dummy ProjectAssetManager for import instantiation.");
-                    tempProjectManager = new ProjectAssetManager(manager.getAssetFolder());
-                    ((SpatialAssetDataObject) targetModel).getLookupContents().add(tempProjectManager);
-                }
-                UberAssetLocator.setAssetBaseFolder(importPath);
-                //register locator with cached located assets so they can be replaced later
-                tempProjectManager.registerLocator(importManager.getAssetFolderName(), UberAssetLocator.class);
-                AssetData targetData = targetModel.getLookup().lookup(AssetData.class);
-                targetData.setAssetKey(modelKey);
-                Spatial spat = (Spatial) targetData.loadAsset();
-                if (spat == null) {
-                    throw new IllegalStateException("Cannot load model after copying!");
-                }
-                replaceLocatedTextures(spat, manager);
+            if (!(targetModel instanceof SpatialAssetDataObject)) {
+                return;
+            }
+            //Load model
+            tempProjectManager = targetModel.getLookup().lookup(ProjectAssetManager.class);
+            if (tempProjectManager != null) {
+                logger.log(Level.INFO, "Using real ProjectAssetManager for import instatiation.");
+            } else {
+                logger.log(Level.WARNING, "Using dummy ProjectAssetManager for import instantiation.");
+                tempProjectManager = new ProjectAssetManager(manager.getAssetFolder());
+                temporaryOwner = (SpatialAssetDataObject) targetModel;
+                temporaryOwner.getLookupContents().add(tempProjectManager);
+            }
+            UberAssetLocator.setAssetBaseFolder(importPath);
+            //register locator with cached located assets so they can be replaced later
+            tempProjectManager.registerLocator(importManager.getAssetFolderName(), UberAssetLocator.class);
+            targetData = targetModel.getLookup().lookup(AssetData.class);
+            targetData.setAssetKey(modelKey);
+            Spatial spat = (Spatial) targetData.loadAsset();
+            if (spat == null) {
+                throw new IllegalStateException("Cannot load model after copying!");
+            }
+            replaceLocatedTextures(spat, manager);
+            var instancing = (com.jme3.gde.core.scene.instances.InstanceOptions) wiz.getProperty("instanceOptions");
+            if (instancing != null) {
+                ((SpatialAssetDataObject) targetModel).saveAsset(
+                        com.jme3.gde.core.assets.ModelConversionOptions.defaults().withInstancing(instancing));
+            } else {
                 targetData.saveAsset();
-                targetData.closeAsset();
-                ((SpatialAssetDataObject) targetModel).getLookupContents().remove(tempProjectManager);
             }
         } catch (Exception ex) {
             Exceptions.printStackTrace(ex);
+            // Keep staged model/dependency files if conversion or serialization fails.
+            return;
         } finally {
+            if (targetData != null) {
+                targetData.closeAsset();
+            }
+            if (temporaryOwner != null) {
+                temporaryOwner.getLookupContents().remove(tempProjectManager);
+            }
             if (tempProjectManager != null) {
                 try {
                     tempProjectManager.unregisterLocator(importManager.getAssetFolderName(), UberAssetLocator.class);

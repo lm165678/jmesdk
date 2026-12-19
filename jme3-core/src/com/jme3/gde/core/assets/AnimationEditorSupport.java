@@ -276,14 +276,7 @@ public final class AnimationEditorSupport {
                 progress.progress("Writing scene", 1);
                 new com.jme3.export.binary.BinaryExporter().save(root, temporary.toFile());
                 progress.progress("Replacing scene file", 2);
-                try {
-                    java.nio.file.Files.move(temporary, destination, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                } catch (java.nio.file.AtomicMoveNotSupportedException exception) {
-                    replaceContents(data.getPrimaryFile(), lock, temporary, destination);
-                } catch (java.nio.file.AccessDeniedException exception) {
-                    replaceContents(data.getPrimaryFile(), lock, temporary, destination);
-                }
+                replaceStaged(data.getPrimaryFile(), lock, temporary, destination);
             } finally {
                 java.nio.file.Files.deleteIfExists(temporary);
             }
@@ -293,6 +286,16 @@ public final class AnimationEditorSupport {
             if (ownsProgress) {
                 progress.finish();
             }
+        }
+    }
+
+    static void replaceStaged(org.openide.filesystems.FileObject file, org.openide.filesystems.FileLock lock,
+            java.nio.file.Path staged, java.nio.file.Path destination) throws java.io.IOException {
+        try {
+            java.nio.file.Files.move(staged, destination, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (java.nio.file.AtomicMoveNotSupportedException | java.nio.file.AccessDeniedException unavailable) {
+            replaceContents(file, lock, staged, destination);
         }
     }
 

@@ -126,6 +126,15 @@ public final class SceneComposerTopComponent extends TopComponent implements
         }
         if (!selection.isEmpty()) {
             applySelection(selection);
+        } else if (toolController != null && !toolController.getSelectedSpatials().isEmpty()) {
+            // Ctrl-deselecting the last tree row is explicit, unlike losing global lookup.
+            var source = toolController;
+            var explorer = (org.openide.explorer.ExplorerManager) event.getSource();
+            java.awt.EventQueue.invokeLater(() -> {
+                if (source == toolController && explorer.getSelectedNodes().length == 0) {
+                    clearViewportSelection(source);
+                }
+            });
         }
     };
     private SceneRequest sentRequest;

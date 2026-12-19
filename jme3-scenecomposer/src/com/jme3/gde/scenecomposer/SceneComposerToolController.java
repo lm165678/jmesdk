@@ -517,11 +517,29 @@ public class SceneComposerToolController extends SceneToolController {
         if (!allowSwitch) {
             return;
         }
+        if (kie.getKeyCode() == com.jme3.input.KeyInput.KEY_DELETE && kie.isPressed() && !kie.isRepeating()) {
+            deleteInstances();
+            return;
+        }
         if (code == com.jme3.input.KeyInput.KEY_G) {
             SceneApplication.getApplication().toggleEditorHelpers();
             return;
         }
         selectTransform(code);
+    }
+
+    /** Delete only direct, matching sources. The owner remains available even when empty. */
+    public boolean deleteInstances() {
+        var selection = getSelectedSpatials();
+        if (selection.isEmpty() || com.jme3.gde.core.scene.instances.InstanceItems.item(selection.get(0)) == null) {
+            return false;
+        }
+        if (!getRootNode().isReadOnly() && selection.get(0).getParent() instanceof com.jme3.scene.instancing.InstancedNode owner) {
+            var scene = SceneApplication.getApplication().getCurrentSceneRequest();
+            com.jme3.gde.core.scene.instances.InstanceSceneAction.edit(scene, owner,
+                    changed -> com.jme3.gde.core.scene.instances.InstanceItems.remove(owner, selection, changed));
+        }
+        return true;
     }
 
     /** Render-thread entry point shared by keyboard and viewport buttons. */

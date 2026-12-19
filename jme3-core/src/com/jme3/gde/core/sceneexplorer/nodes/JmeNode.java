@@ -228,7 +228,7 @@ public class JmeNode extends JmeSpatial {
                         new NewControlPopup(this),
                         new NewLightPopup(this),
                         Actions.alwaysEnabled(new AddUserDataAction(this), "Add User Data", "", false),
-                        new ToolPopup(this),
+                        ToolPopup.SPATIAL,
                         new ControlsPopup(this),
                         SystemAction.get(RenameAction.class),
                         SystemAction.get(CopyAction.class),

@@ -74,7 +74,8 @@ final class SelectionHighlight implements SceneProcessor {
             proxies.clear();
             for (Spatial spatial : selection) {
                 spatial.depthFirstTraversal(child -> {
-                    if (child instanceof Geometry geometry && geometry.getMesh() != null) {
+                    if (child instanceof Geometry geometry && geometry.getMesh() != null
+                            && !(child instanceof com.jme3.scene.instancing.InstancedGeometry)) {
                         proxies.computeIfAbsent(geometry, this::createProxy);
                     }
                 });
@@ -95,7 +96,8 @@ final class SelectionHighlight implements SceneProcessor {
         Material original = source.getMaterial();
         Mesh mesh = source.getMesh();
         RenderQueue.Bucket bucket = source.getQueueBucket();
-        boolean visible = original != null && mesh != null && !source.isGrouped()
+        boolean visible = original != null && mesh != null
+                && (!source.isGrouped() || com.jme3.gde.core.scene.instances.InstanceItems.item(source) != null)
                 && source.getCullHint() != Spatial.CullHint.Always
                 && (bucket == RenderQueue.Bucket.Opaque || bucket == RenderQueue.Bucket.Transparent
                     || bucket == RenderQueue.Bucket.Translucent);

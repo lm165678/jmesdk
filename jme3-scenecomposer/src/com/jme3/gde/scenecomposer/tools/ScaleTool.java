@@ -27,6 +27,7 @@ import org.openide.util.Lookup;
  * @author sploreg, dokthar
  */
 public class ScaleTool extends SceneEditTool {
+    private GroupTransformGesture group;
 
     private Vector3f pickedMarker;
     private AxisTranslationDrag axisDrag;
@@ -77,6 +78,7 @@ public class ScaleTool extends SceneEditTool {
                         localScaleAxis = selected.getWorldRotation().inverse().mult(worldAxis).multLocal(.5f);
                     }
                 }
+                group = GroupTransformGesture.begin(toolController);
                 startScale = toolController.getSelectedSpatial().getLocalScale().clone();
                 lastScale = startScale.clone();
                 wasDragging = true;
@@ -113,7 +115,11 @@ public class ScaleTool extends SceneEditTool {
             } else {
                 return;
             }
-            toolController.updateSelectedScale(scale, pickedMarker);
+            if (group != null) {
+                group.scale(startScale, scale);
+            } else {
+                toolController.updateSelectedScale(scale, pickedMarker);
+            }
             Spatial selected = toolController.getSelectedSpatial();
             lastScale = selected instanceof LightProbeGizmo ? selected.getLocalScale() : scale;
             updateToolsTransformation();
@@ -128,7 +134,13 @@ public class ScaleTool extends SceneEditTool {
     }
 
     private void endScale() {
-        if (wasDragging && !startScale.equals(lastScale)) {
+        if (group != null) {
+            var edit = group.finish();
+            group = null;
+            if (edit != null) {
+                actionPerformed(edit);
+            }
+        } else if (wasDragging && !startScale.equals(lastScale)) {
             actionPerformed(new ScaleUndo(toolController.getSelectedSpatial(), startScale, lastScale));
         }
         resetDrag();
@@ -145,7 +157,12 @@ public class ScaleTool extends SceneEditTool {
 
     private void cancel() {
         if (wasDragging) {
-            toolController.getSelectedSpatial().setLocalScale(startScale);
+            if (group != null) {
+                group.cancel();
+                group = null;
+            } else {
+                toolController.getSelectedSpatial().setLocalScale(startScale);
+            }
             resetDrag();
             updateToolsTransformation();
         }
