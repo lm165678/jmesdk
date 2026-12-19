@@ -1,3 +1,14 @@
+## 2026-12-19 Model normal variance import
+
+Engine dev_feature_opt_sdfgi eb810da9cf22 pairs with SDK master a8b561eec8f3.
+Convert to J3O now exposes Normal variance mipmaps (Toksvig) under Import materials,
+enabled by default for eligible NormalMap bindings. Packed alpha is preserved.
+SDK extraction handles unkeyed embedded glTF images. PNG/JPEG detection includes
+NormalDX and NormalGL and supports manual override.
+Isolated ModelConversionSmoke, ModelTextureMappingSmoke (including GLB normal
+DDS and J3O reload), NormalVarianceSmoke and headless PNG/JPEG dialog checks
+passed. SDK build and launch belong to the user. Bistro still needs visual verification.
+
 ## 2026-12-19 Viewport Ctrl selection and clustered instance naming
 
 Engine dev_feature_opt_sdfgi eb810da9cf22 pairs with SDK master a23101ddb855.
