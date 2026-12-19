@@ -1,3 +1,17 @@
+## 2026-12-19 SSGI in FPP
+
+Pair local SDK master 4443af7b0450 with engine dev_feature_opt_sdfgi
+ad43b18a1a66 including matching materials and shaders. User builds SDK.
+No SDK build, installation, launch or asset edits.
+
+- Modern FPP → SSGI defaults off. Both lobes default on. Clear Diffuse GI
+  to use only SSR. Scene options persist with WorldSettings. Use perspective
+  deferred opaque Lighting or PBR, one sample. Forward bypasses the effect.
+- Targeted javac, isolated EDT option restore and defaults, and standalone
+  native AWT/OpenGL ProbeDisplaySmoke with SSGI in the chain passed.
+  Engine smoke checked separate lobe response and Vulkan TestLPV replay.
+  Check scene save/reopen and motion in the user-built SDK next.
+
 ## 2026-12-19 Baked probe residency in SceneComposer
 
 Pair local SDK master 6b1a994e7dbb with engine dev_feature_opt_sdfgi
