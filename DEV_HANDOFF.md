@@ -1,3 +1,12 @@
+## 2026-12-19 Deferred SSGI history switches
+
+SDK master b338448bcfdc pairs with engine dev_feature_opt_sdfgi 310c6b9747e9.
+Temporal diffuse and Temporal reflections default on for single-batch
+deferred. Explicit saved panel values override defaults. Both are independent
+of Hi-Z. Compute is automatic on supported devices. The SDK panel sources
+compiled in isolation and a headless defaults test passed. User builds SDK.
+No SDK build or launch.
+
 ## 2026-12-19 Screen lighting controls
 
 Pair SDK master 185bec2ec9b7 with engine dev_feature_opt_sdfgi 30e6a9c3e10b.
