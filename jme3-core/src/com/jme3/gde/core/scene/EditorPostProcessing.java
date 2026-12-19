@@ -5,6 +5,7 @@ import com.jme3.post.FilterPostProcessor;
 import com.jme3.post.WorldSettings.DisplayOutput;
 import com.jme3.post.filters.*;
 import com.jme3.renderer.deferred.SSGIFilter;
+import com.jme3.renderer.deferred.ScreenSpaceShadowFilter;
 import com.jme3.math.Vector3f;
 import com.jme3.texture.Image;
 import com.jme3.renderer.Caps;
@@ -97,6 +98,7 @@ final class EditorPostProcessing {
                 ? Image.Format.RGBA16F : Image.Format.RGBA32F);
         processor.setNumSamples(1);
         add("TAA", new TemporalAAFilter(), false);
+        add("ScreenSpaceShadow", new ScreenSpaceShadowFilter(), false);
         add("SSGI", new SSGIFilter(), false);
         add("SSAO", new HorizonAOFilter(), false);
         add("Fog", new FogFilter(), false);
@@ -250,6 +252,16 @@ final class EditorPostProcessing {
             ((FXAAFilter) filters.get("FXAA")).setReduceMul((float) value);
         } else if (processor != null && option.equals("FXAAVxOffset")) {
             ((FXAAFilter) filters.get("FXAA")).setVxOffset((float) value);
+        } else if (processor != null && option.equals("ContactLength")) {
+            ((ScreenSpaceShadowFilter) filters.get("ScreenSpaceShadow")).setLength((float) value);
+        } else if (processor != null && option.equals("ContactThickness")) {
+            ((ScreenSpaceShadowFilter) filters.get("ScreenSpaceShadow")).setThickness((float) value);
+        } else if (processor != null && option.equals("ContactStrength")) {
+            ((ScreenSpaceShadowFilter) filters.get("ScreenSpaceShadow")).setStrength((float) value);
+        } else if (processor != null && option.equals("ContactSteps")) {
+            ((ScreenSpaceShadowFilter) filters.get("ScreenSpaceShadow")).setSteps((int) value);
+        } else if (processor != null && option.equals("SsgiHiZ")) {
+            ((SSGIFilter) filters.get("SSGI")).setHiZEnabled(value != 0);
         } else if (processor != null && option.equals("DiffuseGI")) {
             ((SSGIFilter) filters.get("SSGI")).setDiffuseGI(value != 0);
         } else if (processor != null && option.equals("SpecularGI")) {

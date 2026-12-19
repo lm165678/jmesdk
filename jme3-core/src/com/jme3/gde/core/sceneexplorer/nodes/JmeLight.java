@@ -117,6 +117,7 @@ public class JmeLight extends AbstractSceneExplorerNode {
         set.remove("Intersects Frustum");
         set.remove("Volumetric Scattering Intensity");
         set.remove("Cast Volumetric Shadow");
+        set.remove("Contact Shadows");
         if (obj.getType() == Light.Type.Ambient || obj.getType() == Light.Type.Probe) {
             set.remove("Cast Shadow");
         }
@@ -132,6 +133,10 @@ public class JmeLight extends AbstractSceneExplorerNode {
             Sheet.Set shadows = Sheet.createPropertiesSet();
             shadows.setName("ManagedShadows");
             shadows.setDisplayName("Shadows");
+            // 第一步：打开 FPP 的 Screen Space Shadow。第二步：为指定灯光勾选 Contact Shadows。
+            var contact = makeProperty(obj, boolean.class, "isContactShadows", "setContactShadows", "Contact Shadows");
+            contact.setShortDescription("Trace short shadows on deferred receivers when Screen Space Shadow is enabled in FPP. Independent of shadow maps.");
+            shadows.put(contact);
             var settings = obj.getShadowSettings();
             Class<?> type = com.jme3.shadow.LightShadowSettings.class;
             shadows.put(makeEmbedProperty(settings, type, int.class, "getMapSize", "setMapSize", "Resolution (64-4096)"));
