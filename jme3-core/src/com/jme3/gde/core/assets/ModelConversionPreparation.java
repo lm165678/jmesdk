@@ -91,7 +91,7 @@ final class ModelConversionPreparation {
             if (phase != null) {
                 phase.accept("Preparing model textures: " + sourceFile.getNameExt());
             }
-            ModelTexturePreparation.prepare(result, assets, sourceFile, phase);
+            ModelTexturePreparation.prepare(result, assets, sourceFile, phase, false, options.normalVariance());
         }
         // Work only on the detached export copy, after texture/material resolution
         // and collision baking so derived draw geometries are never baked twice.

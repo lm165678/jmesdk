@@ -51,6 +51,7 @@ public final class ModelTextureMappingSmoke {
         ImageIO.write(image, "png", root.resolve("color.png").toFile());
         FileUtil.refreshFor(root.toFile());
         ProjectAssetManager manager = new ProjectAssetManager(FileUtil.toFileObject(root.toFile()));
+        verifyNormalVariance(root, manager);
         DesktopAssetManager runtimePolicy = manager;
         require(runtimePolicy.isUseGeneratedTextures(), "Generated textures must default on in both loaders");
         TextureKey key = new TextureKey("color.png", true);
@@ -173,15 +174,44 @@ public final class ModelTextureMappingSmoke {
         verifyRealGlb(root, manager, store, pixels);
     }
 
+    private static void verifyNormalVariance(Path root, ProjectAssetManager manager) throws Exception {
+        String key = "unlabelled.png";
+        var pixels = new BufferedImage(16, 16, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < 16; y++) {
+            for (int x = 0; x < 16; x++) {
+                pixels.setRGB(x, y, x % 2 == 0 ? 0x1980cc : 0xe680cc);
+            }
+        }
+        ImageIO.write(pixels, "png", root.resolve(key).toFile());
+        FileUtil.refreshFor(root.toFile());
+        var options = new ModelConversionOptions(false, ModelConversionOptions.Collision.MESH,
+                false, 1, false, false, false, false, true);
+        var store = new GeneratedTextures(root);
+        for (boolean variance : new boolean[]{true, false, true}) {
+            var geometry = new Geometry("normal", new Box(1, 1, 1));
+            var material = new Material(manager, "Common/MatDefs/Light/PBRLighting.j3md");
+            material.setTexture("NormalMap", manager.loadTexture(key));
+            geometry.setMaterial(material);
+            ModelConversionPreparation.prepareForExport(geometry, options.withNormalVariance(variance),
+                    manager, manager, null);
+            Path dds = store.resolve(key);
+            require(dds != null && manager.loadTexture(key).getImage().hasNormalVariance() == variance,
+                    "Model NormalMap conversion did not follow the checkbox");
+        }
+        System.out.println("MODEL_NORMAL_VARIANCE_TOGGLE_PASS");
+    }
+
     private static void verifyRealGlb(Path root, ProjectAssetManager manager,
             GeneratedTextures store, byte[] pixels) throws Exception {
         Path path = root.resolve("Models/Real.glb");
-        writeRealGlb(path, pixels);
+        writeRealGlb(path, pixels, false);
         FileUtil.refreshFor(path.toFile());
         Node loaded = (Node) manager.loadModel("Models/Real.glb");
         Texture imported = texture(loaded);
-        require(imported.getKey().getName().equals("image0.png"), "GLB loader did not use its stream key");
-        require(!((TextureKey) imported.getKey()).isFlipY(), "Unexpected glTF default texture orientation");
+        require("image0.png".equals(imported.getName()), "GLB loader lost its stream name");
+        if (imported.getKey() instanceof TextureKey key) {
+            require(!key.isFlipY(), "Unexpected glTF default texture orientation");
+        }
         require(Arrays.equals(pixels, pixelBytes(imported.getImage())), "Real GLB/Stb decode changed pixels");
         ModelTexturePreparation.prepare(loaded, manager, file(path));
         TextureKey stableKey = (TextureKey) texture(loaded).getKey();
@@ -196,16 +226,34 @@ public final class ModelTextureMappingSmoke {
         require(texture(restored).getImage().getFormat().isCompressed(),
                 "Real GLB J3O did not reload generated DDS");
         System.out.println("PASS real GLB container, Stb decode, extraction, DDS and J3O round trip");
+        Path normal = root.resolve("Models/Normal.glb");
+        byte[] opaque = pixels.clone();
+        for (int i = 3; i < opaque.length; i += 4) {
+            opaque[i] = (byte) 255;
+        }
+        writeRealGlb(normal, opaque, true);
+        FileUtil.refreshFor(normal.toFile());
+        var options = new ModelConversionOptions(false, ModelConversionOptions.Collision.MESH,
+                false, 1, false, false, false, false, true);
+        var prepared = ModelConversionPreparation.prepareForExport(manager.loadModel("Models/Normal.glb"),
+                options, manager, manager, file(normal));
+        BinaryExporter.getInstance().save(prepared, root.resolve("Models/Normal.j3o").toFile());
+        FileUtil.refreshFor(root.toFile());
+        Texture normalMap = texture((Node) manager.loadModel("Models/Normal.j3o"));
+        require(normalMap.getImage().hasNormalVariance() && normalMap.getMinFilter().usesMipMapLevels(),
+                "Embedded GLB normal lost variance or mip filtering");
+        System.out.println("MODEL_GLB_NORMAL_VARIANCE_PASS");
     }
 
-    private static void writeRealGlb(Path path, byte[] pixels) throws Exception {
+    private static void writeRealGlb(Path path, byte[] pixels, boolean normal) throws Exception {
         BufferedImage image = new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB);
         for (int i = 0; i < 4; i++) {
             int offset = i * 4;
-            int argb = (pixels[offset] & 0xff) << 24
-                    | (pixels[offset + 1] & 0xff) << 16
-                    | (pixels[offset + 2] & 0xff) << 8
-                    | pixels[offset + 3] & 0xff;
+            // The fixture contains RGBA8 bytes. BufferedImage takes packed ARGB.
+            int argb = (pixels[offset + 3] & 0xff) << 24
+                    | (pixels[offset] & 0xff) << 16
+                    | (pixels[offset + 1] & 0xff) << 8
+                    | pixels[offset + 2] & 0xff;
             image.setRGB(i % 2, i / 2, argb);
         }
         ByteArrayOutputStream png = new ByteArrayOutputStream();
@@ -230,10 +278,11 @@ public final class ModelTextureMappingSmoke {
                 {"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}],
                 "images":[{"bufferView":2,"mimeType":"image/png"}],
                 "textures":[{"source":0}],
-                "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],
+                "materials":[%s],
                 "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],
                 "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0}
-                """.formatted(binary.capacity(), pngBytes.length);
+                """.formatted(binary.capacity(), pngBytes.length, normal ? "{\"normalTexture\":{\"index\":0}}"
+                        : "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}");
         byte[] jsonBytes = json.getBytes(StandardCharsets.UTF_8);
         int jsonLength = (jsonBytes.length + 3) & ~3;
         int binaryLength = (binary.capacity() + 3) & ~3;

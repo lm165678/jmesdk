@@ -14,6 +14,8 @@ import com.jme3.gde.core.util.EditorMessages;
  * Turning generation off keeps the normals, LODs and physics controls
  * already supplied with the model. Import-materials false
  * replaces source materials with a neutral Lighting material in the export copy.
+ * Normal variance defaults on for eligible NormalMap DDS imports. Disable
+ * it to use ordinary mipmaps. Geometry normals are controlled independently.
  * A project-relative J3O material source overrides the import checkbox. The
  * conversion copies its assigned materials and retains their asset texture keys.
  * SDF defaults to 32 cubed; surface capture defaults to 32 pixels/card. Each
@@ -44,7 +46,10 @@ import com.jme3.gde.core.util.EditorMessages;
  * 第二步：设置表面卡片分辨率与预算，取消自动降低可强制保持所选精度。
  * 第三步：恢复 Bake.defaults() 使用低分辨率；总进程峰值内存高于载荷预算。
  * 第六步：取消 Animated model 恢复场景默认打开，不删除动画或改变 j3o 后缀。
- * 第七步：在材料来源选择现有 J3O，复制其材质并共用纹理，不生成当前模型的 DDS。
+ * 第七步：在导入面板保留 Import materials 和 Normal variance mipmaps (Toksvig)。
+ * 取消后重新转换可生成普通 DDS。复用 J3O 材质时不重新生成贴图。
+ * ModelConversionOptions options = ModelConversionOptions.defaults().withNormalVariance(false);
+ * 第八步：在材料来源选择现有 J3O，复制其材质并共用纹理，不生成当前模型的 DDS。
  * 重新勾选 Import materials 恢复从源模型导入，或清除来源使用中性材质。
  * </pre>
  */
@@ -53,7 +58,25 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
         boolean sdf, boolean surface, boolean materials, AnimationEditorSupport.Preference editor, Bake bake,
         boolean separateCollisionBodies, int desktopStartLevel, int mobileStartLevel, String materialSource,
         boolean lightmapUv, boolean singleRootCharacter,
-        com.jme3.gde.core.scene.instances.InstanceOptions instancing) {
+        com.jme3.gde.core.scene.instances.InstanceOptions instancing, boolean normalVariance) {
+    /** Preserve the source and binary constructor used before the texture option. */
+    public ModelConversionOptions(boolean collision, Collision collisionShape, boolean lod, int lodLevels,
+            boolean normals, boolean tangents, boolean sdf, boolean surface, boolean materials,
+            AnimationEditorSupport.Preference editor, Bake bake, boolean separateCollisionBodies,
+            int desktopStartLevel, int mobileStartLevel, String materialSource, boolean lightmapUv,
+            boolean singleRootCharacter, com.jme3.gde.core.scene.instances.InstanceOptions instancing) {
+        this(collision, collisionShape, lod, lodLevels, normals, tangents, sdf, surface, materials, editor,
+                bake, separateCollisionBodies, desktopStartLevel, mobileStartLevel, materialSource, lightmapUv,
+                singleRootCharacter, instancing, true);
+    }
+
+    /** Returns a copy controlling mip generation for newly imported normal textures. */
+    public ModelConversionOptions withNormalVariance(boolean enabled) {
+        return new ModelConversionOptions(collision, collisionShape, lod, lodLevels, normals, tangents, sdf,
+                surface, materials, editor, bake, separateCollisionBodies, desktopStartLevel, mobileStartLevel,
+                materialSource, lightmapUv, singleRootCharacter, instancing, enabled);
+    }
+
     /** Existing callers and imports keep authored objects separate by default. */
     public ModelConversionOptions(boolean collision, Collision collisionShape, boolean lod, int lodLevels,
             boolean normals, boolean tangents, boolean sdf, boolean surface, boolean materials,
@@ -154,7 +177,7 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
     public ModelConversionOptions withInstancing(com.jme3.gde.core.scene.instances.InstanceOptions settings) {
         return new ModelConversionOptions(collision, collisionShape, lod, lodLevels, normals, tangents, sdf,
                 surface, materials, editor, bake, separateCollisionBodies, desktopStartLevel, mobileStartLevel,
-                materialSource, lightmapUv, singleRootCharacter, settings);
+                materialSource, lightmapUv, singleRootCharacter, settings, normalVariance);
     }
 
     public static ModelConversionOptions defaults() {
@@ -263,6 +286,8 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
         sdf.addActionListener(event -> updateEstimate.run());
         surface.addActionListener(event -> updateEstimate.run());
         JCheckBox materials = flag(rows, "Materials");
+        JCheckBox normalVariance = flag(rows, "NormalVariance");
+        materials.addItemListener(event -> normalVariance.setEnabled(materials.isSelected()));
         JTextField materialSource = new JTextField();
         if (assets != null && assets.getAssetFolder() != null) {
             var folder = org.openide.filesystems.FileUtil.toFile(assets.getAssetFolder());
@@ -331,7 +356,8 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
                                 : AnimationEditorSupport.Preference.SCENE, bake, separate.isSelected(),
                         lod.isSelected() ? value(desktopStart) : 0, lod.isSelected() ? value(mobileStart) : 0,
                         materialSource.getText().isEmpty() ? null : materialSource.getText(), lightmapUv.isSelected(),
-                        singleRoot.isSelected(), instance.isSelected() ? instanceSettings.value() : null);
+                        singleRoot.isSelected(), instance.isSelected() ? instanceSettings.value() : null,
+                        normalVariance.isSelected());
                 return new BatchChoice(options, retainSource != null && retainSource.isSelected(), applyToBatch);
             } catch (IllegalArgumentException | java.text.ParseException error) {
                 DialogDisplayer.getDefault().notify(new NotifyDescriptor.Message(error.getMessage(), NotifyDescriptor.ERROR_MESSAGE));

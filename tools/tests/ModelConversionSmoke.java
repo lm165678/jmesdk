@@ -33,6 +33,16 @@ public final class ModelConversionSmoke {
             JScrollPane scroll = (JScrollPane) descriptor.getMessage();
             JPanel panel = (JPanel) scroll.getViewport().getView();
             verifyCharacters(panel);
+            JCheckBox variance = (JCheckBox) field(panel, "Normal variance mipmaps (Toksvig)");
+            JCheckBox materials = (JCheckBox) field(panel, "Import materials");
+            require(variance.isSelected() && variance.isEnabled(), "Normal variance must default on");
+            materials.setSelected(false);
+            require(!variance.isEnabled(), "Reusing materials disables mip generation");
+            materials.setSelected(true);
+            require(variance.isEnabled() && variance.isSelected(), "Restore normal variance choice");
+            if (batch) {
+                variance.doClick();
+            }
             boolean animationFound = false;
             boolean sdfFound = false;
             boolean surfaceFound = false;
@@ -134,6 +144,7 @@ public final class ModelConversionSmoke {
         expected = ModelConversionAnalysis.inspect(root);
         SwingUtilities.invokeAndWait(() -> {
             var choice = ModelConversionOptions.askForBatch(expected, "Static.gltf", null, null, true);
+            require(!choice.options().withInstancing(null).normalVariance(), "Batch preserves ordinary mips");
             require(choice.applyToBatch() && !choice.options().singleRootCharacter(), "Batch preserves per-skin mode");
         });
         batch = false;
@@ -151,6 +162,7 @@ public final class ModelConversionSmoke {
         expected = ModelConversionAnalysis.inspect(model);
         SwingUtilities.invokeAndWait(() -> {
             ModelConversionOptions options = ModelConversionOptions.ask(expected, "Fixture.gltf");
+            require(options.normalVariance(), "Normal variance enabled for individual imports");
             require(options.sdf() == !expected.dynamic(), "Actual chosen SDF option");
             require(options.singleRootCharacter() == !perSkin, "Chosen character layout");
             boolean animation = expected.animated() && !uncheckAnimated;

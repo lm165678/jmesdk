@@ -145,7 +145,7 @@ public final class ExternalAssetImport {
     /**
      * Converts an existing image using the import options and staged publication.
      * 第一步：右键 PNG/JPEG/BMP/GIF，选择 Convert texture to DDS。
-     * 第二步：选择尺寸、mipmap 和是否保留原图；取消不修改文件。
+     * 第二步：选择尺寸和 mipmap。按文件名和像素预选 Toksvig，可手动取消。批量时逐张识别。
      * 第三步：后台转换显示进度；同名 DDS 已存在时报错，不覆盖。
      */
     public static javax.swing.Action textureAction(ProjectAssetManager manager, FileObject file) {
@@ -1023,7 +1023,7 @@ public final class ExternalAssetImport {
 
     static boolean looksNormal(Path file, BufferedImage image) {
         String name = file.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
-        if (name.matches(".*(?:normal(?:map)?|[_.-](?:nrm|nor|n))(?:[_.-].*)")) {
+        if (name.matches(".*(?:normal(?:map)?(?:dx|gl)?|(?:^|[_.-])(?:nrm|nor|n))(?:[_.-].*)")) {
             return true;
         }
         int matches = 0;
@@ -1053,7 +1053,7 @@ public final class ExternalAssetImport {
         panel.add(width);
         panel.add(new JLabel("Height"));
         panel.add(height);
-        JCheckBox normal = new JCheckBox("Normal variance (Toksvig)", detected);
+        JCheckBox normal = new JCheckBox("Normal variance mipmaps (Toksvig)", detected);
         normal.setToolTipText("Opaque normal maps only. Packed alpha is preserved. Batch detection runs per file.");
         mip.addItemListener(event -> normal.setEnabled(mip.isSelected()));
         panel.add(normal);

@@ -89,7 +89,7 @@ public final class ModelTexturePreparation {
 
     static void prepare(Spatial model, ProjectAssetManager assets, FileObject sourceModel,
             java.util.function.Consumer<String> phase) throws IOException {
-        prepare(model, assets, sourceModel, phase, false);
+        prepare(model, assets, sourceModel, phase, false, true);
     }
 
     /**
@@ -102,11 +102,11 @@ public final class ModelTexturePreparation {
      */
     public static void prepareLinkedImport(Spatial model, ProjectAssetManager assets, FileObject sourceModel)
             throws IOException {
-        prepare(model, assets, sourceModel, null, true);
+        prepare(model, assets, sourceModel, null, true, true);
     }
 
-    private static void prepare(Spatial model, ProjectAssetManager assets, FileObject sourceModel,
-            java.util.function.Consumer<String> phase, boolean directKeys) throws IOException {
+    static void prepare(Spatial model, ProjectAssetManager assets, FileObject sourceModel,
+            java.util.function.Consumer<String> phase, boolean directKeys, boolean normalVariance) throws IOException {
         if (assets == null || assets.getAssetFolder() == null) {
             throw new IOException("Texture conversion requires a project asset root");
         }
@@ -122,8 +122,17 @@ public final class ModelTexturePreparation {
         Map<String, Boolean> keys = new LinkedHashMap<>();
         boolean fbx = sourceModel != null && "fbx".equalsIgnoreCase(sourceModel.getExt());
         for (Texture texture : textures) {
+            var original = texture.getKey();
+            // Uncached glTF streams can carry only the loader's imageN name.
+            // Never serialize this temporary key or resolve it against the asset root.
+            if (original == null && texture.getName() != null && hasGltfStreamTextureName(sourceModel, texture.getName())) {
+                TextureKey stream = new TextureKey(texture.getName(), false);
+                stream.setAnisotropy(texture.getAnisotropicFilter());
+                stream.setGenerateMips(texture.getMinFilter().usesMipMapLevels());
+                original = stream;
+            }
             if (texture.getType() != Texture.Type.TwoDimensional
-                    || !(texture.getKey() instanceof TextureKey key)
+                    || !(original instanceof TextureKey key)
                     || key.getClass() != TextureKey.class) {
                 LOG.info("Skipping non-file or non-2D texture: " + texture.getName());
                 continue;
@@ -185,7 +194,7 @@ public final class ModelTexturePreparation {
                             + key.substring(key.lastIndexOf('/') + 1));
                 }
                 Path output;
-                if (Boolean.TRUE.equals(normals.get(key))) {
+                if (normalVariance && Boolean.TRUE.equals(normals.get(key))) {
                     output = store.ensureNormalBc3(key, !fbx && !directKeys, PortableModelDds::writeNormal);
                 } else if (!fbx && !directKeys) {
                     output = store.ensureLogicalDds(key, tools);
@@ -200,6 +209,14 @@ public final class ModelTexturePreparation {
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
                 throw new IOException("Texture conversion interrupted", exception);
+            }
+        }
+        if (normalVariance) {
+            for (Texture texture : textures) {
+                if (texture.getKey() instanceof TextureKey key && outputs.containsKey(key.getName())
+                        && Boolean.TRUE.equals(normals.get(key.getName()))) {
+                    texture.setMinFilter(Texture.MinFilter.Trilinear);
+                }
             }
         }
         if (fbx || directKeys) {
@@ -267,7 +284,9 @@ public final class ModelTexturePreparation {
                     }
                     if (parameter instanceof MatParamTexture texture && texture.getTextureValue() != null) {
                         result.add(texture.getTextureValue());
-                        bindings.merge(texture.getTextureValue(), "NormalMap".equals(parameter.getName()), Boolean::logicalAnd);
+                        boolean normal = "NormalMap".equals(parameter.getName())
+                                && !Boolean.TRUE.equals(geometry.getMaterial().getParamValue("PackedNormalParallax"));
+                        bindings.merge(texture.getTextureValue(), normal, Boolean::logicalAnd);
                     }
                 }
             }
