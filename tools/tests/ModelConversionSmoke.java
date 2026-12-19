@@ -35,13 +35,20 @@ public final class ModelConversionSmoke {
             verifyCharacters(panel);
             JCheckBox variance = (JCheckBox) field(panel, "Normal variance mipmaps (Toksvig)");
             JCheckBox materials = (JCheckBox) field(panel, "Import materials");
+            JCheckBox override = (JCheckBox) field(panel, "Override texture filtering");
+            JComboBox<?> filters = (JComboBox<?>) field(panel, "Texture filtering");
+            require(override.isSelected() && filters.getSelectedItem() == ModelConversionOptions.TextureFiltering.TRILINEAR,
+                    "Default trilinear override");
             require(variance.isSelected() && variance.isEnabled(), "Normal variance must default on");
             materials.setSelected(false);
+            require(!override.isEnabled() && !filters.isEnabled(), "Reuse skips filters");
             require(!variance.isEnabled(), "Reusing materials disables mip generation");
             materials.setSelected(true);
             require(variance.isEnabled() && variance.isSelected(), "Restore normal variance choice");
             if (batch) {
                 variance.doClick();
+                override.doClick();
+                require(!filters.isEnabled(), "Source mode disables presets");
             }
             boolean animationFound = false;
             boolean sdfFound = false;
@@ -144,6 +151,8 @@ public final class ModelConversionSmoke {
         expected = ModelConversionAnalysis.inspect(root);
         SwingUtilities.invokeAndWait(() -> {
             var choice = ModelConversionOptions.askForBatch(expected, "Static.gltf", null, null, true);
+            require(choice.options().withInstancing(null).textureFiltering() == ModelConversionOptions.TextureFiltering.SOURCE,
+                    "Batch preserves source filters");
             require(!choice.options().withInstancing(null).normalVariance(), "Batch preserves ordinary mips");
             require(choice.applyToBatch() && !choice.options().singleRootCharacter(), "Batch preserves per-skin mode");
         });

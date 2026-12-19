@@ -89,7 +89,7 @@ public final class ModelTexturePreparation {
 
     static void prepare(Spatial model, ProjectAssetManager assets, FileObject sourceModel,
             java.util.function.Consumer<String> phase) throws IOException {
-        prepare(model, assets, sourceModel, phase, false, true);
+        prepare(model, assets, sourceModel, phase, false, true, true);
     }
 
     /**
@@ -102,11 +102,12 @@ public final class ModelTexturePreparation {
      */
     public static void prepareLinkedImport(Spatial model, ProjectAssetManager assets, FileObject sourceModel)
             throws IOException {
-        prepare(model, assets, sourceModel, null, true, true);
+        prepare(model, assets, sourceModel, null, true, true, true);
     }
 
     static void prepare(Spatial model, ProjectAssetManager assets, FileObject sourceModel,
-            java.util.function.Consumer<String> phase, boolean directKeys, boolean normalVariance) throws IOException {
+            java.util.function.Consumer<String> phase, boolean directKeys, boolean normalVariance,
+            boolean applyNormalFilter) throws IOException {
         if (assets == null || assets.getAssetFolder() == null) {
             throw new IOException("Texture conversion requires a project asset root");
         }
@@ -211,7 +212,8 @@ public final class ModelTexturePreparation {
                 throw new IOException("Texture conversion interrupted", exception);
             }
         }
-        if (normalVariance) {
+        // The model dialog already applied its explicit sampler choice, including Keep source.
+        if (normalVariance && applyNormalFilter) {
             for (Texture texture : textures) {
                 if (texture.getKey() instanceof TextureKey key && outputs.containsKey(key.getName())
                         && Boolean.TRUE.equals(normals.get(key.getName()))) {

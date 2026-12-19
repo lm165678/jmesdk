@@ -49,6 +49,10 @@ import com.jme3.gde.core.util.EditorMessages;
  * 第七步：在导入面板保留 Import materials 和 Normal variance mipmaps (Toksvig)。
  * 取消后重新转换可生成普通 DDS。复用 J3O 材质时不重新生成贴图。
  * ModelConversionOptions options = ModelConversionOptions.defaults().withNormalVariance(false);
+ * 默认使用三线性缩小和双线性放大。重新导入时取消 Override texture filtering 恢复源采样。
+ * 第一步：在 EDT 的 Texture filtering 下拉框选取配置，或在后台转换前创建同等配置。
+ * ModelConversionOptions filtered = options.withTextureFiltering(TextureFiltering.ANISO_4);
+ * 第二步：将 filtered 传给转换任务，复用已有 J3O 材质时保留其滤波设置。
  * 第八步：在材料来源选择现有 J3O，复制其材质并共用纹理，不生成当前模型的 DDS。
  * 重新勾选 Import materials 恢复从源模型导入，或清除来源使用中性材质。
  * </pre>
@@ -58,7 +62,48 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
         boolean sdf, boolean surface, boolean materials, AnimationEditorSupport.Preference editor, Bake bake,
         boolean separateCollisionBodies, int desktopStartLevel, int mobileStartLevel, String materialSource,
         boolean lightmapUv, boolean singleRootCharacter,
-        com.jme3.gde.core.scene.instances.InstanceOptions instancing, boolean normalVariance) {
+        com.jme3.gde.core.scene.instances.InstanceOptions instancing, boolean normalVariance,
+        TextureFiltering textureFiltering) {
+    /** Material sampler presets for newly imported 2D textures. */
+    public enum TextureFiltering {
+        TRILINEAR("Trilinear"),
+        ANISO_4("Aniso4"),
+        ANISO_8("Aniso8"),
+        BILINEAR("Bilinear"),
+        NEAREST("Nearest"),
+        SOURCE("Source");
+
+        private final String label;
+
+        TextureFiltering(String label) {
+            this.label = label;
+        }
+
+        @Override
+        public String toString() {
+            return text("Filter" + label);
+        }
+    }
+
+    /** Existing import callers default to trilinear minification. */
+    public ModelConversionOptions(boolean collision, Collision collisionShape, boolean lod, int lodLevels,
+            boolean normals, boolean tangents, boolean sdf, boolean surface, boolean materials,
+            AnimationEditorSupport.Preference editor, Bake bake, boolean separateCollisionBodies,
+            int desktopStartLevel, int mobileStartLevel, String materialSource, boolean lightmapUv,
+            boolean singleRootCharacter, com.jme3.gde.core.scene.instances.InstanceOptions instancing,
+            boolean normalVariance) {
+        this(collision, collisionShape, lod, lodLevels, normals, tangents, sdf, surface, materials, editor,
+                bake, separateCollisionBodies, desktopStartLevel, mobileStartLevel, materialSource, lightmapUv,
+                singleRootCharacter, instancing, normalVariance, TextureFiltering.TRILINEAR);
+    }
+
+    /** Returns a copy with the chosen sampler preset for this conversion. */
+    public ModelConversionOptions withTextureFiltering(TextureFiltering filtering) {
+        return new ModelConversionOptions(collision, collisionShape, lod, lodLevels, normals, tangents, sdf,
+                surface, materials, editor, bake, separateCollisionBodies, desktopStartLevel, mobileStartLevel,
+                materialSource, lightmapUv, singleRootCharacter, instancing, normalVariance, filtering);
+    }
+
     /** Preserve the source and binary constructor used before the texture option. */
     public ModelConversionOptions(boolean collision, Collision collisionShape, boolean lod, int lodLevels,
             boolean normals, boolean tangents, boolean sdf, boolean surface, boolean materials,
@@ -74,7 +119,7 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
     public ModelConversionOptions withNormalVariance(boolean enabled) {
         return new ModelConversionOptions(collision, collisionShape, lod, lodLevels, normals, tangents, sdf,
                 surface, materials, editor, bake, separateCollisionBodies, desktopStartLevel, mobileStartLevel,
-                materialSource, lightmapUv, singleRootCharacter, instancing, enabled);
+                materialSource, lightmapUv, singleRootCharacter, instancing, enabled, textureFiltering);
     }
 
     /** Existing callers and imports keep authored objects separate by default. */
@@ -164,6 +209,7 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
     }
 
     public ModelConversionOptions {
+        java.util.Objects.requireNonNull(textureFiltering, "textureFiltering");
         if (collisionShape == null || editor == null || bake == null || lodLevels < 1 || lodLevels > 8) {
             throw new IllegalArgumentException("LOD levels must be 1..8 and collision type is required");
         }
@@ -177,7 +223,7 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
     public ModelConversionOptions withInstancing(com.jme3.gde.core.scene.instances.InstanceOptions settings) {
         return new ModelConversionOptions(collision, collisionShape, lod, lodLevels, normals, tangents, sdf,
                 surface, materials, editor, bake, separateCollisionBodies, desktopStartLevel, mobileStartLevel,
-                materialSource, lightmapUv, singleRootCharacter, settings, normalVariance);
+                materialSource, lightmapUv, singleRootCharacter, settings, normalVariance, textureFiltering);
     }
 
     public static ModelConversionOptions defaults() {
@@ -287,7 +333,17 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
         surface.addActionListener(event -> updateEstimate.run());
         JCheckBox materials = flag(rows, "Materials");
         JCheckBox normalVariance = flag(rows, "NormalVariance");
-        materials.addItemListener(event -> normalVariance.setEnabled(materials.isSelected()));
+        JCheckBox overrideFiltering = flag(rows, "OverrideFiltering");
+        JComboBox<TextureFiltering> filtering = new JComboBox<>(java.util.Arrays.stream(TextureFiltering.values())
+                .filter(value -> value != TextureFiltering.SOURCE).toArray(TextureFiltering[]::new));
+        overrideFiltering.addItemListener(event ->
+                filtering.setEnabled(materials.isSelected() && overrideFiltering.isSelected()));
+        row(rows, "TextureFiltering", filtering);
+        materials.addItemListener(event -> {
+            normalVariance.setEnabled(materials.isSelected());
+            overrideFiltering.setEnabled(materials.isSelected());
+            filtering.setEnabled(materials.isSelected() && overrideFiltering.isSelected());
+        });
         JTextField materialSource = new JTextField();
         if (assets != null && assets.getAssetFolder() != null) {
             var folder = org.openide.filesystems.FileUtil.toFile(assets.getAssetFolder());
@@ -357,7 +413,8 @@ public record ModelConversionOptions(boolean collision, Collision collisionShape
                         lod.isSelected() ? value(desktopStart) : 0, lod.isSelected() ? value(mobileStart) : 0,
                         materialSource.getText().isEmpty() ? null : materialSource.getText(), lightmapUv.isSelected(),
                         singleRoot.isSelected(), instance.isSelected() ? instanceSettings.value() : null,
-                        normalVariance.isSelected());
+                        normalVariance.isSelected(), overrideFiltering.isSelected()
+                                ? (TextureFiltering) filtering.getSelectedItem() : TextureFiltering.SOURCE);
                 return new BatchChoice(options, retainSource != null && retainSource.isSelected(), applyToBatch);
             } catch (IllegalArgumentException | java.text.ParseException error) {
                 DialogDisplayer.getDefault().notify(new NotifyDescriptor.Message(error.getMessage(), NotifyDescriptor.ERROR_MESSAGE));

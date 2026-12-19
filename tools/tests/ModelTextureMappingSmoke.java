@@ -242,6 +242,46 @@ public final class ModelTextureMappingSmoke {
         Texture normalMap = texture((Node) manager.loadModel("Models/Normal.j3o"));
         require(normalMap.getImage().hasNormalVariance() && normalMap.getMinFilter().usesMipMapLevels(),
                 "Embedded GLB normal lost variance or mip filtering");
+        require(normalMap.getMinFilter() == Texture.MinFilter.Trilinear
+                && normalMap.getMagFilter() == Texture.MagFilter.Bilinear, "Default sampler after J3O reload");
+        Node source = (Node) manager.loadModel("Models/Normal.glb");
+        for (var preset : ModelConversionOptions.TextureFiltering.values()) {
+            var configured = options.withTextureFiltering(preset).withNormalVariance(true).withInstancing(null);
+            var model = ModelConversionPreparation.prepareForExport(source, configured, manager, manager, file(normal));
+            String exportPath = "Models/" + preset.name() + ".j3o";
+            BinaryExporter.getInstance().save(model, root.resolve(exportPath).toFile());
+            FileUtil.refreshFor(root.resolve(exportPath).toFile());
+            Texture actual = texture((Node) manager.loadModel(exportPath));
+            Texture.MinFilter expected = switch (preset) {
+                case NEAREST, SOURCE -> Texture.MinFilter.NearestNoMipMaps;
+                case BILINEAR -> Texture.MinFilter.BilinearNoMipMaps;
+                default -> Texture.MinFilter.Trilinear;
+            };
+            require(actual.getMinFilter() == expected, preset.name() + " min " + actual.getMinFilter());
+            require(actual.getMagFilter() == (expected == Texture.MinFilter.NearestNoMipMaps
+                    ? Texture.MagFilter.Nearest : Texture.MagFilter.Bilinear), preset.name() + " mag");
+            if (preset == ModelConversionOptions.TextureFiltering.ANISO_4
+                    || preset == ModelConversionOptions.TextureFiltering.ANISO_8) {
+                require(actual.getAnisotropicFilter() == (preset == ModelConversionOptions.TextureFiltering.ANISO_4
+                        ? 4 : 8), "Anisotropy lost on reload");
+            }
+        }
+        require(texture(source).getMagFilter() == Texture.MagFilter.Nearest, "Source sampler changed");
+        System.out.println("MODEL_GLB_FILTERS_PASS");
+        Path gltf = root.resolve("Models/External.gltf");
+        FileUtil.refreshFor(gltf.getParent().toFile());
+        Node externalSource = (Node) manager.loadModel("Models/External.gltf");
+        require(texture(externalSource).getMinFilter() == Texture.MinFilter.NearestNoMipMaps
+                && texture(externalSource).getMagFilter() == Texture.MagFilter.Nearest, "Expected nearest glTF input");
+        var externalModel = ModelConversionPreparation.prepareForExport(externalSource, options, manager, manager, file(gltf));
+        Path exported = root.resolve("Models/External.j3o");
+        BinaryExporter.getInstance().save(externalModel, exported.toFile());
+        FileUtil.refreshFor(exported.toFile());
+        Texture color = texture((Node) manager.loadModel("Models/External.j3o"));
+        require(color.getMinFilter() == Texture.MinFilter.Trilinear
+                && color.getMagFilter() == Texture.MagFilter.Bilinear, "glTF embedded material sampler lost");
+        require(color.getImage().hasMipmaps(), "glTF embedded material needs mip levels");
+        System.out.println("MODEL_GLTF_EMBEDDED_FILTER_PASS");
         System.out.println("MODEL_GLB_NORMAL_VARIANCE_PASS");
     }
 
@@ -277,12 +317,20 @@ public final class ModelTextureMappingSmoke {
                 {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},
                 {"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}],
                 "images":[{"bufferView":2,"mimeType":"image/png"}],
-                "textures":[{"source":0}],
+                "samplers":[{"magFilter":9728,"minFilter":9728}],
+                "textures":[{"source":0,"sampler":0}],
                 "materials":[%s],
                 "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],
                 "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0}
                 """.formatted(binary.capacity(), pngBytes.length, normal ? "{\"normalTexture\":{\"index\":0}}"
                         : "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}");
+        if (!normal) {
+            Files.write(path.resolveSibling("External.bin"), binary.array());
+            Files.write(path.resolveSibling("External.png"), pngBytes);
+            Files.writeString(path.resolveSibling("External.gltf"), json
+                    .replace("\"buffers\":[{", "\"buffers\":[{\"uri\":\"External.bin\",")
+                    .replace("\"bufferView\":2,\"mimeType\":\"image/png\"", "\"uri\":\"External.png\""));
+        }
         byte[] jsonBytes = json.getBytes(StandardCharsets.UTF_8);
         int jsonLength = (jsonBytes.length + 3) & ~3;
         int binaryLength = (binary.capacity() + 3) & ~3;

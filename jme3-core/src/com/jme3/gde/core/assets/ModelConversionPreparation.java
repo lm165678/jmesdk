@@ -26,9 +26,9 @@ import java.util.logging.Logger;
  * are fabricated. All descendant triangle meshes participate, regardless of
  * source format. The export attaches a LodControl to geometries with reduced
  * levels, along with the configured desktop and mobile starting levels.
- * Exported material Texture2D samplers use bilinear magnification and trilinear
- * minification when mip levels exist or were requested, otherwise bilinear without
- * mipmaps. This deliberately overrides source nearest samplers (including glTF).
+ * Exported material Texture2D samplers default to trilinear minification and
+ * bilinear magnification even for glTF sources without mip levels. Keep source
+ * retains authored filters. Reused J3O materials bypass the preset.
  * Only sampler copies on cloned materials change; pixels, wrap, UVs and color
  * spaces are preserved. Cube/3D textures and non-material data buffers are untouched.
  * Existing normals/tangents are preserved. Missing normals use area-weighted
@@ -91,7 +91,7 @@ final class ModelConversionPreparation {
             if (phase != null) {
                 phase.accept("Preparing model textures: " + sourceFile.getNameExt());
             }
-            ModelTexturePreparation.prepare(result, assets, sourceFile, phase, false, options.normalVariance());
+            ModelTexturePreparation.prepare(result, assets, sourceFile, phase, false, options.normalVariance(), false);
         }
         // Work only on the detached export copy, after texture/material resolution
         // and collision baking so derived draw geometries are never baked twice.
@@ -111,6 +111,39 @@ final class ModelConversionPreparation {
         } finally {
             progress.finish();
         }
+    }
+
+    private static Texture copySampler(Texture source, ModelConversionOptions.TextureFiltering preset) {
+        Texture copy = source.clone();
+        if (preset == ModelConversionOptions.TextureFiltering.SOURCE) {
+            return copy;
+        }
+        Texture.MinFilter min = switch (preset) {
+            case NEAREST -> Texture.MinFilter.NearestNoMipMaps;
+            case BILINEAR -> Texture.MinFilter.BilinearNoMipMaps;
+            default -> Texture.MinFilter.Trilinear;
+        };
+        int anisotropy = switch (preset) {
+            case ANISO_4 -> 4;
+            case ANISO_8 -> 8;
+            default -> 1;
+        };
+        // setMinFilter can request mip generation on the image shared with the loaded model.
+        var image = source.getImage();
+        if (min.usesMipMapLevels() && image != null && !image.hasMipmaps() && !image.isGeneratedMipmapsRequired()) {
+            copy.setImage(image.clone());
+        }
+        copy.setMinFilter(min);
+        copy.setMagFilter(preset == ModelConversionOptions.TextureFiltering.NEAREST
+                ? Texture.MagFilter.Nearest : Texture.MagFilter.Bilinear);
+        copy.setAnisotropicFilter(anisotropy);
+        if (source.getKey() instanceof com.jme3.asset.TextureKey key && key.getClass() == com.jme3.asset.TextureKey.class) {
+            var exported = (com.jme3.asset.TextureKey) key.clone();
+            exported.setGenerateMips(min.usesMipMapLevels());
+            exported.setAnisotropy(anisotropy);
+            copy.setKey(exported);
+        }
+        return copy;
     }
 
     private static Spatial prepareCopy(Spatial source, org.netbeans.api.progress.ProgressHandle progress,
@@ -138,17 +171,8 @@ final class ModelConversionPreparation {
                 for (MatParam parameter : geometry.getMaterial().getParams()) {
                     if (parameter instanceof MatParamTexture textureParameter
                             && textureParameter.getTextureValue() instanceof Texture2D texture) {
-                        Texture filtered = samplers.computeIfAbsent(texture, originalTexture -> {
-                            Texture clone = originalTexture.clone();
-                            clone.setMagFilter(Texture.MagFilter.Bilinear);
-                            boolean mipmaps = originalTexture.getMinFilter().usesMipMapLevels()
-                                    || (originalTexture.getImage() != null
-                                    && (originalTexture.getImage().hasMipmaps()
-                                    || originalTexture.getImage().isGeneratedMipmapsRequired()));
-                            clone.setMinFilter(mipmaps ? Texture.MinFilter.Trilinear
-                                    : Texture.MinFilter.BilinearNoMipMaps);
-                            return clone;
-                        });
+                        Texture filtered = samplers.computeIfAbsent(texture,
+                                sourceTexture -> copySampler(sourceTexture, options.textureFiltering()));
                         geometry.getMaterial().setTexture(parameter.getName(), filtered);
                     }
                 }
