@@ -1,3 +1,14 @@
+## 2026-12-19 SSGI resolution and denoising
+
+SDK master f59764c39445 pairs with engine dev_feature_opt_sdfgi d49bb268b790.
+Update engine Java and shader resources together, including ForwardDiffuse.
+Half resolution defaults on for diffuse GI and deferred SSR. Forward SSR
+stays in the material. Diffuse denoise passes now accept 0..8, default 1.
+The Forward diffuse path also uses the temporal switch. Targeted panel
+compilation and headless Swing settings test passed with eight passes and
+half resolution off then restored. Engine offscreen GL and Vulkan tested.
+No SDK build, launch or live scene save test. User owns SDK builds.
+
 ## 2026-12-19 Deferred SSGI history switches
 
 SDK master b338448bcfdc pairs with engine dev_feature_opt_sdfgi 310c6b9747e9.
