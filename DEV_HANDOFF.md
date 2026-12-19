@@ -1,3 +1,20 @@
+## 2026-12-19 Normal texture import performance
+
+Engine dev_feature_opt_sdfgi eb810da9cf22 pairs with SDK master b3d5bde6cd47.
+Custom Toksvig mips use installed JNI BC3 with Squish fallback for CLI or
+missing auto libraries. The existing native codec lock remains. Large levels
+overlap the next reduction with encoding. Keep the JNV1 profile for old caches.
+Cache hits reuse the source revision within a single registry lock.
+Windows isolated synthetic seeded PNG runs (single samples, not full Bistro)
+measured 1024 and 2048 normal conversions at 10.287 / 40.688 s before and
+1.195 / 4.856 s after, with 6 / 15 ms warm hits after.
+NormalVarianceSmoke passed on JNI and portable fallback. The loader warns
+about 10 vs 11 levels on 515x513, with all 10 floor-halved levels readable.
+ModelTextureMappingSmoke passed including corruption, source change and glTF
+reload. NormalDdsConversionSmoke passed with VT in isolated headless mode
+excluding NetBeans versioning and asset browser startup services.
+No SDK build or launch. User rebuilds both texture tools and core modules.
+
 ## 2026-12-19 Model texture filtering
 
 Engine dev_feature_opt_sdfgi eb810da9cf22 pairs with SDK master a68c23f8fede.
