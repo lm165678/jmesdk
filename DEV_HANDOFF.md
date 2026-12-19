@@ -1,3 +1,21 @@
+## 2026-12-19 Screen lighting controls
+
+Pair SDK master 185bec2ec9b7 with engine dev_feature_opt_sdfgi 30e6a9c3e10b.
+No SDK build, install or launch. User owns SDK builds.
+
+- Modern FPP SSGI needs Diffuse GI or Specular GI enabled. Deferred
+  diffuse denoise 0..3 defaults to 1. Intensity accepts nonnegative
+  float values above 4. Feedback is still bounded. Temporal reflections
+  default off, for single-batch deferred SSR. Forward uses previous
+  scene data and does not use these deferred reconstruction options.
+- Screen Space Shadow still requires participating lights and receivers.
+  Forward uses separate depth history only when SSGI is unavailable.
+- Targeted source compile and isolated headless panel readback passed
+  with intensity 8, denoise 3 and temporal enabled. No live editor test.
+  Engine GL/Vulkan tests cover Forward, fallback and tiled rendering.
+  TestSDFGI.j3o had both SSGI lobes off. Its saved directional light
+  opted into contacts. Independent Vulkan toggles showed visible changes.
+
 ## 2026-12-19 Screen Space Shadow and optional SSR Hi-Z
 
 Pair local SDK master 23151f0a92c7 with engine dev_feature_opt_sdfgi
