@@ -23,6 +23,7 @@ final class GiPreview implements AutoCloseable {
             GiProbeStreamingData bricks, Vector3f offset) { }
     private final Map<GiProbeVolume, Source> sources = new IdentityHashMap<>();
     private GiProbeStreamer stream;
+    private WorldSettings.GiStreaming.Mode residencyMode;
     private ExecutorService io;
     private long nextId;
     private int atlasMiB;
@@ -94,7 +95,7 @@ final class GiPreview implements AutoCloseable {
                     }
                 });
             }
-            if (stream == null || atlasMiB != limit || (hasBricks[0] && !spatialBricks)) {
+            if (stream == null || residencyMode != settings.getMode() || atlasMiB != limit || (hasBricks[0] && !spatialBricks)) {
                 boolean useBricks = spatialBricks || hasBricks[0];
                 close();
                 io = Executors.newFixedThreadPool(2, runnable -> {
@@ -109,9 +110,10 @@ final class GiPreview implements AutoCloseable {
                 atlasMiB = limit;
                 spatialBricks = useBricks;
                 stream.setUploadBudget(1L << 20, 2_000_000);
+                residencyMode = settings.getMode();
                 stream.setUnloadMultiplier(1.3);
             }
-            stream.setFineStreaming(settings.getPreloadDistance(), settings.getMaxFineProbes());
+            stream.setPolicy(settings);
             stream.setSingleProbeVisibility(previewWorld == null ? WorldSettings.DEFAULT_SINGLE_PROBE_VISIBILITY : previewWorld.isSingleProbeVisibility());
             stream.setOctahedralProbeIrradiance(previewWorld == null ? WorldSettings.DEFAULT_OCTAHEDRAL_PROBE_IRRADIANCE : previewWorld.isOctahedralProbeIrradiance());
             Set<GiProbeVolume> seen = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -187,8 +189,10 @@ final class GiPreview implements AutoCloseable {
                     bound.add(material);
                 }
             }
-            status = "GI: " + stream.getPublishedCount() + " pages ready, "
-                    + stream.getRequestedFineProbeCount() + " requested fine probes, "
+            String selection = residencyMode == WorldSettings.GiStreaming.Mode.Streaming
+                    ? stream.getRequestedFineProbeCount() + " requested fine probes, " : "";
+            status = "GI " + residencyMode + " " + stream.getPublishedCount() + " pages ready, "
+                    + selection
                     + stream.getPendingCount() + " loads, "
                     + stream.getAtlasBytes() / (1024 * 1024) + " MiB page pool";
             if (!stream.getPageAdmissionFailures().isEmpty()) {
@@ -196,6 +200,9 @@ final class GiPreview implements AutoCloseable {
             }
             if (!stream.getFailures().isEmpty()) {
                 status += "; load failed: " + stream.getFailures().keySet();
+                if (residencyMode == WorldSettings.GiStreaming.Mode.FullResolution) {
+                    status += " (using coarse data where available)";
+                }
             }
         } catch (RuntimeException error) {
             String message = "GI preview failed: " + error.getMessage();

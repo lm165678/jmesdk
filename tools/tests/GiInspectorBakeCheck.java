@@ -195,7 +195,10 @@ public final class GiInspectorBakeCheck {
             require(world.isLightmapMipEnabled(), "Round trip lost the Lightmap mipmaps switch");
             require(world.isDirectionalLightmapEnabled(), "Round trip lost the directional playback switch");
             var settings = world.getGiStreaming();
-            require(settings.getMaxFineProbes() == 2048 && settings.getPreloadDistance() == 32
+            require(settings.getMode() == com.jme3.post.WorldSettings.GiStreaming.Mode.Streaming
+                    && settings.getUnloadDistance() == 48 && settings.getTransitionDistance() == 4
+                    && settings.getTransitionSeconds() == 0.5f
+                    && settings.getMaxFineProbes() == 2048 && settings.getPreloadDistance() == 32
                     && settings.getAtlasMiB() == 32, "Round trip lost the SceneComposer settings");
             return volume.getStreamingData();
         }).get(10, TimeUnit.SECONDS);
@@ -317,9 +320,15 @@ public final class GiInspectorBakeCheck {
         SwingUtilities.invokeAndWait(() -> {
             var inputs = java.util.Arrays.stream(view.get().getComponents())
                     .filter(JSpinner.class::isInstance).map(JSpinner.class::cast).toList();
+            java.util.Arrays.stream(view.get().getComponents())
+                    .filter(javax.swing.JComboBox.class::isInstance)
+                    .map(javax.swing.JComboBox.class::cast).findFirst().orElseThrow().setSelectedIndex(1);
             inputs.get(0).setValue(32d);
             inputs.get(1).setValue(2048);
-            inputs.get(2).setValue(32);
+            inputs.get(2).setValue(48d);
+            inputs.get(3).setValue(4d);
+            inputs.get(4).setValue(0.5d);
+            inputs.get(5).setValue(32);
             button(view.get(), "Apply").doClick(0);
         });
         require(app.enqueue(() -> app.getCurrentSceneRequest().getRootNode()

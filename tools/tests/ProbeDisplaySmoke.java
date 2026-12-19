@@ -6,6 +6,7 @@ import com.jme3.gde.core.scene.PreviewPanelsContext;
 import com.jme3.gde.core.scene.SceneApplication;
 import com.jme3.gde.core.scene.SceneApplication.ProbeDisplayMode;
 import com.jme3.material.Material;
+import com.jme3.post.WorldSettings.GiStreaming;
 import com.jme3.math.*;
 import com.jme3.renderer.*;
 import com.jme3.scene.*;
@@ -67,8 +68,10 @@ public final class ProbeDisplaySmoke implements SystemListener {
 
     public static void main(String[] args) throws Exception {
         System.setProperty("org.openide.util.Lookup", TestLookup.class.getName());
-        com.jme3.system.NativeLibraryLoader.setCustomExtractionFolder(
-                java.nio.file.Files.createTempDirectory("probe-display-natives-").toString());
+        if (NativeLibraryLoader.getCustomExtractionFolder() == null) {
+            NativeLibraryLoader.setCustomExtractionFolder(
+                    java.nio.file.Files.createTempDirectory("probe-display-natives-").toString());
+        }
         ProbeDisplaySmoke test = new ProbeDisplaySmoke();
         SwingUtilities.invokeAndWait(() -> {
             try {
@@ -101,10 +104,28 @@ public final class ProbeDisplaySmoke implements SystemListener {
                     field.setAccessible(true);
                     require(((JCheckBox) field.get(settingsPanel)).isSelected(), "Restore defaults did not enable " + name);
                 }
+                Method edit = panelType.getDeclaredMethod("setEditable", boolean.class);
+                edit.setAccessible(true);
+                edit.invoke(settingsPanel, true);
+                Field select = panelType.getDeclaredField("mode");
+                select.setAccessible(true);
+                JComboBox<?> modes = (JComboBox<?>) select.get(settingsPanel);
+                require(modes.getSelectedIndex() == GiStreaming.Mode.FullResolution.ordinal(), "Default residency");
+                for (GiStreaming.Mode mode : GiStreaming.Mode.values()) {
+                    modes.setSelectedIndex(mode.ordinal());
+                    for (String name : new String[]{"distance", "unload", "width", "seconds", "fine"}) {
+                        Field field = panelType.getDeclaredField(name);
+                        field.setAccessible(true);
+                        JSpinner value = (JSpinner) field.get(settingsPanel);
+                        require(value.isEnabled() == (mode == GiStreaming.Mode.Streaming), mode + " " + name);
+                    }
+                }
                 Method saved = panelType.getDeclaredMethod("showSettings", com.jme3.post.WorldSettings.GiStreaming.class,
-                        boolean.class, boolean.class, boolean.class, boolean.class);
+                        boolean.class, boolean.class, boolean.class, boolean.class, boolean.class, float.class, float.class);
                 saved.setAccessible(true);
-                saved.invoke(settingsPanel, com.jme3.post.WorldSettings.GiStreaming.DEFAULTS, false, true, false, false);
+                saved.invoke(settingsPanel, new GiStreaming(GiStreaming.Mode.Streaming, 32, 40, 5, 0.3f, 4096, 64),
+                        false, true, false, false, false, 0.1f, 0.3f);
+                require(modes.getSelectedIndex() == GiStreaming.Mode.Streaming.ordinal(), "Lost saved streaming mode");
                 for (String name : new String[]{"singleVisibility", "octahedral"}) {
                     Field field = panelType.getDeclaredField(name);
                     field.setAccessible(true);
@@ -132,7 +153,8 @@ public final class ProbeDisplaySmoke implements SystemListener {
         test.context.destroy(true);
         test.io.shutdownNow();
         if (test.failure != null) {
-            throw new AssertionError(test.failure);
+            test.failure.printStackTrace();
+            System.exit(1);
         }
         System.out.println("PROBE_DISPLAY_NATIVE_AWT_PASS");
         System.exit(0);
@@ -253,6 +275,15 @@ public final class ProbeDisplaySmoke implements SystemListener {
                 draw(markers, true, false);
                 stream.unregister("fixture");
                 require(stream.getResidentFineBricks("fixture").isEmpty(), "Unregistered payload leaked");
+                stream.setPolicy(GiStreaming.DEFAULTS);
+                stream.registerVolume("fixture", volume, assets);
+                phase++;
+            } else if (phase == 4 && stream.getPublishedCount() == 1) {
+                require(bricks.size() == 1 && bricks.get(0).getData().getGrid().getProbeCount() == 512,
+                        "Expected one assembled grid");
+                var markers = GiProbeMarkers.build(volume, coarse, bricks, ProbeDisplayMode.AUTO);
+                require(markers.positions().remaining() == 512 * 3, "Missing full-resolution markers");
+                draw(markers, false, true);
                 done.countDown();
             }
         } catch (Throwable error) {
@@ -260,7 +291,7 @@ public final class ProbeDisplaySmoke implements SystemListener {
         }
     }
 
-    private void draw(GiProbeMarkers.Buffers buffers, boolean green, boolean blue) {
+    private void draw(GiProbeMarkers.Buffers buffers, boolean blue, boolean green) {
         root.detachAllChildren();
         Mesh mesh = new Mesh();
         mesh.setMode(Mesh.Mode.Points);
@@ -283,7 +314,8 @@ public final class ProbeDisplaySmoke implements SystemListener {
             int g = pixels.get(i + 1) & 255;
             int b = pixels.get(i + 2) & 255;
             greens += g > 100 && r < 40 && b < 40 ? 1 : 0;
-            blues += b > 200 && r > 40 && r < 100 && g > 100 && g < 180 ? 1 : 0;
+            // VALID_COARSE is linear RGB (0.45, 0.7, 1.0) in this RGBA8 target.
+            blues += b >= 254 && Math.abs(r - 115) <= 1 && Math.abs(g - 179) <= 1 ? 1 : 0;
         }
         BufferUtils.destroyDirectBuffer(pixels);
         require(green == (greens > 0) && blue == (blues > 0), "Wrong rendered colors: " + greens + "/" + blues);

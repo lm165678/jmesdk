@@ -14,14 +14,17 @@ import java.awt.EventQueue;
 import java.text.ParseException;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
 
 /**
- * 第一步：在 SceneComposer 的 WorldSetting → GI streaming 调整场景预算。
- * 第二步：应用；值为 0 的细探针预算只预览粗层，恢复默认会重新请求细块。
+ * 第一步：WorldSetting → GI streaming 默认 Full Resolution，使用已有细块还原原始网格。
+ * 第二步：选 Streaming，设置细块加载和卸载半径、距离混合宽度及淡入淡出秒数。
+ * 选 Coarse Only 只用粗层。点击 Apply 应用，Restore defaults 恢复完整模式。
+ * 模式、图集容量变化会重建页池。完整网格缺文件或空间不足时尝试回退粗层。
  * 第三步：Half-resolution GI 默认关闭；应用后对照边缘、薄墙和曲面。
  * 完整回退默认开启；关闭仅作性能对照，重建失败处改用邻近缓存，可能漏光。
  * 第四步：保存场景 J3O；游戏挂载后恢复开关，关闭可回退全分辨率，无须重烘焙。
@@ -31,6 +34,14 @@ import javax.swing.SpinnerNumberModel;
  * 范围必须满足 0 <= start < end <= 1；Apply 同时保存两端，恢复默认重置为 0.1/0.3。
  */
 final class EditorGiStreamingPanel extends JPanel implements SceneListener {
+    private final JComboBox<String> mode = new JComboBox<>(new String[]{
+        EditorMessages.text("GiFullResolution"), EditorMessages.text("GiStreamBricks"),
+        EditorMessages.text("GiCoarseOnly")
+    });
+    private final JSpinner unload = scalar(GiStreaming.DEFAULTS.getUnloadDistance(), 1d);
+    private final JSpinner width = scalar(GiStreaming.DEFAULTS.getTransitionDistance(), 1d);
+    private final JSpinner seconds = scalar(GiStreaming.DEFAULTS.getTransitionSeconds(), 0.05d);
+    private final JLabel policyError = new JLabel();
     private final JSpinner distance = new JSpinner(new SpinnerNumberModel(
             (double) GiStreaming.DEFAULTS.getPreloadDistance(), .01, (double) Float.MAX_VALUE, 1d));
     private final JSpinner fine = new JSpinner(new SpinnerNumberModel(
@@ -51,13 +62,31 @@ final class EditorGiStreamingPanel extends JPanel implements SceneListener {
     private final JLabel roughnessValidation = new JLabel();
     private SceneRequest scene;
 
+    private static JSpinner scalar(float value, double step) {
+        return new JSpinner(new SpinnerNumberModel((double) value, 0d, (double) Float.MAX_VALUE, step));
+    }
+
     EditorGiStreamingPanel() {
+        add(new JLabel(EditorMessages.text("GiResidencyMode")));
+        mode.setToolTipText(EditorMessages.text("GiResidencyHint"));
+        add(mode);
+        mode.addActionListener(event -> updateStreamingControls());
         add(new JLabel(EditorMessages.text("GiStreamingDistance")));
         add(distance);
         add(new JLabel(EditorMessages.text("GiStreamingFineProbes")));
         add(fine);
+        add(new JLabel(EditorMessages.text("GiUnloadDistance")));
+        add(unload);
+        add(new JLabel(EditorMessages.text("GiTransitionDistance")));
+        width.setToolTipText(EditorMessages.text("GiTransitionHint"));
+        add(width);
+        add(new JLabel(EditorMessages.text("GiTransitionSeconds")));
+        add(seconds);
         add(new JLabel(EditorMessages.text("GiStreamingAtlas")));
         add(atlas);
+        policyError.setForeground(new Color(180, 40, 40));
+        add(new JLabel(EditorMessages.text("GiPolicyValidation")));
+        add(policyError);
         halfGi.setToolTipText(EditorMessages.text("GiHalfResolutionHint"));
         add(halfGi);
         fullFallback.setToolTipText(EditorMessages.text("GiFullFallbackHint"));
@@ -84,9 +113,18 @@ final class EditorGiStreamingPanel extends JPanel implements SceneListener {
         add(apply);
         InspectorColumns.install(this, "scene.giStreaming");
         apply.addActionListener(event -> {
-            GiStreaming settings = new GiStreaming(((Number) distance.getValue()).floatValue(),
-                    (Integer) fine.getValue(), (Integer) atlas.getValue());
-            apply(settings);
+            try {
+                for (JSpinner field : new JSpinner[]{distance, unload, width, seconds, fine, atlas}) {
+                    field.commitEdit();
+                }
+                GiStreaming settings = new GiStreaming(GiStreaming.Mode.values()[mode.getSelectedIndex()],
+                        scalarValue(distance), scalarValue(unload), scalarValue(width), scalarValue(seconds),
+                        (Integer) fine.getValue(), (Integer) atlas.getValue());
+                policyError.setText("");
+                apply(settings);
+            } catch (ParseException | IllegalArgumentException error) {
+                policyError.setText(EditorMessages.text("GiPolicyError"));
+            }
         });
         defaults.addActionListener(event -> {
             showSettings(GiStreaming.DEFAULTS);
@@ -95,9 +133,22 @@ final class EditorGiStreamingPanel extends JPanel implements SceneListener {
         setEditable(false);
     }
 
+    private static float scalarValue(JSpinner spinner) {
+        return ((Number) spinner.getValue()).floatValue();
+    }
+
+    private void updateStreamingControls() {
+        boolean enabled = mode.isEnabled() && mode.getSelectedIndex() == GiStreaming.Mode.Streaming.ordinal();
+        distance.setEnabled(enabled);
+        fine.setEnabled(enabled);
+        unload.setEnabled(enabled);
+        width.setEnabled(enabled);
+        seconds.setEnabled(enabled);
+    }
+
     private void setEditable(boolean editable) {
-        distance.setEnabled(editable);
-        fine.setEnabled(editable);
+        mode.setEnabled(editable);
+        updateStreamingControls();
         atlas.setEnabled(editable);
         halfGi.setEnabled(editable);
         singleVisibility.setEnabled(editable);
@@ -132,6 +183,11 @@ final class EditorGiStreamingPanel extends JPanel implements SceneListener {
         roughnessEnd.setValue((double) end);
         roughnessValidation.setText("");
         updateRoughnessEnablement();
+        policyError.setText("");
+        mode.setSelectedIndex(settings.getMode().ordinal());
+        unload.setValue((double) settings.getUnloadDistance());
+        width.setValue((double) settings.getTransitionDistance());
+        seconds.setValue((double) settings.getTransitionSeconds());
         distance.setValue((double) settings.getPreloadDistance());
         fine.setValue(settings.getMaxFineProbes());
         atlas.setValue(settings.getAtlasMiB());
