@@ -4,7 +4,7 @@ import com.jme3.post.Filter;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.post.WorldSettings.DisplayOutput;
 import com.jme3.post.filters.*;
-import com.jme3.post.ssao.SSAOFilter;
+import com.jme3.renderer.deferred.SSGIFilter;
 import com.jme3.math.Vector3f;
 import com.jme3.texture.Image;
 import com.jme3.renderer.Caps;
@@ -32,6 +32,8 @@ import java.util.Map;
  * 第五步：Automatic exposure 默认开启，Min/Max 限制曝光乘数的 EV 范围，非 EV100。
  * 第六步：AO 的 Show Only 输出不经过后续曝光、Bloom、调色；取消后自动恢复。
  * 第七步：勾选 Legacy reference 查看旧的固定 ToneMap+FXAA；取消恢复新链及参数。
+ * 第八步：在延迟渲染视口打开 FPP 的 SSGI。
+ * 第九步：保留 Specular GI 并关闭 Diffuse GI 可单独预览 SSR，关闭 SSGI 恢复。
  * Shader sRGB output 默认开启，关闭后优先使用硬件 sRGB。
  * 开启后先在线性浮点目标合成，再由 shader 编码读回；关闭恢复硬件 sRGB 目标。
  * SDR output dithering 默认勾选，缓解 SDR 输出中的色带；已有场景恢复保存的选择。
@@ -95,6 +97,7 @@ final class EditorPostProcessing {
                 ? Image.Format.RGBA16F : Image.Format.RGBA32F);
         processor.setNumSamples(1);
         add("TAA", new TemporalAAFilter(), false);
+        add("SSGI", new SSGIFilter(), false);
         add("SSAO", new HorizonAOFilter(), false);
         add("Fog", new FogFilter(), false);
         add("DepthOfField", new DepthOfFieldFilter(), false);
@@ -247,6 +250,18 @@ final class EditorPostProcessing {
             ((FXAAFilter) filters.get("FXAA")).setReduceMul((float) value);
         } else if (processor != null && option.equals("FXAAVxOffset")) {
             ((FXAAFilter) filters.get("FXAA")).setVxOffset((float) value);
+        } else if (processor != null && option.equals("DiffuseGI")) {
+            ((SSGIFilter) filters.get("SSGI")).setDiffuseGI(value != 0);
+        } else if (processor != null && option.equals("SpecularGI")) {
+            ((SSGIFilter) filters.get("SSGI")).setSpecularGI(value != 0);
+        } else if (processor != null && option.equals("SsgiRadius")) {
+            ((SSGIFilter) filters.get("SSGI")).setRadius((float) value);
+        } else if (processor != null && option.equals("SsgiIntensity")) {
+            ((SSGIFilter) filters.get("SSGI")).setIntensity((float) value);
+        } else if (processor != null && option.equals("SsgiDistance")) {
+            ((SSGIFilter) filters.get("SSGI")).setMaxDistance((float) value);
+        } else if (processor != null && option.equals("SsgiSteps")) {
+            ((SSGIFilter) filters.get("SSGI")).setMaxSteps((int) value);
         } else if (processor != null && option.equals("SSAORadius")) {
             ((HorizonAOFilter) filters.get("SSAO")).setRadius((float) value);
         } else if (processor != null && option.equals("SSAOIntensity")) {

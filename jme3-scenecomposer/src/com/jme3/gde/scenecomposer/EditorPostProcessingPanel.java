@@ -165,6 +165,14 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         number(fxaa, "FXAASpanMax", 8, 1, 32, 1);
         number(fxaa, "FXAAReduceMul", 0.125, 0.001, 1, 0.01);
         number(fxaa, "FXAAVxOffset", 0, 0, 1, 0.01);
+        JPanel ssgi = section(stack, "SSGI");
+        toggle(ssgi, "SSGI", false);
+        toggle(ssgi, "DiffuseGI", true);
+        number(ssgi, "SsgiRadius", 2, 0.01, 100, 0.1);
+        number(ssgi, "SsgiIntensity", 1, 0, 4, 0.05);
+        toggle(ssgi, "SpecularGI", true);
+        number(ssgi, "SsgiDistance", 50, 0.1, 1000, 1);
+        number(ssgi, "SsgiSteps", 32, 1, 128, 1);
         JPanel ssao = section(stack, "SSAO");
         toggle(ssao, "SSAO", false);
         number(ssao, "SSAORadius", 1, 0.001, 100, 0.1);
@@ -213,7 +221,7 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         defaults.put(key, initial ? 1d : 0d);
         input.addActionListener(event -> send(key, input.isSelected() ? 1 : 0));
         row(rows, key, input);
-        if (java.util.Set.of("Bloom", "ToneMap", "FXAA", "SSAO", "Fog", "DepthOfField").contains(key)) {
+        if (java.util.Set.of("Bloom", "ToneMap", "FXAA", "SSGI", "SSAO", "Fog", "DepthOfField").contains(key)) {
             ((JLabel) rows.getComponent(rows.getComponentCount() - 2)).setText(EditorMessages.text("PostEffectEnabled"));
         }
     }
