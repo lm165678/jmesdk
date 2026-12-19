@@ -1,3 +1,17 @@
+## 2026-12-19 Screen Space Shadow and optional SSR Hi-Z
+
+Pair local SDK master 23151f0a92c7 with engine dev_feature_opt_sdfgi
+59d50ce05606 and matching shaders. No SDK build or launch. User builds SDK.
+
+- Modern FPP → Screen Space Shadow and light → Shadows → Contact Shadows
+  both default off. Directional, point and spot lights, perspective deferred
+  receivers. Ray length 0.5, thickness 0.1, strength 1, 12 steps by default.
+  FPP → SSGI → Hi-Z acceleration is optional for SSR. Default off based
+  on the small scene benchmark recorded in the engine handoff.
+- Targeted compile, standalone EDT panel and light property checks,
+  native AWT/OpenGL probe display smoke and engine binary roundtrips
+  passed. Next verify interactive scene save and reopen in user-built SDK.
+
 ## 2026-12-19 SSGI in FPP
 
 Pair local SDK master 4443af7b0450 with engine dev_feature_opt_sdfgi
