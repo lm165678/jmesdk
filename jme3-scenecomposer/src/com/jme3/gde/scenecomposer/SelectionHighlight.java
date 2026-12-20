@@ -25,8 +25,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/** Marks the visible selection in a mask and draws its outer edge in screen pixels. */
+/**
+ * Marks the visible selection in a mask and draws its outer edge in screen pixels.
+ * 第一步：在视口或场景树单选，显示黄色轮廓。
+ * 第二步：按 Ctrl 加选，全部轮廓变为加粗绿色。取消到只剩一项时恢复黄色。
+ */
 final class SelectionHighlight implements SceneProcessor {
+    private static final ColorRGBA SINGLE = new ColorRGBA(1f, .48f, .055f, .88f);
+    private static final ColorRGBA MULTIPLE = new ColorRGBA(.015f, 1f, .12f, 1f);
     private static final String MATERIAL = "com/jme3/gde/scenecomposer/SelectionHighlight.j3md";
     private static final List<String> DEFORMATION_PARAMS = List.of(
             "NumberOfBones", "BoneMatrices", "MorphWeights", "NumberOfMorphTargets", "NumberOfTargetsBuffers");
@@ -52,7 +58,7 @@ final class SelectionHighlight implements SceneProcessor {
         this.toolsView = toolsView;
         overlay.setShadowMode(RenderQueue.ShadowMode.Off);
         var material = new Material(manager, "com/jme3/gde/scenecomposer/SelectionOutline.j3md");
-        material.setColor("OutlineColor", new ColorRGBA(1f, .48f, .055f, .88f));
+        material.setColor("OutlineColor", SINGLE);
         outline.setMaterial(material);
         outline.updateGeometricState();
         toolsView.addProcessor(this);
@@ -64,6 +70,7 @@ final class SelectionHighlight implements SceneProcessor {
                 previous.removeSceneChangeListener(changes);
             }
             selection = List.copyOf(next);
+            outline.getMaterial().setColor("OutlineColor", selection.size() > 1 ? MULTIPLE : SINGLE);
             for (Spatial spatial : selection) {
                 spatial.addSceneChangeListener(changes);
             }
@@ -208,10 +215,12 @@ final class SelectionHighlight implements SceneProcessor {
             toolsView.getCamera().onViewPortChange();
             renderManager.setCamera(toolsView.getCamera(), false, width, height);
         }
-        var panel = com.jme3.gde.core.scene.SceneApplication.getApplication().getMainPanel();
-        float logicalWidth = panel.getWidth() > 0 ? panel.getWidth() : width;
-        float logicalHeight = panel.getHeight() > 0 ? panel.getHeight() : height;
-        pixelStep.set(1.5f / logicalWidth, 1.5f / logicalHeight);
+        var app = com.jme3.gde.core.scene.SceneApplication.getExistingApplication();
+        var panel = app == null ? null : app.getMainPanel();
+        float logicalWidth = panel != null && panel.getWidth() > 0 ? panel.getWidth() : width;
+        float logicalHeight = panel != null && panel.getHeight() > 0 ? panel.getHeight() : height;
+        float thickness = selection.size() > 1 ? 2.5f : 1.5f;
+        pixelStep.set(thickness / logicalWidth, thickness / logicalHeight);
         outline.getMaterial().setVector2("PixelStep", pixelStep);
         renderManager.renderGeometry(outline);
     }

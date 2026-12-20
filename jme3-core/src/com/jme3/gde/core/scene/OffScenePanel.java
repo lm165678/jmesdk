@@ -53,12 +53,13 @@ import com.jme3.scene.Spatial;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Image.Format;
 import com.jme3.util.BufferUtils;
-import com.jme3.util.Screenshots;
 import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.concurrent.Callable;
 
 /**
@@ -69,7 +70,6 @@ public class OffScenePanel extends javax.swing.JPanel implements SceneProcessor 
 
     private int width = 640, height = 480;
     private ByteBuffer cpuBuf;
-//    private byte[] cpuArray;
     private final Node rootNode = new Node("Root Node");
     private FrameBuffer offBuffer;
     private ViewPort viewPort;
@@ -190,14 +190,13 @@ public class OffScenePanel extends javax.swing.JPanel implements SceneProcessor 
         if (offBuffer != null) {
             rm.getRenderer().deleteFrameBuffer(offBuffer);
         }
-        image = new BufferedImage(width, height,
-                BufferedImage.TYPE_4BYTE_ABGR);
-        cpuBuf = BufferUtils.createByteBuffer(width * height * 4);
-//        cpuArray = new byte[width * height * 4];
-        offBuffer = new FrameBuffer(width, height, 0);
+        image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        cpuBuf = BufferUtils.createByteBuffer(width * height * 4).order(ByteOrder.BIG_ENDIAN);
+        offBuffer = new FrameBuffer(width, height, 1);
         //setup framebuffer to use texture
         offBuffer.setDepthBuffer(Format.Depth);
         offBuffer.setColorBuffer(Format.RGBA8);
+        offBuffer.setSrgb(true);
         //set viewport to render to offscreen framebuffer
         viewPort.setOutputFrameBuffer(offBuffer);
         camera.resize(width, height, false);
@@ -241,9 +240,18 @@ public class OffScenePanel extends javax.swing.JPanel implements SceneProcessor 
     @Override
     public void postFrame(FrameBuffer fb) {
         cpuBuf.clear();
-        rm.getRenderer().readFrameBufferWithFormat(offBuffer, cpuBuf, Format.BGRA8);
+        // Vulkan requires the attachment's native RGBA8 format. Read each pixel
+        // as 0xRRGGBBAA and publish a top-down ARGB image to Swing.
+        rm.getRenderer().readFrameBufferWithFormat(offBuffer, cpuBuf, Format.RGBA8);
+        cpuBuf.clear();
         synchronized (imageLock) {
-            Screenshots.convertScreenShot(cpuBuf, image);
+            int[] pixels = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+            for (int y = height - 1; y >= 0; y--) {
+                int row = y * width;
+                for (int x = 0; x < width; x++) {
+                    pixels[row + x] = Integer.rotateRight(cpuBuf.getInt(), 8);
+                }
+            }
         }
         repaint();
     }

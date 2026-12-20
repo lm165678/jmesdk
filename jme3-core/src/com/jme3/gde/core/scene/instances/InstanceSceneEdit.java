@@ -1,5 +1,6 @@
 package com.jme3.gde.core.scene.instances;
 
+import com.jme3.bullet.control.RigidBodyControl;
 import com.jme3.gde.core.assets.WorldEditorMessages;
 import com.jme3.gde.core.assets.WorldEditorSupport;
 import com.jme3.gde.core.undoredo.AbstractUndoableSceneEdit;
@@ -13,6 +14,7 @@ import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
+import com.jme3.scene.control.LodControl;
 import com.jme3.scene.instancing.ClusteredInstancedNode;
 import com.jme3.scene.instancing.InstancedNode;
 import java.nio.FloatBuffer;
@@ -24,7 +26,8 @@ import jme3tools.optimize.GeometryBatchFactory;
 
 /**
  * Scene-thread transaction retaining exact authored objects for undo.
- * 第一步：从场景树取得同级对象；第二步：prepare 完成兼容性预检而不移动源对象；
+ * 第一步：从场景树选择同级对象，带独立刚体时使用 Instance 保留各自的碰撞与运动。
+ * 第二步：prepare 完成兼容性预检而不移动源对象；
  * 第三步：sceneRedo 安装并登记到 SDK 撤销管理器；sceneUndo 恢复原对象与顺序。
  * No shader, lightmap or probe implementation changes. Unsupported bindings are
  * rejected before mutation. The common parent retains inherited light/overrides.
@@ -97,6 +100,9 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
                 }
                 instanceMaterials.computeIfAbsent(material, key -> {
                     Material copy = key.clone();
+                    // Geometry.read prefers an external J3M over embedded params.
+                    // Keep the instanced variant local without editing that asset.
+                    copy.setKey(null);
                     copy.setBoolean("UseInstancing", true);
                     return copy;
                 });
@@ -125,9 +131,16 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
     }
 
     static void validate(Spatial spatial, List<Geometry> geometries, Mode mode) {
-        boolean lodOnly = mode != Mode.MERGE && spatial instanceof Geometry
-                && spatial.getNumControls() == 1 && spatial.getControl(0) instanceof com.jme3.scene.control.LodControl;
-        if ((spatial.getNumControls() != 0 && !lodOnly) || spatial.getLocalLightList().size() != 0
+        // Instances retain the original spatials under an identity parent.
+        // Mesh merging would discard the controls and their physics bindings.
+        for (int i = 0; i < spatial.getNumControls(); i++) {
+            var control = spatial.getControl(i);
+            if (mode == Mode.MERGE || !(control instanceof RigidBodyControl
+                    || spatial instanceof Geometry && control instanceof LodControl)) {
+                throw rejected();
+            }
+        }
+        if (spatial.getLocalLightList().size() != 0
                 || !spatial.getLocalMatParamOverrides().isEmpty() || spatial instanceof GeometryGroupNode
                 || spatial.getCullHint() == Spatial.CullHint.Always || spatial.getBatchHint() == Spatial.BatchHint.Never
                 || mode == Mode.MERGE && !spatial.getUserDataKeys().isEmpty()) {

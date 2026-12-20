@@ -1,6 +1,9 @@
 package com.jme3.gde.scenecomposer.tools;
 
 import com.jme3.asset.DesktopAssetManager;
+import com.jme3.bullet.PhysicsSpace;
+import com.jme3.bullet.collision.shapes.BoxCollisionShape;
+import com.jme3.bullet.control.RigidBodyControl;
 import com.jme3.export.binary.BinaryExporter;
 import com.jme3.export.binary.BinaryImporter;
 import com.jme3.gde.core.assets.ModelConversionOptions;
@@ -23,15 +26,21 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.List;
 
-/** Run with the engine and targeted SDK classes. No SDK window or project required. */
+/** Run with the engine and targeted SDK classes. Add -Dinstance.physics=true with native Bullet. */
 public final class InstanceEditingSmoke {
     private static final DesktopAssetManager ASSETS = new DesktopAssetManager(true);
     private static final Runnable CHANGED = () -> { };
 
     public static void main(String[] args) throws Exception {
         check(ModelConversionOptions.defaults().instancing() == null, "import opt-in");
+        if (Boolean.getBoolean("instance.physics")) {
+            com.jme3.system.NativeLibraryLoader.loadNativeLibrary("bulletjme", true);
+        }
         for (Mode mode : List.of(Mode.INSTANCE, Mode.CLUSTERED)) {
             verify(mode);
+            if (Boolean.getBoolean("instance.physics")) {
+                verifyRigidBodies(mode);
+            }
         }
         transforms();
         System.out.println("INSTANCE_EDITING_PASS groups, undo, import, add, remove, TRS, mixed types, tree, J3O");
@@ -43,6 +52,65 @@ public final class InstanceEditingSmoke {
         material.setColor("Color", color);
         box.setMaterial(material);
         return box;
+    }
+
+    private static void verifyRigidBodies(Mode mode) throws Exception {
+        Node scene = new Node("Scene");
+        var a = box("a", ColorRGBA.Blue);
+        var b = box("b", ColorRGBA.Blue);
+        var c = box("c", ColorRGBA.Blue);
+        a.setUserData("id", 10);
+        b.setUserData("id", 20);
+        var originals = List.<Spatial>of(a, b, c);
+        originals.forEach(scene::attachChild);
+        b.setLocalTranslation(4, 0, 0);
+        c.setLocalTranslation(8, 0, 0);
+        scene.updateGeometricState();
+        var first = new RigidBodyControl(new BoxCollisionShape(1f), 5f);
+        var second = new RigidBodyControl(new BoxCollisionShape(.8f), 2f);
+        a.addControl(first);
+        b.addControl(second);
+        try {
+            InstanceBatch.prepare(originals, new InstanceOptions(Mode.MERGE, 8, true), selected -> { });
+            throw new AssertionError("merge would drop the bodies");
+        } catch (IllegalArgumentException expected) {
+            check(scene.getChildren().equals(originals), "merge rejection changed scene");
+        }
+        var batch = InstanceBatch.prepare(originals, new InstanceOptions(mode, 8, true), selected -> { });
+        batch.sceneRedo();
+        var group = (InstancedNode) scene.getChild(0);
+        check(group.getInstanceBatch(a).getNumInstances() == 3, "mixed rigid body group");
+        check(a.getControl(0) == first && b.getControl(0) == second, "independent controls");
+        var bytes = new ByteArrayOutputStream();
+        BinaryExporter.getInstance().save(scene, bytes);
+        var reader = BinaryImporter.getInstance();
+        reader.setAssetManager(ASSETS);
+        var loaded = (Node) reader.load(new ByteArrayInputStream(bytes.toByteArray()));
+        check(loaded.getChild("a").getControl(RigidBodyControl.class).getMass() == 5f
+                && loaded.getChild("b").getControl(RigidBodyControl.class).getMass() == 2f
+                && loaded.getChild("c").getControl(RigidBodyControl.class) == null, "body persistence");
+        check(loaded.getChild("a").<Integer>getUserData("id") == 10
+                && loaded.getChild("b").<Integer>getUserData("id") == 20
+                && loaded.getChild("c").getUserData("id") == null, "per-instance user data");
+        loaded.updateGeometricState();
+        var space = new PhysicsSpace(PhysicsSpace.BroadphaseType.DBVT);
+        try {
+            space.addAll(loaded);
+            loaded.getChild("a").getControl(RigidBodyControl.class).setLinearVelocity(new Vector3f(-2, 0, 0));
+            for (int tick = 0; tick < 30; tick++) {
+                space.update(1f / 60f);
+                loaded.updateLogicalState(1f / 60f);
+                loaded.updateGeometricState();
+            }
+            check(loaded.getChild("a").getWorldTranslation().x < -.5f
+                    && Math.abs(loaded.getChild("b").getWorldTranslation().x - 4f) < .01f, "independent motion");
+        } finally {
+            space.removeAll(loaded);
+            space.destroy();
+        }
+        batch.sceneUndo();
+        check(scene.getChildren().equals(originals) && a.getControl(0) == first && b.getControl(0) == second,
+                "rigid body undo");
     }
 
     private static void verify(Mode mode) throws Exception {
@@ -58,9 +126,13 @@ public final class InstanceEditingSmoke {
         scene.updateGeometricState();
         var original = b.getMesh();
         var material = b.getMaterial();
+        var key = new com.jme3.asset.MaterialKey("Materials/Source.j3m");
+        a.getMaterial().setKey(key);
+        material.setKey(key);
         var options = new InstanceOptions(mode, 7, false);
         var batch = InstanceBatch.prepare(List.of(d, b, c, a, e), options, selected -> { });
         batch.sceneRedo();
+        check(a.getMaterial().getKey() == null && material.getKey() == key, "embedded instance material");
         check(scene.getQuantity() == 3 && e.getParent() == scene, "unmatched mesh");
         check(InstanceItems.compatible(List.of(a, b)) && !InstanceItems.compatible(List.of(a, c))
                 && !InstanceItems.compatible(List.of(a, e)), "mixed selection");

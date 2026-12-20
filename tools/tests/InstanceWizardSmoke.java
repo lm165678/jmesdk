@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit;
 import javax.swing.*;
 import org.openide.WizardDescriptor;
 
-/** Exercises the real wizard controls, AWT mouse events and the preview's OpenGL framebuffer. */
+/** AWT with OpenGL or -Dwizard.vulkan=true. Optional -Dwizard.model=path/to/scene.gltf. */
 public final class InstanceWizardSmoke extends SimpleApplication {
     private final CompletableFuture<Void> done = new CompletableFuture<>();
     private final ConcurrentLinkedQueue<Runnable> tasks = new ConcurrentLinkedQueue<>();
@@ -59,7 +59,7 @@ public final class InstanceWizardSmoke extends SimpleApplication {
             app.preview.setSize(320, 320);
         });
         AppSettings settings = new AppSettings(true);
-        settings.setRenderer(AppSettings.LWJGL_OPENGL43);
+        settings.setRenderer(Boolean.getBoolean("wizard.vulkan") ? AppSettings.VULKAN_13 : AppSettings.LWJGL_OPENGL43);
         settings.setAudioRenderer(null);
         settings.setUseInput(false);
         settings.setResolution(320, 320);
@@ -108,8 +108,16 @@ public final class InstanceWizardSmoke extends SimpleApplication {
 
     @Override
     public void simpleInitApp() {
+    }
+
+    @Override
+    public void simpleUpdate(float tpf) {
+        if (done.isDone()) {
+            return;
+        }
         try {
             preview.open(renderManager);
+            preview.getViewPort().setBackgroundColor(new ColorRGBA(.6f, .1f, .02f, 1f));
             Geometry box = new Geometry("Offset", new Box(.007f, .006f, .004f));
             box.setLocalTranslation(78, -35, 20);
             var material = new Material(assetManager, "Common/MatDefs/Light/Lighting.j3md");
@@ -142,19 +150,9 @@ public final class InstanceWizardSmoke extends SimpleApplication {
             drain();
             check(Math.abs(camera.getLocation().distance(focus) - distance) < .00002f
                     && direction.dot(camera.getDirection()) > .999f, "fit keeps orientation");
-            renderManager.renderViewPort(preview.getViewPort(), 0f);
-            BufferedImage image = new BufferedImage(320, 320, BufferedImage.TYPE_INT_RGB);
-            SwingUtilities.invokeAndWait(() -> {
-                var graphics = image.createGraphics();
-                try {
-                    preview.paint(graphics);
-                } finally {
-                    graphics.dispose();
-                }
-            });
-            if (capture != null) {
-                javax.imageio.ImageIO.write(image, "png", capture.toFile());
-            }
+            BufferedImage image = paintPreview(capture);
+            int background = image.getRGB(0, 0);
+            check(((background >> 16) & 255) > (background & 255) + 60, "RGBA channel order");
             check((image.getRGB(160, 160) & 255) > (image.getRGB(0, 0) & 255) + 12, "lit model pixels");
             check(image.getRGB(160, 160) != image.getRGB(160, 70), "clipped planar detail");
             var pbr = new Material(assetManager, "Common/MatDefs/Light/PBRLighting.j3md");
@@ -162,18 +160,9 @@ public final class InstanceWizardSmoke extends SimpleApplication {
             pbr.setFloat("Metallic", 0f);
             pbr.setFloat("Roughness", .7f);
             box.setMaterial(pbr);
-            renderManager.renderViewPort(preview.getViewPort(), 0f);
-            SwingUtilities.invokeAndWait(() -> {
-                var graphics = image.createGraphics();
-                try {
-                    preview.paint(graphics);
-                } finally {
-                    graphics.dispose();
-                }
-            });
-            if (capture != null) {
-                javax.imageio.ImageIO.write(image, "png", capture.resolveSibling("pbr.png").toFile());
-            }
+            preview.showModel(box);
+            drain();
+            image = paintPreview(capture == null ? null : capture.resolveSibling("pbr.png"));
             check((image.getRGB(160, 160) & 255) > 55, "PBR lighting");
             renderer.setFrameBuffer(null);
             preview.close();
@@ -181,6 +170,18 @@ public final class InstanceWizardSmoke extends SimpleApplication {
             preview.showModel(box);
             drain();
             check(preview.getRootNode().getLocalLightList().size() == 3, "no light duplication");
+            if (System.getProperty("wizard.model") != null) {
+                Path path = Path.of(System.getProperty("wizard.model")).toAbsolutePath();
+                assetManager.registerLocator(path.getParent().toString(), com.jme3.asset.plugins.FileLocator.class);
+                var model = assetManager.loadModel(path.getFileName().toString());
+                var cull = model.getLocalCullHint();
+                preview.showModel(model);
+                drain();
+                check(model.getParent() == null && model.getLocalCullHint() == cull, "preview isolation");
+                image = paintPreview(capture == null ? null : capture.resolveSibling("model.png"));
+                check(image.getRGB(160, 160) != image.getRGB(0, 0), "model preview center");
+                renderer.setFrameBuffer(null);
+            }
             preview.close();
             check(preview.getViewPort() == null, "release");
             done.complete(null);
@@ -189,6 +190,23 @@ public final class InstanceWizardSmoke extends SimpleApplication {
             preview.close();
             done.completeExceptionally(error);
         }
+    }
+
+    private BufferedImage paintPreview(Path output) throws Exception {
+        renderManager.renderViewPort(preview.getViewPort(), 0f);
+        BufferedImage image = new BufferedImage(320, 320, BufferedImage.TYPE_INT_RGB);
+        SwingUtilities.invokeAndWait(() -> {
+            var graphics = image.createGraphics();
+            try {
+                preview.paint(graphics);
+            } finally {
+                graphics.dispose();
+            }
+        });
+        if (output != null) {
+            javax.imageio.ImageIO.write(image, "png", output.toFile());
+        }
+        return image;
     }
 
     private void drain() {

@@ -14,6 +14,7 @@ import com.jme3.renderer.RenderPath;
 import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
 import com.jme3.scene.instancing.ClusteredInstancedNode;
 import com.jme3.scene.instancing.InstancedNode;
 import com.jme3.scene.shape.Box;
@@ -29,7 +30,7 @@ import javax.swing.JComboBox;
 import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
 
-/** Isolated real AWT peer + native offscreen OpenGL draw/readback, without the SDK window system. */
+/** Isolated AWT and native OpenGL or -Dviewer.vulkan=true, without the SDK window system. */
 public final class InstanceViewerSmoke extends SimpleApplication {
     private final CompletableFuture<Void> done = new CompletableFuture<>();
 
@@ -59,7 +60,7 @@ public final class InstanceViewerSmoke extends SimpleApplication {
         com.jme3.system.JmeSystem.setLowPermissions(true);
         var app = new InstanceViewerSmoke();
         AppSettings settings = new AppSettings(true);
-        settings.setRenderer(AppSettings.LWJGL_OPENGL43);
+        settings.setRenderer(Boolean.getBoolean("viewer.vulkan") ? AppSettings.VULKAN_13 : AppSettings.LWJGL_OPENGL43);
         settings.setAudioRenderer(null);
         settings.setResolution(320, 160);
         settings.setUseInput(false);
@@ -71,11 +72,18 @@ public final class InstanceViewerSmoke extends SimpleApplication {
         } finally {
             app.stop(true);
         }
-        System.out.println("INSTANCE_VIEWER_PASS native OpenGL pixels + AWT");
+        System.out.println("INSTANCE_VIEWER_PASS native pixels, selection colors + AWT");
     }
 
     @Override
     public void simpleInitApp() {
+    }
+
+    @Override
+    public void simpleUpdate(float tpf) {
+        if (done.isDone()) {
+            return;
+        }
         try {
             verify(InstanceSceneEdit.Mode.INSTANCE);
             verify(InstanceSceneEdit.Mode.CLUSTERED);
@@ -100,16 +108,26 @@ public final class InstanceViewerSmoke extends SimpleApplication {
         Node scene = new Node("Root");
         view.attachScene(scene);
         Material material = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
-        material.setColor("Color", ColorRGBA.Green);
+        material.setColor("Color", ColorRGBA.Cyan);
         for (int i = -1; i <= 1; i += 2) {
             var geometry = new Geometry("Box", new Box(.45f, .45f, .45f));
             geometry.setLocalTranslation(i * 1.5f, 0, 0);
             geometry.setMaterial(material);
             scene.attachChild(geometry);
         }
+        scene.updateGeometricState();
+        verifyOutline(view, scene.getChildren());
         InstanceBatch.convert(scene, new InstanceOptions(mode, 8, true));
         InstancedNode owner = (InstancedNode) scene.getChild(0);
         try {
+            verifyOutline(view, InstanceItems.children(owner));
+            pixels(view, true);
+            var left = InstanceItems.children(owner).get(0);
+            left.move(-10, 0, 0);
+            scene.updateGeometricState();
+            pixels(view, false);
+            left.move(10, 0, 0);
+            scene.updateGeometricState();
             pixels(view, true);
             var remove = InstanceItems.remove(owner, List.of(InstanceItems.children(owner).get(0)), () -> { });
             remove.sceneRedo();
@@ -127,6 +145,41 @@ public final class InstanceViewerSmoke extends SimpleApplication {
         } finally {
             renderer.setFrameBuffer(null);
             renderer.deleteFrameBuffer(output);
+        }
+    }
+
+    private void verifyOutline(ViewPort scene, List<Spatial> items) {
+        var tools = new ViewPort("Outline", scene.getCamera());
+        tools.setRenderPath(RenderPath.Forward);
+        tools.setOutputFrameBuffer(scene.getOutputFrameBuffer());
+        var outline = new SelectionHighlight(assetManager, tools);
+        try {
+            for (var selection : List.of(List.of(items.get(0)), items, List.of(items.get(1)))) {
+                renderManager.renderViewPort(scene, 0f);
+                outline.update(selection);
+                renderManager.renderViewPort(tools, 0f);
+                var data = BufferUtils.createByteBuffer(320 * 160 * 4);
+                renderer.readFrameBufferWithFormat(scene.getOutputFrameBuffer(), data, Image.Format.RGBA8);
+                int[] colored = new int[2];
+                for (int pixel = 0; pixel < 320 * 160; pixel++) {
+                    int r = data.get(pixel * 4) & 255;
+                    int g = data.get(pixel * 4 + 1) & 255;
+                    int b = data.get(pixel * 4 + 2) & 255;
+                    boolean green = g > 200 && r < 100 && b < 150;
+                    boolean yellow = r > 180 && g > 70 && b < 100;
+                    if (selection.size() > 1 ? green : yellow) {
+                        colored[pixel % 320 / 160]++;
+                    }
+                }
+                for (int i = 0; i < 2; i++) {
+                    if ((colored[i] > 50) != selection.contains(items.get(i))) {
+                        throw new AssertionError("Selection " + selection + " color coverage "
+                                + java.util.Arrays.toString(colored));
+                    }
+                }
+            }
+        } finally {
+            outline.close();
         }
     }
 

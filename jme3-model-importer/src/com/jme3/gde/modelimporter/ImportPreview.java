@@ -3,6 +3,7 @@ package com.jme3.gde.modelimporter;
 import static com.jme3.gde.core.assets.WorldEditorMessages.text;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.bounding.BoundingSphere;
+import com.jme3.gde.core.assets.SkinnedPreviewBounds;
 import com.jme3.gde.core.scene.OffScenePanel;
 import com.jme3.gde.core.scene.SceneApplication;
 import com.jme3.light.AmbientLight;
@@ -82,8 +83,8 @@ class ImportPreview extends OffScenePanel {
             if (!lit) {
                 root.removeLight(light);
                 DirectionalLight key = new DirectionalLight();
-                key.setDirection(new Vector3f(-.72f, -1f, -.32f).normalizeLocal());
-                key.setColor(new ColorRGBA(.8f, .78f, .76f, 1f));
+                key.setDirection(new Vector3f(-.55f, -.8f, -1f).normalizeLocal());
+                key.setColor(new ColorRGBA(.95f, .92f, .9f, 1f));
                 root.addLight(key);
                 AmbientLight fill = new AmbientLight();
                 fill.setColor(new ColorRGBA(.10f, .11f, .12f, 1f));
@@ -92,7 +93,10 @@ class ImportPreview extends OffScenePanel {
                 lit = true;
             }
             if (model != null) {
-                root.attachChild(model);
+                // Pose fitting can change cull hints. Keep these on a private
+                // preview copy, never on the model passed to the next page.
+                root.attachChild(model.clone());
+                root.updateLogicalState(0f);
                 yaw = FastMath.QUARTER_PI;
                 pitch = .32f;
                 fitNow();
@@ -131,7 +135,7 @@ class ImportPreview extends OffScenePanel {
             return;
         }
         getRootNode().updateGeometricState();
-        var bound = getRootNode().getWorldBound();
+        var bound = SkinnedPreviewBounds.fit(getRootNode().getChild(0));
         radius = 1f;
         focus.set(Vector3f.ZERO);
         if (bound != null && Vector3f.isValidVector(bound.getCenter())) {
