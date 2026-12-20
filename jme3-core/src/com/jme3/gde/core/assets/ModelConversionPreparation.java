@@ -36,9 +36,8 @@ import java.util.logging.Logger;
  * This does not reconstruct OBJ smoothing groups or weld UV seams.
  * Missing tangents use MikkTSpace when UV0 exists. Non-triangle meshes and meshes
  * without UV0 skip tangent generation with a log message; no UVs are invented.
- * When requested, conversions bake one local-space unsigned 64^3 SDF with 5%
- * padding and supported static models get independent 128-pixel surface cards
- * (256 MiB payload cap).
+ * The default static bake uses a local-space unsigned 32^3 SDF with 5%
+ * padding and 32-pixel surface cards (64 MiB payload cap per bake).
  * SDF on skinned assets captures the current/bind pose, not all animated poses.
  * The conversion dialog defaults both bakes off on animated/skinned/morph assets.
  * Surface capture is skipped with a warning for unsupported dynamic, transparent,
@@ -50,6 +49,9 @@ import java.util.logging.Logger;
  * GPU surface capture and physics creation execute on the SDK render thread.
  * Any failure aborts before creating/truncating the output J3O.
  * Run in the existing conversion/save worker before opening the output stream.
+ * A staged import can encode its private texture bindings alongside UV and LOD
+ * generation. Both must finish before render-thread capture or publication.
+ * Direct project conversions retain their original write order.
  * The input must remain stable during cloning, as required by binary export.
  * Neither the live scene nor source assets are mutated.
  * The export copy stores the requested editor preference as String user data;
@@ -63,7 +65,8 @@ import java.util.logging.Logger;
  * 默认生成含原始层的五级 LOD，目标保留比例为 100%、50%、25%、12.5%、6.25%。
  * PC 和移动端起始 LOD 默认均为 0。用 assetManager.loadModel() 加载并挂到场景即可自动切换。
  * 普通材质二维纹理默认使用双线性放大；有 mipmap 时三线性缩小，否则双线性缩小。
- * 第三步：自动烘焙 SDF 与表面属性，并按模型类型添加缺失的物理控件。
+ * 第三步：拖入 Asset Browser 时，暂存区的贴图转换可与 UV2 和 LOD 生成并行。
+ * 等待两项完成后，再烘焙 SDF、表面属性并按模型类型添加缺失的物理控件。
  * 第四步：打开 j3o；在 Properties 检查角色胶囊尺寸和轴心，需要时 Rebuild。
  * 第五步：运行时把模型添加到 PhysicsSpace，再启用生成的 CharacterControl。普通 Ctrl+S 不会重复烘焙。
  * 转换对话框可取消各项生成，保留输入中的现有数据；LOD 层数含原始层。
@@ -75,7 +78,7 @@ final class ModelConversionPreparation {
     private static final Logger LOG = Logger.getLogger(ModelConversionPreparation.class.getName());
 
     static Spatial prepare(Spatial source, ModelConversionOptions options, ProjectAssetManager assets) throws java.io.IOException {
-        return prepare(source, options, assets, assets);
+        return prepare(source, options, assets, assets, null);
     }
 
     static Spatial prepareForExport(Spatial source, ModelConversionOptions options, ProjectAssetManager assets,
@@ -86,9 +89,15 @@ final class ModelConversionPreparation {
     static Spatial prepareForExport(Spatial source, ModelConversionOptions options, ProjectAssetManager assets,
             ProjectAssetManager materialLibrary, org.openide.filesystems.FileObject sourceFile,
             java.util.function.Consumer<String> phase) throws java.io.IOException {
-        Spatial result = prepare(source, options, assets, materialLibrary);
-        if (options.importsSourceMaterials()) {
-            if (phase != null) {
+        // Only ExternalAssetImport supplies an isolated staging manager. Never
+        // publish textures in a live project before mesh preparation succeeds.
+        boolean overlap = options.importsSourceMaterials() && assets != materialLibrary
+                && sourceFile != null && (options.lightmapUv() || options.lod() && options.lodLevels() > 1)
+                && Runtime.getRuntime().availableProcessors() > 1;
+        StagedTextures textures = overlap ? new StagedTextures(sourceFile, phase) : null;
+        Spatial result = prepare(source, options, assets, materialLibrary, textures);
+        if (options.importsSourceMaterials() && !overlap) {
+            if (phase != null && sourceFile != null) {
                 phase.accept("Preparing model textures: " + sourceFile.getNameExt());
             }
             ModelTexturePreparation.prepare(result, assets, sourceFile, phase, false, options.normalVariance(), false);
@@ -102,12 +111,15 @@ final class ModelConversionPreparation {
         return result;
     }
 
+    private record StagedTextures(org.openide.filesystems.FileObject source, java.util.function.Consumer<String> phase) {
+    }
+
     private static Spatial prepare(Spatial source, ModelConversionOptions options, ProjectAssetManager assets,
-            ProjectAssetManager materialLibrary) throws java.io.IOException {
+            ProjectAssetManager materialLibrary, StagedTextures textures) throws java.io.IOException {
         org.netbeans.api.progress.ProgressHandle progress = org.netbeans.api.progress.ProgressHandle.createHandle("Preparing J3O: mesh, SDF, surface and collision");
         progress.start();
         try {
-            return prepareCopy(source, progress, options, assets, materialLibrary);
+            return prepareCopy(source, progress, options, assets, materialLibrary, textures);
         } finally {
             progress.finish();
         }
@@ -147,7 +159,8 @@ final class ModelConversionPreparation {
     }
 
     private static Spatial prepareCopy(Spatial source, org.netbeans.api.progress.ProgressHandle progress,
-            ModelConversionOptions options, ProjectAssetManager assets, ProjectAssetManager materialLibrary) throws java.io.IOException {
+            ModelConversionOptions options, ProjectAssetManager assets, ProjectAssetManager materialLibrary,
+            StagedTextures textures) throws java.io.IOException {
         Spatial result = source.clone(true);
         boolean reuseMaterials = options.materialSource() != null;
         if (reuseMaterials) {
@@ -177,86 +190,15 @@ final class ModelConversionPreparation {
                     }
                 }
             }
-            Mesh original = geometry.getMesh();
-            if (original.getMode() != Mesh.Mode.Triangles
-                    && original.getMode() != Mesh.Mode.TriangleStrip
-                    && original.getMode() != Mesh.Mode.TriangleFan) {
-                return;
-            }
-            boolean needsNormals = original.getBuffer(Type.Normal) == null;
-            Mesh copy = copies.get(original);
-            if (copy == null) {
-                copy = original.deepClone();
-                // LodGenerator expects an explicit triangle-list index buffer.
-                if (options.lod()) {
-                    copy.setLodLevels(null);
-                }
-                if (copy.getMode() != Mesh.Mode.Triangles || copy.getBuffer(Type.Index) == null) {
-                    int[] indices = new int[copy.getTriangleCount() * 3];
-                    int[] triangle = new int[3];
-                    for (int i = 0; i < indices.length / 3; i++) {
-                        copy.getTriangle(i, triangle);
-                        System.arraycopy(triangle, 0, indices, i * 3, 3);
-                    }
-                    copy.setMode(Mesh.Mode.Triangles);
-                    copy.clearBuffer(Type.Index);
-                    copy.setBuffer(Type.Index, 3, indices);
-                    copy.updateCounts();
-                }
-                if (needsNormals && options.normals()) {
-                    if (copy.getBuffer(Type.BindPosePosition) != null) {
-                        throw new IllegalArgumentException("Skinned mesh lacks normals; export bind-pose normals: "
-                                + geometry.getName());
-                    }
-                    generateNormals(copy);
-                    copy.clearBuffer(Type.Tangent);
-                    copy.clearBuffer(Type.Binormal);
-                    LOG.info("Generated missing normals: " + geometry.getName());
-                }
-                if (options.tangents() && copy.getBuffer(Type.Normal) != null && copy.getBuffer(Type.Tangent) == null) {
-                    if (copy.getBuffer(Type.TexCoord) != null) {
-                        MikktspaceTangentGenerator.generate(copy);
-                        if (copy.getBuffer(Type.Tangent) == null) {
-                            throw new IllegalArgumentException("Tangent generation failed: " + geometry.getName());
-                        }
-                        LOG.info("Generated missing tangents: " + geometry.getName());
-                    } else {
-                        LOG.warning("Skipped tangents (missing UV0): " + geometry.getName());
-                    }
-                }
-                if (options.lightmapUv() && copy.getBuffer(Type.TexCoord2) == null
-                        && !LightmapUvGenerator.isDeformable(geometry)
-                        && !copy.isAnimated() && copy.getMorphTargets().length == 0 && copy.getTriangleCount() > 0) {
-                    try {
-                        copy = LightmapUvGenerator.generate(copy);
-                    } catch (java.io.IOException error) {
-                        throw new java.io.UncheckedIOException("Lightmap UV generation failed for " + geometry.getName(), error);
-                    }
-                }
-                if (options.lod() && options.lodLevels() > 1 && copy.getTriangleCount() > 0) {
-                    float[] reductions = new float[options.lodLevels() - 1];
-                    for (int level = 0; level < reductions.length; level++) {
-                        reductions[level] = 1f - (float) Math.pow(.5, level + 1);
-                    }
-                    new LodGenerator(copy).bakeLods(LodGenerator.TriangleReductionMethod.PROPORTIONAL, reductions);
-                    LOG.info("Generated " + copy.getNumLodLevels() + "/" + options.lodLevels() + " LOD levels: " + geometry.getName());
-                }
-                copies.put(original, copy);
-            }
-            geometry.setMesh(copy);
-            if (copy.getNumLodLevels() > 0) {
-                geometry.setLodLevel(0);
-            }
-            if (options.lod() && copy.getNumLodLevels() > 1) {
-                LodControl control = geometry.getControl(LodControl.class);
-                if (control == null) {
-                    control = new LodControl();
-                    geometry.addControl(control);
-                }
-                control.setDesktopStartLevel(options.desktopStartLevel());
-                control.setMobileStartLevel(options.mobileStartLevel());
-            }
         });
+
+        Runnable meshWork = () -> prepareMeshes(result, options, copies, progress);
+        if (textures == null) {
+            meshWork.run();
+        } else {
+            ModelTexturePreparation.prepareAlongsideMeshes(result, assets, textures.source(),
+                    textures.phase(), options.normalVariance(), meshWork);
+        }
         result.updateGeometricState();
         if (!copies.isEmpty()) {
             ModelConversionAnalysis analysis = ModelConversionAnalysis.inspect(result);
@@ -324,6 +266,96 @@ final class ModelConversionPreparation {
             }
         }
         return result;
+    }
+
+    private static void prepareMeshes(Spatial result, ModelConversionOptions options, Map<Mesh, Mesh> copies,
+            org.netbeans.api.progress.ProgressHandle progress) {
+        result.depthFirstTraversal(spatial -> {
+            if (!(spatial instanceof Geometry geometry) || geometry.getMesh() == null) {
+                return;
+            }
+            Mesh original = geometry.getMesh();
+            if (original.getMode() != Mesh.Mode.Triangles
+                    && original.getMode() != Mesh.Mode.TriangleStrip
+                    && original.getMode() != Mesh.Mode.TriangleFan) {
+                return;
+            }
+            boolean needsNormals = original.getBuffer(Type.Normal) == null;
+            Mesh copy = copies.get(original);
+            if (copy == null) {
+                copy = original.deepClone();
+                // LodGenerator expects an explicit triangle-list index buffer.
+                if (options.lod()) {
+                    copy.setLodLevels(null);
+                }
+                if (copy.getMode() != Mesh.Mode.Triangles || copy.getBuffer(Type.Index) == null) {
+                    int[] indices = new int[copy.getTriangleCount() * 3];
+                    int[] triangle = new int[3];
+                    for (int i = 0; i < indices.length / 3; i++) {
+                        copy.getTriangle(i, triangle);
+                        System.arraycopy(triangle, 0, indices, i * 3, 3);
+                    }
+                    copy.setMode(Mesh.Mode.Triangles);
+                    copy.clearBuffer(Type.Index);
+                    copy.setBuffer(Type.Index, 3, indices);
+                    copy.updateCounts();
+                }
+                if (needsNormals && options.normals()) {
+                    if (copy.getBuffer(Type.BindPosePosition) != null) {
+                        throw new IllegalArgumentException("Skinned mesh lacks normals; export bind-pose normals: "
+                                + geometry.getName());
+                    }
+                    generateNormals(copy);
+                    copy.clearBuffer(Type.Tangent);
+                    copy.clearBuffer(Type.Binormal);
+                    LOG.info("Generated missing normals: " + geometry.getName());
+                }
+                if (options.tangents() && copy.getBuffer(Type.Normal) != null && copy.getBuffer(Type.Tangent) == null) {
+                    if (copy.getBuffer(Type.TexCoord) != null) {
+                        MikktspaceTangentGenerator.generate(copy);
+                        if (copy.getBuffer(Type.Tangent) == null) {
+                            throw new IllegalArgumentException("Tangent generation failed: " + geometry.getName());
+                        }
+                        LOG.info("Generated missing tangents: " + geometry.getName());
+                    } else {
+                        LOG.warning("Skipped tangents (missing UV0): " + geometry.getName());
+                    }
+                }
+                if (options.lightmapUv() && copy.getBuffer(Type.TexCoord2) == null
+                        && !LightmapUvGenerator.isDeformable(geometry)
+                        && !copy.isAnimated() && copy.getMorphTargets().length == 0 && copy.getTriangleCount() > 0) {
+                    try {
+                        progress.progress("Generating lightmap UV2: " + geometry.getName());
+                        copy = LightmapUvGenerator.generate(copy);
+                    } catch (java.io.IOException error) {
+                        throw new java.io.UncheckedIOException("Lightmap UV generation failed for " + geometry.getName(), error);
+                    }
+                }
+                if (options.lod() && options.lodLevels() > 1 && copy.getTriangleCount() > 0) {
+                    progress.progress("Generating LODs: " + geometry.getName());
+                    float[] reductions = new float[options.lodLevels() - 1];
+                    for (int level = 0; level < reductions.length; level++) {
+                        reductions[level] = 1f - (float) Math.pow(.5, level + 1);
+                    }
+                    new LodGenerator(copy).bakeLods(LodGenerator.TriangleReductionMethod.PROPORTIONAL, reductions);
+                    LOG.info("Generated " + copy.getNumLodLevels() + "/" + options.lodLevels() + " LOD levels: " + geometry.getName());
+                }
+                copies.put(original, copy);
+            }
+            geometry.setMesh(copy);
+            if (copy.getNumLodLevels() > 0) {
+                geometry.setLodLevel(0);
+            }
+            if (options.lod() && copy.getNumLodLevels() > 1) {
+                LodControl control = geometry.getControl(LodControl.class);
+                if (control == null) {
+                    control = new LodControl();
+                    geometry.addControl(control);
+                }
+                control.setDesktopStartLevel(options.desktopStartLevel());
+                control.setMobileStartLevel(options.mobileStartLevel());
+            }
+        });
     }
 
     private static void generateNormals(Mesh mesh) {

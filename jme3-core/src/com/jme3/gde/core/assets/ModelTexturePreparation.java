@@ -108,6 +108,47 @@ public final class ModelTexturePreparation {
     static void prepare(Spatial model, ProjectAssetManager assets, FileObject sourceModel,
             java.util.function.Consumer<String> phase, boolean directKeys, boolean normalVariance,
             boolean applyNormalFilter) throws IOException {
+        Map<Texture, Boolean> bindings = new IdentityHashMap<>();
+        Set<Texture> textures = textures(model, bindings);
+        prepare(textures, bindings, assets, sourceModel, phase, directKeys, normalVariance, applyNormalFilter);
+    }
+
+    // Collect the export copy's samplers on the owner thread. The encoder never
+    // traverses the graph while meshWork replaces meshes and adds LodControls.
+    static void prepareAlongsideMeshes(Spatial model, ProjectAssetManager assets, FileObject sourceModel,
+            java.util.function.Consumer<String> phase, boolean normalVariance, Runnable meshWork) throws IOException {
+        Map<Texture, Boolean> bindings = new IdentityHashMap<>();
+        Set<Texture> textures = textures(model, bindings);
+        if (textures.isEmpty()) {
+            meshWork.run();
+            return;
+        }
+        // Closing waits for even an interrupted native encode before staging cleanup.
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var encoding = executor.submit(() -> {
+                prepare(textures, bindings, assets, sourceModel, phase, false, normalVariance, false);
+                return null;
+            });
+            try {
+                meshWork.run();
+                encoding.get();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Model conversion interrupted", interrupted);
+            } catch (java.util.concurrent.ExecutionException failure) {
+                if (failure.getCause() instanceof IOException io) {
+                    throw io;
+                }
+                throw new IOException("Model texture conversion failed", failure.getCause());
+            } finally {
+                encoding.cancel(true);
+            }
+        }
+    }
+
+    private static void prepare(Set<Texture> textures, Map<Texture, Boolean> bindings, ProjectAssetManager assets,
+            FileObject sourceModel, java.util.function.Consumer<String> phase, boolean directKeys,
+            boolean normalVariance, boolean applyNormalFilter) throws IOException {
         if (assets == null || assets.getAssetFolder() == null) {
             throw new IOException("Texture conversion requires a project asset root");
         }
@@ -117,8 +158,6 @@ public final class ModelTexturePreparation {
         }
         Path root = folder.toPath().toAbsolutePath().normalize();
         GeneratedTextures store = new GeneratedTextures(root);
-        Map<Texture, Boolean> bindings = new IdentityHashMap<>();
-        Set<Texture> textures = textures(model, bindings);
         Map<String, Boolean> normals = new LinkedHashMap<>();
         Map<String, Boolean> keys = new LinkedHashMap<>();
         boolean fbx = sourceModel != null && "fbx".equalsIgnoreCase(sourceModel.getExt());

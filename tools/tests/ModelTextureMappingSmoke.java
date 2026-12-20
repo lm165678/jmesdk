@@ -45,6 +45,10 @@ public final class ModelTextureMappingSmoke {
     }
 
     private static void run(Path work) throws Exception {
+        // The standalone versioning interceptor resolves this on the first file refresh.
+        if (System.getProperty("netbeans.user") == null) {
+            System.setProperty("netbeans.user", Files.createTempDirectory(work, "mapping-user-").toRealPath().toString());
+        }
         Path root = Files.createTempDirectory(work, "model-mapping-").toAbsolutePath();
         BufferedImage image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
         image.setRGB(0, 0, 0xffff0000);
@@ -65,6 +69,7 @@ public final class ModelTextureMappingSmoke {
         geometry.setMaterial(material);
         Node model = new Node("root");
         model.attachChild(geometry);
+        verifyStagedFailure(model, manager);
         ModelTexturePreparation.prepare(model, manager);
         GeneratedTextures store = new GeneratedTextures(root);
         Path output = store.resolve("color.png");
@@ -172,6 +177,49 @@ public final class ModelTextureMappingSmoke {
         require(store.resolve(grayKey.getName()) != null, "Gray-alpha embedded texture did not generate DDS");
         System.out.println("PASS model collision isolation and gray-alpha channel preservation");
         verifyRealGlb(root, manager, store, pixels);
+    }
+
+    private static void verifyStagedFailure(Node model, ProjectAssetManager manager) throws Exception {
+        try {
+            ModelTexturePreparation.prepareAlongsideMeshes(model, manager, null, message -> {
+                throw new IllegalArgumentException("texture failure");
+            }, true, () -> {
+                // No mesh work needed to verify error propagation.
+            });
+            throw new AssertionError("Ignored texture failure");
+        } catch (java.io.IOException expected) {
+            if (!(expected.getCause() instanceof IllegalArgumentException)) {
+                throw expected;
+            }
+        }
+        var started = new java.util.concurrent.CountDownLatch(1);
+        var cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+        var meshError = new IllegalStateException("mesh failure");
+        try {
+            ModelTexturePreparation.prepareAlongsideMeshes(model, manager, null, message -> {
+                started.countDown();
+                try {
+                    Thread.sleep(10_000);
+                    throw new AssertionError("Texture task was not cancelled");
+                } catch (InterruptedException expected) {
+                    Thread.currentThread().interrupt();
+                    cancelled.set(true);
+                    throw new java.util.concurrent.CancellationException();
+                }
+            }, true, () -> {
+                try {
+                    require(started.await(10, java.util.concurrent.TimeUnit.SECONDS), "No texture overlap");
+                } catch (InterruptedException unexpected) {
+                    throw new AssertionError(unexpected);
+                }
+                throw meshError;
+            });
+            throw new AssertionError("Ignored mesh failure");
+        } catch (IllegalStateException expected) {
+            require(expected == meshError, "Mesh failure was masked");
+        }
+        require(cancelled.get(), "Did not wait for the cancelled encoder");
+        System.out.println("MODEL_STAGED_FAILURE_PASS");
     }
 
     private static void verifyNormalVariance(Path root, ProjectAssetManager manager) throws Exception {
@@ -288,7 +336,13 @@ public final class ModelTextureMappingSmoke {
         Node externalSource = (Node) manager.loadModel("Models/External.gltf");
         require(texture(externalSource).getMinFilter() == Texture.MinFilter.NearestNoMipMaps
                 && texture(externalSource).getMagFilter() == Texture.MagFilter.Nearest, "Expected nearest glTF input");
-        var externalModel = ModelConversionPreparation.prepareForExport(externalSource, options, manager, manager, file(gltf));
+        // Match the drag-and-drop importer with its own conversion manager.
+        var staged = new ProjectAssetManager(manager.getAssetFolder());
+        var withLods = new ModelConversionOptions(false, ModelConversionOptions.Collision.MESH,
+                true, 5, false, false, false, false, true);
+        var externalModel = ModelConversionPreparation.prepareForExport(externalSource, withLods,
+                staged, manager, file(gltf));
+        require(texture(externalSource).getMagFilter() == Texture.MagFilter.Nearest, "Source sampler changed");
         Path exported = root.resolve("Models/External.j3o");
         BinaryExporter.getInstance().save(externalModel, exported.toFile());
         FileUtil.refreshFor(exported.toFile());
