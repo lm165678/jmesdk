@@ -78,6 +78,20 @@ public final class SdfGiSceneSettingsSmoke {
         check("true".equals(fields.snapshot().getProperty(sky)), "Unified sky override");
         skyOverride.doClick();
         check(!fields.snapshot().containsKey(sky) && !skyValue.isSelected(), "Unified sky inheritance");
+        String match = "sdfgi.matchSkyIntensity";
+        JCheckBox matchValue = (JCheckBox) component(fields, match);
+        check(!matchValue.isSelected() && !matchValue.isEnabled(), "Matching default");
+        ((JCheckBox) component(fields, "override." + match)).doClick();
+        check(matchValue.isEnabled() == skyValue.isSelected(), "Inherited unified sky");
+        skyOverride.doClick();
+        if (!skyValue.isSelected()) {
+            skyValue.doClick();
+        }
+        matchValue.doClick();
+        check("true".equals(fields.snapshot().getProperty(match)), "Missing match override");
+        skyValue.doClick();
+        check(!matchValue.isEnabled() && matchValue.isSelected(), "Inactive override lost");
+        skyOverride.doClick();
         String cache = "sdfgi.cachedBounces";
         JCheckBox cacheOverride = (JCheckBox) component(fields, "override." + cache);
         JCheckBox cacheValue = (JCheckBox) component(fields, cache);
@@ -149,7 +163,8 @@ public final class SdfGiSceneSettingsSmoke {
         skyOverride.doClick();
         skyValue.doClick();
         result.putAll(fields.snapshot());
-        check(result.size() == 8 && "true".equals(result.getProperty(sky))
+        check(result.size() == 9 && "true".equals(result.getProperty(sky))
+                && "true".equals(result.getProperty(match))
                 && "128".equals(result.getProperty("sdfgi.visibilityGridSize"))
                 && "true".equals(result.getProperty("sdfgi.halfVisibility"))
                 && "true".equals(result.getProperty("sdfgi.halfJumpFlood")) && "0.5".equals(result.getProperty(key))
@@ -157,7 +172,7 @@ public final class SdfGiSceneSettingsSmoke {
                 && "128".equals(result.getProperty("sdfgi.gpuGridSize"))
                 && "false".equals(result.getProperty("sdfgi.enabled")), "Overrides were not sparse");
         local.doClick();
-        check("8.0".equals(spacing.getText()) && fields.snapshot().size() == 7, "Restore single value");
+        check("8.0".equals(spacing.getText()) && fields.snapshot().size() == 8, "Restore single value");
         Properties all = new Properties();
         project.writeTo(all);
         fields.load(all, false);

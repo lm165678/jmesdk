@@ -137,6 +137,22 @@ public final class SdfGiSettingsSmoke {
         fields.load(SDFGISettings.fromProperties(properties));
         check(fields.snapshot().isCachedBounces(), "Cached bounces lost on reload");
         check(fields.snapshot().isUnifiedSkySH(), "Unified sky lost on reload");
+        JCheckBox match = options.get("matchSkyIntensity");
+        JCheckBox unified = options.get("unifiedSkySH");
+        boolean wasUnified = unified.isSelected();
+        check(!match.isSelected() && match.isEnabled() == wasUnified, "Matching requires unified sky");
+        if (!wasUnified) {
+            unified.doClick();
+        }
+        check(match.isEnabled(), "Missing sky matching option");
+        match.doClick();
+        fields.load(fields.snapshot());
+        check(match.isSelected() && fields.snapshot().isMatchSkyIntensity(), "Matching lost on reload");
+        unified.doClick();
+        check(!match.isEnabled() && match.isSelected(), "Keep inactive preference");
+        if (wasUnified) {
+            unified.doClick();
+        }
         check(fields.snapshot().getIntensity() == 3.5f, "Edited value did not reload");
         SDFGISettings active = fields.snapshot();
         check(active.isGpuDistanceField() && !active.isSurfaceCards() && active.isFarField()

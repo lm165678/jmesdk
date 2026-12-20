@@ -79,6 +79,7 @@ final class SdfGiFields extends JPanel {
     private final JCheckBox useOcclusion = option("useOcclusion", 0, 14);
     private final JCheckBox readSkyLight = option("readSkyLight", 2, 14);
     private final JCheckBox unifiedSkySH = option("unifiedSkySH", 0, 19);
+    private final JCheckBox matchSkyIntensity = option("matchSkyIntensity", 2, 19);
     private final JTextField bounceCount = field("bounceCount", 0, 15);
     private final JTextField bounceFeedback = field("bounceFeedback", 2, 15);
     private final JTextField probeBias = field("probeBias", 0, 16);
@@ -140,6 +141,7 @@ final class SdfGiFields extends JPanel {
         sharedVoxelization.addActionListener(event -> updateOptions());
         farField.addActionListener(event -> updateOptions());
         readSkyLight.addActionListener(event -> updateOptions());
+        unifiedSkySH.addActionListener(event -> updateOptions());
         defaults.addActionListener(event -> {
             load(new SDFGISettings());
             validate.run();
@@ -285,6 +287,7 @@ final class SdfGiFields extends JPanel {
                 && cubic(yScale.getText()));
         asyncFarField.setEnabled(mode.isEnabled() && farField.isSelected());
         unifiedSkySH.setEnabled(mode.isEnabled() && readSkyLight.isSelected());
+        matchSkyIntensity.setEnabled(unifiedSkySH.isEnabled() && unifiedSkySH.isSelected());
         boolean shared = sharedVoxelization.isEnabled() && sharedVoxelization.isSelected();
         minCellSize.setEnabled(mode.isEnabled() && !shared);
         gpuGridSize.setEnabled(minCellSize.isEnabled() && gpuDistanceField.isSelected());
@@ -371,6 +374,7 @@ final class SdfGiFields extends JPanel {
             useOcclusion.setSelected(settings.isUseOcclusion());
             readSkyLight.setSelected(settings.isReadSkyLight());
             unifiedSkySH.setSelected(settings.isUnifiedSkySH());
+            matchSkyIntensity.setSelected(settings.isMatchSkyIntensity());
             cachedBounces.setSelected(settings.isCachedBounces());
             bounceCount.setText(String.valueOf(settings.getBounceCount()));
             bounceFeedback.setText(String.valueOf(settings.getBounceFeedback()));
@@ -408,6 +412,7 @@ final class SdfGiFields extends JPanel {
         settings.setUseOcclusion(useOcclusion.isSelected());
         settings.setReadSkyLight(readSkyLight.isSelected());
         settings.setUnifiedSkySH(unifiedSkySH.isSelected());
+        settings.setMatchSkyIntensity(matchSkyIntensity.isSelected());
         settings.setCachedBounces(cachedBounces.isSelected());
         read(bounceCount, value -> settings.setBounceCount(Integer.parseInt(value)));
         read(bounceFeedback, value -> settings.setBounceFeedback(Float.parseFloat(value)));

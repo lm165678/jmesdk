@@ -90,6 +90,7 @@ public final class SdfGiSceneFields extends JPanel {
         row("useOcclusion", "useOcclusion");
         row("readSkyLight", "readSkyLight");
         row("unifiedSkySH", "unifiedSkySH");
+        row("matchSkyIntensity", "matchSkyIntensity");
         row("cachedBounces", "cachedBounces");
         row("bounceCount", "bounceCount");
         row("bounceFeedback", "bounceFeedback");
@@ -239,6 +240,9 @@ public final class SdfGiSceneFields extends JPanel {
         ((SdfGiFields.SpacingField) spacing.value).display(linked, rows.get("sdfgi.minCellSize").readValue());
         Row unified = rows.get("sdfgi.unifiedSkySH");
         unified.value.setEnabled(editable && unified.override.isSelected() && checked("readSkyLight"));
+        Row match = rows.get("sdfgi.matchSkyIntensity");
+        match.value.setEnabled(editable && match.override.isSelected()
+                && checked("readSkyLight") && checked("unifiedSkySH"));
         Row sharing = rows.get("sdfgi.sharedVoxelization");
         sharing.value.setEnabled(editable && !linked && sharing.override.isSelected());
         boolean shared = !linked && gpu && checked("voxelOcclusion") && checked("sharedVoxelization")
