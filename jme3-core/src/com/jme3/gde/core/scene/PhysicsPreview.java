@@ -43,6 +43,11 @@ final class PhysicsPreview {
         }
     }
 
+    /** Read-only until restore. Objects without a captured body keep their current pose. */
+    Transform authoredLocal(Spatial spatial) {
+        return poses.getOrDefault(spatial, spatial.getLocalTransform());
+    }
+
     void restore(PhysicsSpace space) {
         root.removeControl(PreviewFootGroundQuery.class);
         space.removeAll(root);

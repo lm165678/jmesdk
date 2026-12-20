@@ -38,6 +38,8 @@ import com.jme3.gde.core.assets.WorldEditorSupport;
 import com.jme3.gde.core.scene.controller.AbstractCameraController;
 import com.jme3.gde.core.scene.processors.WireProcessor;
 import com.jme3.gde.core.scene.state.NormalViewState;
+import com.jme3.gde.core.scene.instances.InstanceBatch;
+import com.jme3.gde.core.scene.instances.InstanceOptions;
 import com.jme3.gde.core.sceneexplorer.nodes.NodeUtility;
 import com.jme3.gde.core.sceneviewer.SceneViewerTopComponent;
 import com.jme3.gde.core.undoredo.SceneUndoRedoManager;
@@ -75,9 +77,11 @@ import java.awt.event.ActionListener;
 import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URI;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Future;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.netbeans.spi.project.LookupProvider;
@@ -1706,6 +1710,35 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             }
             return null;
         });
+    }
+
+    /**
+     * Prepares an editor batch without disturbing a running or paused preview.
+     * Prepare and install in the same scene task. Undo and redo also end any
+     * new preview before changing the hierarchy. Play must be restarted manually.
+     * <pre>{@code
+     * // 第一步：在场景线程预检全部分组。取消或不匹配时保留模拟现场。
+     * InstanceBatch edit = app.prepareSceneBatch(request, sources, options, changed);
+     * // 第二步：确认撤销服务可用后执行。此时才恢复播放前的姿态和刚体状态。
+     * edit.sceneRedo();
+     * undo.addEdit(request, edit);
+     * // 第三步：需要继续模拟时，在编辑器重新点击 Play。
+     * }</pre>
+     */
+    public InstanceBatch prepareSceneBatch(SceneRequest request, List<Spatial> sources,
+            InstanceOptions options, Consumer<List<Spatial>> changed) {
+        checkBatchOwner(request);
+        return InstanceBatch.prepare(sources, options, changed,
+                physicsPreview == null ? null : physicsPreview::authoredLocal, () -> {
+                    checkBatchOwner(request);
+                    resetPhysicsInThread();
+                });
+    }
+
+    private void checkBatchOwner(SceneRequest request) {
+        if (!isOgl() || request == null || request != currentSceneRequest) {
+            throw new IllegalStateException("Batch edits require the current scene on its render thread.");
+        }
     }
 
     public void resetPhysicsPreview() {

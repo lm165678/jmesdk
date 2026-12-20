@@ -5,6 +5,7 @@ import com.jme3.gde.core.assets.WorldEditorMessages;
 import com.jme3.gde.core.assets.WorldEditorSupport;
 import com.jme3.gde.core.undoredo.AbstractUndoableSceneEdit;
 import com.jme3.material.Material;
+import com.jme3.math.Transform;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
@@ -17,6 +18,9 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import static com.jme3.gde.core.scene.instances.InstanceSceneEdit.problem;
 
 /**
  * Scene-thread batch planner. Compare the complete vertex streams, LOD indices
@@ -27,10 +31,14 @@ import java.util.Map;
  */
 public final class InstanceBatch extends AbstractUndoableSceneEdit {
     private final List<InstanceSceneEdit> edits = new ArrayList<>();
-    private final java.util.function.Consumer<List<Spatial>> changed;
+    private final Consumer<List<Spatial>> changed;
+    private final Runnable beforeChange;
+    private final InstanceOptions options;
 
-    private InstanceBatch(java.util.function.Consumer<List<Spatial>> changed) {
+    private InstanceBatch(InstanceOptions options, Consumer<List<Spatial>> changed, Runnable beforeChange) {
+        this.options = options;
         this.changed = changed;
+        this.beforeChange = beforeChange;
     }
 
     private record Stream(VertexBuffer.Type type, VertexBuffer.Format format, int components,
@@ -83,9 +91,13 @@ public final class InstanceBatch extends AbstractUndoableSceneEdit {
         private final Map<Mesh, Shape> shapes = new IdentityHashMap<>();
         private final InstanceOptions options;
         private final boolean merge;
+        private final Function<Spatial, Transform> authoredLocal;
+        private IllegalArgumentException firstUnsupported;
+        private IllegalArgumentException mismatch;
 
-        Planner(InstanceOptions options) {
+        Planner(InstanceOptions options, Function<Spatial, Transform> authoredLocal) {
             this.options = options;
+            this.authoredLocal = authoredLocal;
             merge = options.mode() == InstanceSceneEdit.Mode.MERGE;
         }
 
@@ -99,6 +111,9 @@ public final class InstanceBatch extends AbstractUndoableSceneEdit {
                 try {
                     InstanceSceneEdit.validate(source, geometries, options.mode());
                 } catch (IllegalArgumentException unsupported) {
+                    if (firstUnsupported == null) {
+                        firstUnsupported = unsupported;
+                    }
                     if (!skipUnsupported || source == only) {
                         throw unsupported;
                     }
@@ -110,19 +125,67 @@ public final class InstanceBatch extends AbstractUndoableSceneEdit {
                     draws.add(new Draw(shape, new Surface(geometry.getMaterial()),
                             geometry.getLodLevel(), geometry.getShadowMode()));
                 }
-                if (!draws.isEmpty() && draws.stream().allMatch(draw -> draw.shadow() == draws.get(0).shadow())) {
-                    grouped.computeIfAbsent(draws, key -> new ArrayList<>()).add(source);
+                if (draws.isEmpty() || draws.stream().anyMatch(draw -> draw.shadow() != draws.get(0).shadow())) {
+                    if (firstUnsupported == null || source == only) {
+                        firstUnsupported = problem(source, draws.isEmpty() ? "batchEmpty" : "batchMixedShadows");
+                    }
+                    if (source == only) {
+                        throw firstUnsupported;
+                    }
+                    continue;
                 }
+                grouped.computeIfAbsent(draws, key -> new ArrayList<>()).add(source);
             }
             for (List<Spatial> group : grouped.values()) {
                 if (group.size() > 1 && (only == null || group.contains(only))) {
-                    InstanceSceneEdit edit = InstanceSceneEdit.prepareMatched(group, options.mode());
-                    if (edit.getResult() instanceof com.jme3.scene.instancing.ClusteredInstancedNode hism) {
-                        options.configure(hism);
-                    }
-                    batch.edits.add(edit);
+                    batch.edits.add(InstanceSceneEdit.prepareMatched(group, options.mode(), authoredLocal));
                 }
             }
+            if (mismatch == null && grouped.size() > 1 && batch.edits.isEmpty()) {
+                var entries = grouped.entrySet().iterator();
+                var first = entries.next();
+                var second = entries.next();
+                if (only != null && !first.getValue().contains(only)) {
+                    for (var entry : grouped.entrySet()) {
+                        if (entry.getValue().contains(only)) {
+                            second = entry;
+                            break;
+                        }
+                    }
+                }
+                mismatch = problem(first.getValue().get(0), difference(first.getKey(), second.getKey()),
+                        second.getValue().get(0).getName());
+            }
+        }
+
+        private String difference(List<Draw> a, List<Draw> b) {
+            if (a.size() != b.size()) {
+                return "batchParts";
+            }
+            for (int i = 0; i < a.size(); i++) {
+                Draw left = a.get(i);
+                Draw right = b.get(i);
+                if (!left.surface().equals(right.surface())) {
+                    return "batchMaterial";
+                }
+                if (left.shadow() != right.shadow()) {
+                    return "batchShadow";
+                }
+                if (left.lod() != right.lod()) {
+                    return "batchLod";
+                }
+                if (!left.shape().equals(right.shape())) {
+                    return merge ? "batchLayout" : "batchMesh";
+                }
+            }
+            throw new IllegalStateException("Distinct groups have identical draw keys");
+        }
+
+        IllegalArgumentException noMatch(Spatial source) {
+            if (mismatch != null) {
+                return mismatch;
+            }
+            return firstUnsupported != null ? firstUnsupported : problem(source, "batchSiblings");
         }
 
         void descend(Node parent, InstanceBatch batch) {
@@ -153,16 +216,32 @@ public final class InstanceBatch extends AbstractUndoableSceneEdit {
      * 单选几何体只找同级同类。第二步：选择模式，所有组共用同一套聚类参数。
      * 第三步：确认后保留实例子树。Ctrl+Z 一次撤销本次全部分组。
      */
-    public static InstanceBatch prepare(List<Spatial> selection, InstanceOptions options, java.util.function.Consumer<List<Spatial>> changed) {
-        InstanceBatch batch = new InstanceBatch(changed);
-        Planner planner = new Planner(options);
+    public static InstanceBatch prepare(List<Spatial> selection, InstanceOptions options, Consumer<List<Spatial>> changed) {
+        InstanceBatch batch = prepare(selection, options, changed, null, () -> { });
+        batch.buildResults();
+        return batch;
+    }
+
+    /**
+     * Editor preview integration. Only the planner reads the optional local pose
+     * lookup. The undo history retains the reset callback, never the pose snapshot.
+     * Use SceneApplication.prepareSceneBatch for a live editor scene.
+     */
+    public static InstanceBatch prepare(List<Spatial> selection, InstanceOptions options,
+            Consumer<List<Spatial>> changed, Function<Spatial, Transform> authoredLocal, Runnable beforeChange) {
+        if (selection.isEmpty()) {
+            throw new InstanceSceneEdit.BatchProblem(WorldEditorMessages.text("batchCount"));
+        }
+        InstanceBatch batch = new InstanceBatch(options, changed, beforeChange);
+        Planner planner = new Planner(options, authoredLocal);
         if (selection.size() == 1 && !planner.merge) {
             Spatial target = selection.get(0);
             for (Spatial cursor = target; cursor != null; cursor = cursor.getParent()) {
-                if (cursor instanceof com.jme3.scene.AssetLinkNode
-                        || cursor instanceof com.jme3.scene.GeometryGroupNode
-                        || WorldEditorSupport.isManagedContainer(cursor)) {
-                    throw InstanceSceneEdit.rejected();
+                if (cursor instanceof com.jme3.scene.GeometryGroupNode) {
+                    throw problem(target, "batchGrouped");
+                }
+                if (cursor instanceof com.jme3.scene.AssetLinkNode || WorldEditorSupport.isManagedContainer(cursor)) {
+                    throw problem(target, "batchLinked");
                 }
             }
             if (target instanceof Node node) {
@@ -171,18 +250,24 @@ public final class InstanceBatch extends AbstractUndoableSceneEdit {
                 planner.group(target.getParent().getChildren(), batch, true, geometry);
             }
             if (batch.edits.isEmpty()) {
-                throw new IllegalArgumentException(WorldEditorMessages.text("instanceNoMatches"));
+                throw planner.noMatch(target);
             }
             return batch;
         }
         var parents = new LinkedHashMap<Node, List<Spatial>>();
         for (Spatial spatial : selection) {
-            if (spatial.getParent() == null || InstanceItems.item(spatial) != null) {
-                throw InstanceSceneEdit.rejected();
+            if (spatial.getParent() == null) {
+                throw problem(spatial, "batchSiblings");
+            }
+            if (InstanceItems.item(spatial) != null) {
+                throw problem(spatial, "batchGrouped");
             }
             for (Node ancestor = spatial.getParent(); ancestor != null; ancestor = ancestor.getParent()) {
-                if (selection.contains(ancestor) || ancestor instanceof com.jme3.scene.AssetLinkNode) {
-                    throw InstanceSceneEdit.rejected();
+                if (selection.contains(ancestor)) {
+                    throw problem(spatial, "batchNested", ancestor.getName());
+                }
+                if (ancestor instanceof com.jme3.scene.AssetLinkNode) {
+                    throw problem(spatial, "batchLinked");
                 }
             }
             parents.computeIfAbsent(spatial.getParent(), key -> new ArrayList<>()).add(spatial);
@@ -191,10 +276,7 @@ public final class InstanceBatch extends AbstractUndoableSceneEdit {
             planner.group(siblings, batch, false, null);
         }
         if (batch.edits.isEmpty()) {
-            if (!planner.merge) {
-                throw new IllegalArgumentException(WorldEditorMessages.text("instanceNoMatches"));
-            }
-            throw InstanceSceneEdit.rejected();
+            throw planner.noMatch(selection.get(0));
         }
         return batch;
     }
@@ -204,18 +286,35 @@ public final class InstanceBatch extends AbstractUndoableSceneEdit {
         if (options == null || !(root instanceof Node node) || ModelConversionAnalysis.inspect(root).dynamic()) {
             return 0;
         }
-        InstanceBatch batch = new InstanceBatch(selection -> { });
-        new Planner(options).descend(node, batch);
+        InstanceBatch batch = new InstanceBatch(options, selection -> { }, () -> { });
+        new Planner(options, null).descend(node, batch);
         batch.sceneRedo();
         return batch.edits.size();
     }
 
+    private void buildResults() {
+        for (InstanceSceneEdit edit : edits) {
+            if (edit.getResult() == null) {
+                edit.buildResult();
+                if (edit.getResult() instanceof com.jme3.scene.instancing.ClusteredInstancedNode clustered) {
+                    options.configure(clustered);
+                }
+            }
+        }
+    }
+
+    /** Live editor batches have results after the first sceneRedo. */
     public List<Spatial> results() {
+        if (!edits.isEmpty() && edits.get(0).getResult() == null) {
+            return List.of();
+        }
         return edits.stream().map(InstanceSceneEdit::getResult).toList();
     }
 
     @Override
     public void sceneRedo() {
+        beforeChange.run();
+        buildResults();
         int installed = 0;
         try {
             for (InstanceSceneEdit edit : edits) {
@@ -233,6 +332,7 @@ public final class InstanceBatch extends AbstractUndoableSceneEdit {
 
     @Override
     public void sceneUndo() {
+        beforeChange.run();
         for (int i = edits.size() - 1; i >= 0; i--) {
             edits.get(i).sceneUndo();
         }

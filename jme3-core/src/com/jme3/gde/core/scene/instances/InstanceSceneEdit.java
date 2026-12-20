@@ -7,6 +7,7 @@ import com.jme3.gde.core.undoredo.AbstractUndoableSceneEdit;
 import com.jme3.material.Material;
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Matrix4f;
+import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.GeometryGroupNode;
@@ -18,10 +19,12 @@ import com.jme3.scene.control.LodControl;
 import com.jme3.scene.instancing.ClusteredInstancedNode;
 import com.jme3.scene.instancing.InstancedNode;
 import java.nio.FloatBuffer;
+import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import jme3tools.optimize.GeometryBatchFactory;
 
 /**
@@ -44,33 +47,40 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
     private final Map<Geometry, Mesh> originalMeshes = new IdentityHashMap<>();
     private final Map<Geometry, Geometry> representatives = new IdentityHashMap<>();
     private final List<StaticBody> staticBodies = new ArrayList<>();
-    private final Spatial result;
+    private final List<Geometry> geometries = new ArrayList<>();
+    private Spatial result;
     private final Mode mode;
     private final Runnable changed;
     private boolean applied;
 
-    private InstanceSceneEdit(List<Spatial> selection, Mode mode, Runnable changed, boolean matched) {
+    private InstanceSceneEdit(List<Spatial> selection, Mode mode, Runnable changed, boolean matched,
+            Function<Spatial, Transform> authoredLocal) {
         this.mode = mode;
         this.changed = changed;
         if (selection == null || selection.size() < 2 || selection.size() > 100_000) {
-            throw rejected();
+            throw new BatchProblem(WorldEditorMessages.text("batchCount"));
         }
         parent = selection.get(0).getParent();
-        if (parent == null || parent instanceof GeometryGroupNode || WorldEditorSupport.isManagedContainer(selection.get(0))) {
-            throw rejected();
+        if (parent == null) {
+            throw problem(selection.get(0), "batchSiblings");
+        }
+        if (parent instanceof GeometryGroupNode) {
+            throw problem(selection.get(0), "batchGrouped");
         }
         var unique = java.util.Collections.newSetFromMap(new IdentityHashMap<Spatial, Boolean>());
-        List<Geometry> geometries = new ArrayList<>();
         for (Spatial source : selection) {
-            if (!unique.add(source) || source.getParent() != parent || WorldEditorSupport.isManagedContainer(source)) {
-                throw rejected();
+            if (WorldEditorSupport.isManagedContainer(source)) {
+                throw problem(source, "batchLinked");
+            }
+            if (!unique.add(source) || source.getParent() != parent) {
+                throw problem(source, "batchSiblings");
             }
         }
         // A clustered group can have thousands of siblings. Keep authored order without
         // doing a linear getChildIndex search for every sort comparison.
         sources = parent.getChildren().stream().filter(unique::contains).toList();
         if (sources.size() != selection.size()) {
-            throw rejected();
+            throw problem(selection.get(0), "batchDetached");
         }
         List<Geometry> first = new ArrayList<>();
         for (Spatial source : sources) {
@@ -87,19 +97,27 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
             geometries.addAll(part);
         }
         if (geometries.isEmpty()) {
-            throw rejected();
+            throw problem(selection.get(0), "batchEmpty");
         }
         for (Geometry geometry : geometries) {
             originals.put(geometry, geometry.getMaterial());
         }
         if (mode == Mode.MERGE) {
-            result = withCollisions(merge(geometries));
+            validateMerge(authoredLocal);
+        }
+    }
+
+    // All groups must pass validation before the editor resets physics and
+    // starts copying vertices, cloning materials or creating instance nodes.
+    void buildResult() {
+        if (result != null) {
+            return;
+        }
+        if (mode == Mode.MERGE) {
+            result = withCollisions(merge());
         } else {
             for (Geometry geometry : geometries) {
                 Material material = representatives.get(geometry).getMaterial();
-                if (material.getMaterialDef().getMaterialParam("UseInstancing") == null) {
-                    throw rejected();
-                }
                 instanceMaterials.computeIfAbsent(material, key -> {
                     Material copy = key.clone();
                     // Geometry.read prefers an external J3M over embedded params.
@@ -113,10 +131,12 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
                     : new InstancedNode(WorldEditorMessages.text("instances"));
             result.setShadowMode(geometries.get(0).getShadowMode());
         }
+        geometries.clear();
     }
 
-    static InstanceSceneEdit prepareMatched(List<Spatial> selection, Mode mode) {
-        return new InstanceSceneEdit(selection, mode, () -> { }, true);
+    static InstanceSceneEdit prepareMatched(List<Spatial> selection, Mode mode,
+            Function<Spatial, Transform> authoredLocal) {
+        return new InstanceSceneEdit(selection, mode, () -> { }, true, authoredLocal);
     }
 
     List<Spatial> sources() {
@@ -125,7 +145,10 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
 
     /** Preflights detached result preparation; call only with scene-thread ownership. */
     public static InstanceSceneEdit prepare(List<Spatial> selection, Mode mode, Runnable changed) {
-        return new InstanceSceneEdit(selection, java.util.Objects.requireNonNull(mode), java.util.Objects.requireNonNull(changed), false);
+        var edit = new InstanceSceneEdit(selection, java.util.Objects.requireNonNull(mode),
+                java.util.Objects.requireNonNull(changed), false, null);
+        edit.buildResult();
+        return edit;
     }
 
     public Spatial getResult() {
@@ -138,36 +161,58 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
             var control = spatial.getControl(i);
             if (control instanceof RigidBodyControl body) {
                 if (mode == Mode.MERGE && (body.getMass() != 0f || body.isKinematic())) {
-                    throw new IllegalArgumentException(WorldEditorMessages.text("batchMovingBody"));
+                    throw problem(spatial, body.isKinematic() ? "batchKinematic" : "batchMovingBody");
                 }
             } else if (mode == Mode.MERGE || !(spatial instanceof Geometry && control instanceof LodControl)) {
-                throw rejected();
+                throw problem(spatial, "batchControl", control.getClass().getSimpleName());
             }
         }
-        if (spatial.getLocalLightList().size() != 0
-                || !spatial.getLocalMatParamOverrides().isEmpty() || spatial instanceof GeometryGroupNode
-                || spatial.getCullHint() == Spatial.CullHint.Always || spatial.getBatchHint() == Spatial.BatchHint.Never
-                || mode == Mode.MERGE && !spatial.getUserDataKeys().isEmpty()) {
-            throw rejected();
+        if (spatial.getLocalLightList().size() != 0 || !spatial.getLocalMatParamOverrides().isEmpty()) {
+            throw problem(spatial, "batchOverride");
+        }
+        if (spatial instanceof GeometryGroupNode) {
+            throw problem(spatial, "batchGrouped");
+        }
+        if (spatial.getCullHint() == Spatial.CullHint.Always || spatial.getBatchHint() == Spatial.BatchHint.Never) {
+            throw problem(spatial, "batchHidden");
+        }
+        if (mode == Mode.MERGE && !spatial.getUserDataKeys().isEmpty()) {
+            throw problem(spatial, "batchMetadata");
         }
         if (spatial.getClass() == Geometry.class) {
             Geometry geometry = (Geometry) spatial;
             Mesh mesh = geometry.getMesh();
-            if (geometry.isGrouped() || geometry.getMaterial() == null || mesh == null || mesh.isAnimated()
-                    || mesh.getMorphTargets().length > 0 || mesh.getMode() != Mesh.Mode.Triangles
-                    || geometry.getMaterial().isTransparent() || geometry.getQueueBucket() != com.jme3.renderer.queue.RenderQueue.Bucket.Opaque
-                    || geometry.getMaterial().getAdditionalRenderState().getBlendMode() != com.jme3.material.RenderState.BlendMode.Off
-                    || mesh.getNumLodLevels() > 0 && mode == Mode.MERGE) {
-                throw rejected();
+            if (geometry.isGrouped()) {
+                throw problem(geometry, "batchGrouped");
+            }
+            if (geometry.getMaterial() == null || mesh == null) {
+                throw problem(geometry, "batchMissing");
+            }
+            if (mesh.isAnimated() || mesh.getMorphTargets().length > 0) {
+                throw problem(geometry, "batchAnimated");
+            }
+            if (mesh.getMode() != Mesh.Mode.Triangles) {
+                throw problem(geometry, "batchTriangles");
+            }
+            if (geometry.getMaterial().isTransparent() || geometry.getQueueBucket() != com.jme3.renderer.queue.RenderQueue.Bucket.Opaque
+                    || geometry.getMaterial().getAdditionalRenderState().getBlendMode() != com.jme3.material.RenderState.BlendMode.Off) {
+                throw problem(geometry, "batchOpaque");
+            }
+            if (mesh.getNumLodLevels() > 0 && mode == Mode.MERGE) {
+                throw problem(geometry, "batchHasLod");
             }
             for (VertexBuffer buffer : mesh.getBufferList()) {
-                if (buffer.isInstanced() || buffer.getData() == null
-                        || buffer.getData() instanceof java.nio.DoubleBuffer) {
-                    throw rejected();
+                boolean transform = switch (buffer.getBufferType()) {
+                    case Position, Normal, Tangent, Binormal -> mode == Mode.MERGE;
+                    default -> false;
+                };
+                if (buffer.isInstanced() || buffer.getData() == null || buffer.getData() instanceof java.nio.DoubleBuffer
+                        || transform && (!(buffer.getData() instanceof FloatBuffer) || buffer.getNumComponents() < 3)) {
+                    throw problem(geometry, "batchBuffer", buffer.getBufferType());
                 }
             }
             if (mode != Mode.MERGE && geometry.getMaterial().getMaterialDef().getMaterialParam("UseInstancing") == null) {
-                throw rejected();
+                throw problem(geometry, "batchShader");
             }
             geometries.add(geometry);
         } else if (spatial.getClass() == Node.class) {
@@ -175,7 +220,7 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
                 validate(child, geometries, mode);
             }
         } else {
-            throw rejected();
+            throw problem(spatial, "batchType", spatial.getClass().getSimpleName());
         }
     }
 
@@ -222,23 +267,51 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
         }
     }
 
-    private Geometry merge(List<Geometry> geometries) {
+    // Match Spatial.updateWorldTransforms without touching the live scene or
+    // queuing collision synchronization when a later group fails validation.
+    private static Transform worldPose(Spatial spatial, Function<Spatial, Transform> authoredLocal) {
+        if (authoredLocal == null) {
+            return spatial.getWorldTransform();
+        }
+        Transform local = authoredLocal.apply(spatial).clone();
+        Node parent = spatial.getParent();
+        return parent == null ? local : local.combineWithParent(worldPose(parent, authoredLocal));
+    }
+
+    private void validateMerge(Function<Spatial, Transform> authoredLocal) {
         Geometry first = geometries.get(0);
         long vertices = 0;
         for (Geometry geometry : geometries) {
             vertices += geometry.getVertexCount();
-            if (vertices > 250_000 || !geometry.getMaterial().contentEquals(first.getMaterial())
-                    || geometry.getShadowMode() != first.getShadowMode() || geometry.getLodLevel() != first.getLodLevel()) {
-                throw rejected();
+            if (vertices > 250_000) {
+                throw problem(geometry, "batchVertices", vertices);
+            }
+            if (!geometry.getMaterial().contentEquals(first.getMaterial())) {
+                throw problem(geometry, "batchMaterial", first.getName());
+            }
+            if (geometry.getShadowMode() != first.getShadowMode()) {
+                throw problem(geometry, "batchShadow", first.getName());
+            }
+            if (geometry.getLodLevel() != first.getLodLevel()) {
+                throw problem(geometry, "batchLod", first.getName());
             }
         }
+        Matrix4f inverseParent = worldPose(parent, authoredLocal).toTransformMatrix().invert();
+        for (Geometry geometry : geometries) {
+            Matrix4f relative = inverseParent.mult(worldPose(geometry, authoredLocal).toTransformMatrix());
+            float determinant = relative.determinant();
+            if (!Float.isFinite(determinant) || determinant <= .000001f) {
+                throw problem(geometry, "batchScale");
+            }
+        }
+    }
+
+    private Geometry merge() {
+        Geometry first = geometries.get(0);
         Matrix4f inverseParent = parent.getWorldTransform().toTransformMatrix().invert();
         List<Geometry> temporary = new ArrayList<>();
         for (Geometry geometry : geometries) {
             Matrix4f relative = inverseParent.mult(geometry.getWorldTransform().toTransformMatrix());
-            if (!Float.isFinite(relative.determinant()) || relative.determinant() <= .000001f) {
-                throw rejected();
-            }
             Mesh copy = geometry.getMesh().deepClone();
             transform(copy, relative);
             Geometry detached = new Geometry(geometry.getName(), copy);
@@ -365,6 +438,21 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
     @Override
     public String getPresentationName() {
         return WorldEditorMessages.text(mode == Mode.MERGE ? "mergeGeometry" : mode == Mode.CLUSTERED ? "clusteredInstances" : "instances");
+    }
+
+    static final class BatchProblem extends IllegalArgumentException {
+        BatchProblem(String message) {
+            super(message);
+        }
+    }
+
+    static BatchProblem problem(Spatial spatial, String key) {
+        return problem(spatial, key, "");
+    }
+
+    static BatchProblem problem(Spatial spatial, String key, Object detail) {
+        String name = spatial.getName() == null ? spatial.getClass().getSimpleName() : spatial.getName();
+        return new BatchProblem(MessageFormat.format(WorldEditorMessages.text(key), name, detail));
     }
 
     static IllegalArgumentException rejected() {

@@ -56,18 +56,23 @@ public final class InstanceSceneAction extends AbstractAction {
         if (options == null) {
             return;
         }
-        SceneApplication.getApplication().enqueue(() -> {
+        SceneApplication app = SceneApplication.getApplication();
+        app.enqueue(() -> {
             if (active(scene)) {
                 try {
                     sources.forEach(source -> check(scene, source));
                     boolean subtree = sources.size() == 1 && sources.get(0) instanceof com.jme3.scene.Node;
-                    InstanceBatch batch = InstanceBatch.prepare(sources, options, selected -> {
+                    InstanceBatch batch = app.prepareSceneBatch(scene, sources, options, selected -> {
                         // Undo reports restored siblings, redo reports new groups.
                         // Refresh actual owners and avoid selecting thousands of items on a root scan.
                         var parents = selected.stream().map(Spatial::getParent).distinct().map(Spatial.class::cast).toList();
                         refresh(scene, parents, subtree ? sources : selected);
                     });
                     install(scene, batch);
+                } catch (InstanceSceneEdit.BatchProblem problem) {
+                    DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor(problem.getMessage(),
+                            text("batchRejected"), NotifyDescriptor.DEFAULT_OPTION, NotifyDescriptor.WARNING_MESSAGE,
+                            new Object[]{NotifyDescriptor.OK_OPTION}, NotifyDescriptor.OK_OPTION));
                 } catch (RuntimeException failure) {
                     WorldEditorSupport.error(failure);
                 }
@@ -107,13 +112,13 @@ public final class InstanceSceneAction extends AbstractAction {
     private static void check(SceneRequest scene, Spatial source) {
         for (Spatial cursor = source; cursor != null; cursor = cursor.getParent()) {
             if (cursor instanceof com.jme3.scene.AssetLinkNode || WorldEditorSupport.isManagedContainer(cursor)) {
-                throw InstanceSceneEdit.rejected();
+                throw InstanceSceneEdit.problem(source, "batchLinked");
             }
             if (cursor == scene.getRootNode()) {
                 return;
             }
         }
-        throw InstanceSceneEdit.rejected();
+        throw InstanceSceneEdit.problem(source, "batchDetached");
     }
 
     private static void install(SceneRequest scene, AbstractUndoableSceneEdit edit) {
