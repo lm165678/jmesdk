@@ -17,6 +17,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.*;
+import org.openide.explorer.propertysheet.PropertySheet;
 import org.openide.util.Lookup;
 import org.openide.windows.TopComponent;
 
@@ -37,7 +38,8 @@ import org.openide.windows.TopComponent;
  * and closing this panel reset preview; preview is never saved to the asset.
  * <pre>
  * 第一步：在场景或树中选中真实模型，Properties 下半部分显示模型操作。
- * 向下拖动分隔条扩大上方属性区。在下方滚动可查看当前页的全部选项、Bake 和 Cancel。
+ * 拖动属性表下方的横条调整上下区域高度。在下方滚动可查看全部选项、Bake 和 Cancel。
+ * 嵌入时收起属性说明区，避免出现两条分隔线。需要说明时可在属性表右键菜单中重新打开。
  * 第二步：LOD 页的 Preview level 选择 LOD 0/1/... 预览，Original / Auto 恢复。
  * 第三步：配置比例后点击 Bake，自动给生成多个层级的几何体添加 LodControl。
  * 第四步：等待完成，Ctrl+Z 撤销，Ctrl+S 保存到当前 j3o。
@@ -112,6 +114,11 @@ public final class ModelDetailTopComponent extends TopComponent {
         contexts.show(contextual, "none");
         JPanel original = new JPanel(new BorderLayout());
         for (java.awt.Component component : properties.getComponents()) {
+            if (component instanceof PropertySheet sheet) {
+                // Its own divider only resizes the description, leaving Model Detail fixed.
+                // Hide that section on this sheet without changing the global preference.
+                sheet.setDescriptionAreaVisible(false);
+            }
             original.add(component, BorderLayout.CENTER);
         }
         properties.removeAll();
@@ -119,13 +126,29 @@ public final class ModelDetailTopComponent extends TopComponent {
         JPanel lower = new JPanel(new BorderLayout());
         lower.add(contextual, BorderLayout.CENTER);
         lower.add(uvProgressFooter, BorderLayout.SOUTH);
-        javax.swing.JSplitPane split = new javax.swing.JSplitPane(javax.swing.JSplitPane.VERTICAL_SPLIT,
-                original, lower);
-        split.setResizeWeight(0.5);
-        split.setDividerSize(5);
         original.setMinimumSize(new java.awt.Dimension(0, 0));
         lower.setMinimumSize(new java.awt.Dimension(0, 0));
-        split.setDividerLocation(0.5);
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, true, original, lower) {
+            @Override
+            public void doLayout() {
+                // A proportion set before the host has a size resolves to a negative location.
+                if (getDividerLocation() < 0 && getHeight() > getDividerSize()) {
+                    setDividerLocation(0.5);
+                }
+                super.doLayout();
+            }
+
+            @Override
+            protected void paintChildren(java.awt.Graphics graphics) {
+                super.paintChildren(graphics);
+                // Paint on the real divider so the grip cannot intercept mouse events.
+                int center = (original.getY() + original.getHeight() + lower.getY()) / 2;
+                graphics.setColor(UIManager.getColor("Label.disabledForeground"));
+                graphics.fillRoundRect((getWidth() - 44) / 2, center - 2, 44, 4, 4, 4);
+            }
+        };
+        split.setResizeWeight(0.5);
+        split.setDividerSize(12);
         properties.add(split, BorderLayout.CENTER);
         properties.revalidate();
         properties.repaint();
