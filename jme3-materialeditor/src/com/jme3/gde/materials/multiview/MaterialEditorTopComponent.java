@@ -477,7 +477,7 @@ public final class MaterialEditorTopComponent extends CloneableTopComponent impl
     }//GEN-LAST:event_jComboBox1ActionPerformed
 
     private void applyMaterialDefinition(String definition) {
-        if (materialFile != null) {
+        if (materialFile != null && definition != null && !definition.isBlank()) {
             updateProperties = true;
             materialFile.setMatDefName(definition);
             String string = materialFile.getUpdatedContent();
@@ -719,14 +719,12 @@ public final class MaterialEditorTopComponent extends CloneableTopComponent impl
     public void setMatDefList(final String[] matDefs, String selected) {
         if (materialDefinitionSearch != null) {
             Set<String> definitions = new TreeSet<>(Arrays.asList(matDefs));
-            definitions.add("");
             materialDefinitionSearch.setChoices(definitions, selected);
             return;
         }
         EditableMaterialFile prop = materialFile;
         materialFile = null;
         jComboBox1.removeAllItems();
-        jComboBox1.addItem("");
         Set<String> matDefList = new TreeSet<>(Arrays.asList(matDefs));
         for (String string : matDefList) {
             jComboBox1.addItem(string);

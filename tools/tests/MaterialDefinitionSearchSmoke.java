@@ -38,6 +38,10 @@ public final class MaterialDefinitionSearchSmoke {
                 frame.setVisible(true);
                 search.setChoices(List.of("", PBR, SKIN, CUSTOM), PBR);
                 require(applied.isEmpty(), "Initial/model selection must not apply material");
+                require(combo.getItemCount() == 3, "Only actual material definitions may be selected");
+                editor.setText("");
+                editor.postActionEvent();
+                require(applied.isEmpty() && editor.getText().equals(PBR), "Empty input restores the definition");
                 editor.setText("sKiN");
             });
             drain();

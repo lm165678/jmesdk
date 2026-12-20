@@ -59,6 +59,27 @@ public class PreviewRequest {
         materialEnvironment = environment;
     }
 
+    private volatile boolean cancelled;
+
+    /**
+     * Skip a queued thumbnail when its editor closes or replaces it. Safe from
+     * the EDT. An in-flight render can still complete and notify listeners.
+     * <pre>{@code
+     * // 第一步：提交预览，默认按顺序渲染。
+     * PreviewRequest request = new PreviewRequest(this, geometry);
+     * SceneApplication.getApplication().createPreview(request);
+     * // 第二步：关闭编辑器时取消待处理请求。重新打开时创建新请求。
+     * request.cancel();
+     * }</pre>
+     */
+    public void cancel() {
+        cancelled = true;
+    }
+
+    boolean isCancelled() {
+        return cancelled;
+    }
+
     private Object requester;
     private Spatial spatial;
     private BufferedImage image;

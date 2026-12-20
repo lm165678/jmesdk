@@ -215,7 +215,11 @@ public class EditableMaterialFile {
     }
 
     private void initMatDef() {
-        //try to read from assets folder
+        // An empty key resolves to the project assets directory in NetBeans.
+        if (getMatDefName() == null || getMatDefName().isBlank()) {
+            matDef = null;
+            return;
+        }
         matDef = manager.getAssetFolder().getFileObject(getMatDefName());
 
         //try to read from classpath if not in assets folder and store in a virtual filesystem folder
@@ -249,11 +253,10 @@ public class EditableMaterialFile {
      * @param line
      */
     private void checkWithMatDef() {
-        //load matdef
         matDefEntries.clear();
         boolean params = false;
         int level = 0;
-        if (matDef != null && matDef.isValid()) {
+        if (matDef != null && matDef.isValid() && matDef.isData()) {
             try {
                 for (String defLine : matDef.asLines()) {
                     defLine = MaterialUtils.trimLine(defLine.trim());

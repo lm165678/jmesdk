@@ -40,6 +40,8 @@ import com.jme3.gde.core.scene.SceneListener;
 import com.jme3.gde.core.scene.SceneRequest;
 import com.jme3.gde.core.editor.icons.Icons;
 import com.jme3.gde.materialdefinition.MaterialDefinitionReload;
+import com.jme3.gde.materialdefinition.fileStructure.leaves.InputMappingBlock;
+import com.jme3.material.MatParamTexture;
 import com.jme3.material.MatParam;
 import com.jme3.material.Material;
 import com.jme3.material.MaterialDef;
@@ -54,8 +56,9 @@ import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
 import com.jme3.scene.shape.Quad;
 import com.jme3.scene.shape.Sphere;
+import com.jme3.shader.ShaderGenerator;
+import com.jme3.shader.VariableMapping;
 import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
-import java.util.concurrent.Callable;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -75,6 +78,8 @@ import com.jme3.util.blockparser.BlockLanguageParser;
  *
  * <p>第一步：showMaterial 显示材质；保存对应 J3MD 后，预览会自动读取新逻辑，
  * 保留当前实例参数、纹理和渲染状态。编译失败继续显示上一个有效预览。
+ * 节点预览仅在同一输入的纹理未赋值时使用该输入的内置备用贴图，不写回材质。
+ * J3M 预览保留项目缓存。重复请求只处理最新材质，已开始的渲染允许完成。
  * 第二步：关闭控件时在 EDT 调用 cleanUp，移除定义监听和取消排队刷新。
  * LIVE 动画只调用 refreshOnly，不重新读取文件或编译材质。
  * 自定义 Material 子类不转换为基础类；跳过更新并保留原对象和上一个有效预览。</p>
@@ -93,7 +98,8 @@ public class MaterialPreviewRenderer implements SceneListener {
     private final JLabel label;
     private final boolean highDpi;
     private final ScheduledThreadPoolExecutor exec = new ScheduledThreadPoolExecutor(5);
-    private volatile boolean previewRequested;
+    private final AtomicLong materialRevision = new AtomicLong();
+    private volatile PreviewRequest pendingPreview;
     private boolean refreshPending;
     private volatile boolean disposed;
     private volatile float orbitYaw, orbitPitch, lightYaw = -0.5f, lightPitch = 0.7f;
@@ -248,18 +254,24 @@ public class MaterialPreviewRenderer implements SceneListener {
     }
 
     public void showMaterial(final ProjectAssetManager assetManager, final String materialFileName) {
+        if (disposed) {
+            return;
+        }
         if (!init) {
             init();
         }
+        long revision = materialRevision.incrementAndGet();
         exec.execute(() -> {
+            if (disposed || materialRevision.get() != revision) {
+                return;
+            }
             MaterialKey key = new MaterialKey(assetManager.getRelativeAssetPath(materialFileName));
             assetManager.deleteFromCache(key);
             Material mat = assetManager.loadAsset(key);
             if (mat != null) {
-                showMaterial(mat);
+                showMaterial(mat, null, revision);
             }
         });
-
     }
 
     public void showMaterial(final Material m) {
@@ -267,10 +279,16 @@ public class MaterialPreviewRenderer implements SceneListener {
     }
 
     public void showMaterial(final Material m, final String techniqueName) {
-        if (disposed) {
+        if (m != null) {
+            showMaterial(m, techniqueName, materialRevision.incrementAndGet());
+        }
+    }
+
+    private void showMaterial(Material m, String techniqueName, long revision) {
+        if (disposed || materialRevision.get() != revision) {
             return;
         }
-        if (m != null && m.getClass() != Material.class) {
+        if (m.getClass() != Material.class) {
             unsupportedMaterial(m);
             return;
         }
@@ -279,6 +297,9 @@ public class MaterialPreviewRenderer implements SceneListener {
             init();
         }
         SceneApplication.getApplication().enqueue(() -> {
+            if (disposed || materialRevision.get() != revision) {
+                return null;
+            }
             if (techniqueName != null) {
                 try {
                     m.selectTechnique(techniqueName, SceneApplication.getApplication().getRenderManager());
@@ -287,29 +308,21 @@ public class MaterialPreviewRenderer implements SceneListener {
                 }
             }
             final Material mat = reloadMaterial(m);
-            if (mat != null) {
+            if (mat != null && !disposed && materialRevision.get() == revision) {
+                currentSpatial.setMaterial(mat);
+                currentMaterial = mat;
                 java.awt.EventQueue.invokeLater(() -> {
-                    if (disposed) {
+                    if (disposed || materialRevision.get() != revision) {
                         return;
                     }
-                    currentMaterial = mat;
-                    currentSpatial.setMaterial(mat);
                     watchDefinition(mat);
-                    try {
-                        if (currentMaterial != null) {
-                            PreviewRequest request = previewRequest();
-                            configurePreview(request);
-                            request.getCameraRequest().setLookAt(new Vector3f(0, 0, 0), Vector3f.UNIT_Y);
-                            SceneApplication.getApplication().createPreview(request);
-                        }
-                    } catch (Exception e) {
-                        java.awt.EventQueue.invokeLater(() -> {
-                            label.setIcon(Icons.error);
-                        });
-                        smartLog("Error rendering material{0}", e.getMessage());
+                    if (pendingPreview != null) {
+                        pendingPreview.cancel();
+                        pendingPreview = null;
                     }
+                    refreshPending = false;
+                    refreshOnly();
                 });
-
             }
             return mat;
         });
@@ -440,7 +453,11 @@ public class MaterialPreviewRenderer implements SceneListener {
         }
         Material dummy;
         try {
-            ((ProjectAssetManager) mat.getMaterialDef().getAssetManager()).clearCache();
+            // The J3M loader invalidated its own key. Keep the open scene and
+            // unrelated shaders warm. Legacy shader editors still force a reload.
+            if (!highDpi) {
+                mat.getMaterialDef().getAssetManager().clearCache();
+            }
 
             //creating a dummy mat with the mat def of the mat to reload
             dummy = new Material(mat.getMaterialDef());
@@ -451,6 +468,7 @@ public class MaterialPreviewRenderer implements SceneListener {
             if (mat.getActiveTechnique() != null) {
                 dummy.selectTechnique(mat.getActiveTechnique().getDef().getName(), SceneApplication.getApplication().getRenderManager());
             }
+            bindPreviewTextures(dummy);
             dummy.getAdditionalRenderState().set(mat.getAdditionalRenderState());
             dummy.setKey(mat.getKey());
             dummy.setName(mat.getName());
@@ -471,7 +489,11 @@ public class MaterialPreviewRenderer implements SceneListener {
             //Logger.getLogger(MaterialDebugAppState.class.getName()).log(Level.SEVERE, e.getMessage());
             smartLog("{0}", e.getMessage());
 
-            java.awt.EventQueue.invokeLater(() -> label.setIcon(Icons.error));
+            java.awt.EventQueue.invokeLater(() -> {
+                if (!disposed) {
+                    label.setIcon(Icons.error);
+                }
+            });
             return null;
         } catch (NullPointerException npe) {
             //utterly bad, but for some reason I get random NPE here and can't figure out why so to avoid bigger issues, I just catch it.
@@ -483,6 +505,48 @@ public class MaterialPreviewRenderer implements SceneListener {
             return null;
         }
         return dummy;
+    }
+
+    // The generator samples one uniform even when the editor also connected a
+    // built-in fallback. Unbound samplers cannot rely on another texture at unit 0.
+    private static void bindPreviewTextures(Material preview) {
+        var technique = preview.getActiveTechnique();
+        if (technique == null || !technique.getDef().isUsingShaderNodes()) {
+            return;
+        }
+        for (var node : technique.getDef().getShaderNodes()) {
+            var mappings = node.getInputMapping();
+            for (VariableMapping mapping : mappings) {
+                String name = inputParameter(mapping);
+                if (name == null || name.startsWith(InputMappingBlock.BUILTIN_SAMPLER_PREFIX)
+                        || preview.getParam(name) != null) {
+                    continue;
+                }
+                MatParam declaration = preview.getMaterialDef().getMaterialParam(name);
+                if (declaration == null || !declaration.getVarType().isTextureType()) {
+                    continue;
+                }
+                for (VariableMapping alternative : mappings) {
+                    String fallback = inputParameter(alternative);
+                    if (fallback != null && fallback.startsWith(InputMappingBlock.BUILTIN_SAMPLER_PREFIX)
+                            && alternative.getLeftVariable().getName().equals(mapping.getLeftVariable().getName())
+                            && preview.getParam(fallback) instanceof MatParamTexture texture
+                            && texture.getVarType() == declaration.getVarType()) {
+                        preview.setTextureParam(name, declaration.getVarType(), texture.getTextureValue());
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    private static String inputParameter(VariableMapping mapping) {
+        var variable = mapping.getRightVariable();
+        if (variable == null || !ShaderGenerator.NAME_SPACE_MAT_PARAM.equals(variable.getNameSpace())
+                || mapping.getCondition() != null) {
+            return null;
+        }
+        return variable.getName();
     }
 
     public void switchDisplay(DisplayType type) {
@@ -505,12 +569,15 @@ public class MaterialPreviewRenderer implements SceneListener {
 
     @Override
     public void previewCreated(PreviewRequest request) {
-        if (request.getRequester() == this) {
+        if (!disposed && request.getRequester() == this) {
             final ImageIcon icon = request instanceof MaterialImageRequest imageRequest
                     ? imageRequest.icon(request.getImage()) : new ImageIcon(request.getImage());
             java.awt.EventQueue.invokeLater(() -> {
+                if (disposed || (pendingPreview != null && pendingPreview != request)) {
+                    return;
+                }
                 label.setIcon(icon);
-                previewRequested = false;
+                pendingPreview = null;
                 if (refreshPending) {
                     refreshPending = false;
                     refreshOnly();
@@ -521,6 +588,11 @@ public class MaterialPreviewRenderer implements SceneListener {
 
     public void cleanUp() {
         disposed = true;
+        if (pendingPreview != null) {
+            pendingPreview.cancel();
+            pendingPreview = null;
+        }
+        refreshPending = false;
         unwatchDefinition();
         label.removeComponentListener(sizeListener);
         label.removePropertyChangeListener("graphicsConfiguration", scaleListener);
@@ -532,7 +604,7 @@ public class MaterialPreviewRenderer implements SceneListener {
     }
 
     public boolean isPreviewRequested() {
-        return previewRequested;
+        return pendingPreview != null;
     }
 
     /**
@@ -547,7 +619,7 @@ public class MaterialPreviewRenderer implements SceneListener {
         if (disposed) {
             return;
         }
-        if (previewRequested) {
+        if (pendingPreview != null) {
             refreshPending = true;
             return;
         }
@@ -555,15 +627,16 @@ public class MaterialPreviewRenderer implements SceneListener {
             return;
         }
         PreviewRequest request = previewRequest();
-        previewRequested = true;
-        SceneApplication.getApplication().enqueue((Callable<Object>) () -> {
-            if (currentMaterial != null) {
-                configurePreview(request);
-                request.getCameraRequest().setLookAt(new Vector3f(0, 0, 0), Vector3f.UNIT_Y);
-                SceneApplication.getApplication().createPreview(request);
-            }
-            return null;
-        });
+        configurePreview(request);
+        pendingPreview = request;
+        try {
+            SceneApplication.getApplication().createPreview(request);
+        } catch (RuntimeException failure) {
+            pendingPreview = null;
+            label.setIcon(Icons.error);
+            Logger.getLogger(MaterialPreviewRenderer.class.getName()).log(Level.WARNING,
+                    "Cannot queue material preview", failure);
+        }
     }
 
 }

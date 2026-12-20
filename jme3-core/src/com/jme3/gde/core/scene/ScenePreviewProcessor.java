@@ -47,19 +47,26 @@ import com.jme3.texture.Image.Format;
 import com.jme3.util.BufferUtils;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferByte;
-import java.awt.image.WritableRaster;
 import java.nio.ByteBuffer;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  *
+ * Read previews on the render thread in the native RGBA8 attachment format.
+ * Consumers retain their existing row orientation and receive an independent
+ * ABGR image on the EDT.
+ * <pre>{@code
+ * // 第一步：在场景线程准备预览物体，未指定尺寸时使用 120 × 120。
+ * PreviewRequest request = new PreviewRequest(this, geometry);
+ * // 第二步：提交预览请求，在已注册的 SceneListener.previewCreated 中读取图像。
+ * SceneApplication.getApplication().createPreview(request);
+ * }</pre>
  * @author normenhansen
  */
 public class ScenePreviewProcessor implements SceneProcessor {
 
-    private static int width = 120, height = 120;
+    private int width = 120, height = 120;
     private ByteBuffer cpuBuf = BufferUtils.createByteBuffer(width * height * 4);
-    private byte[] cpuArray = new byte[width * height * 4];
     protected Node previewNode = new Node("Preview Node");
     protected JmeSpatial previewSpat = null;
     private FrameBuffer offBuffer;
@@ -115,7 +122,11 @@ public class ScenePreviewProcessor implements SceneProcessor {
 
     // Called on the render thread. Requests arriving later run on the next tick.
     void prepareFrame() {
-        offView.setEnabled(!previewQueue.isEmpty());
+        PreviewRequest next;
+        while ((next = previewQueue.peek()) != null && next.isCancelled()) {
+            previewQueue.poll();
+        }
+        offView.setEnabled(next != null);
     }
 
     private void update(float tpf) {
@@ -149,7 +160,6 @@ public class ScenePreviewProcessor implements SceneProcessor {
         }
 
         cpuBuf = BufferUtils.createByteBuffer(width * height * 4);
-        cpuArray = new byte[width * height * 4];
 
         // create offscreen framebuffer        
         offBuffer = new FrameBuffer(width, height, 0);
@@ -186,7 +196,9 @@ public class ScenePreviewProcessor implements SceneProcessor {
 
     @Override
     public void preFrame(float f) {
-        currentPreviewRequest = previewQueue.poll();
+        do {
+            currentPreviewRequest = previewQueue.poll();
+        } while (currentPreviewRequest != null && currentPreviewRequest.isCancelled());
         if (currentPreviewRequest != null) {
             boolean reInit = false;
             if (currentPreviewRequest.getCameraRequest().getWidth() != width) {
@@ -222,42 +234,40 @@ public class ScenePreviewProcessor implements SceneProcessor {
 
     @Override
     public void postFrame(FrameBuffer fb) {
-        if (currentPreviewRequest != null) {
-            cpuBuf.clear();
-            SceneApplication.getApplication().getRenderer().readFrameBufferWithFormat(offBuffer, cpuBuf, Format.BGRA8);
-
-            // copy native memory to java memory
-            cpuBuf.clear();
-            cpuBuf.get(cpuArray);
-            cpuBuf.clear();
-
-            // flip the components the way AWT likes them
-            for (int i = 0; i < width * height * 4; i += 4) {
-                byte b = cpuArray[i + 0];
-                byte g = cpuArray[i + 1];
-                byte r = cpuArray[i + 2];
-                byte a = cpuArray[i + 3];
-                
-                cpuArray[i + 0] = a;
-                cpuArray[i + 1] = b;
-                cpuArray[i + 2] = g;
-                cpuArray[i + 3] = r;
+        if (currentPreviewRequest == null) {
+            return;
+        }
+        SceneApplication app = SceneApplication.getApplication();
+        PreviewRequest request = currentPreviewRequest;
+        try {
+            if (request.isCancelled()) {
+                return;
             }
-
-            BufferedImage image = new BufferedImage(width, height,
-                    BufferedImage.TYPE_4BYTE_ABGR);
-            WritableRaster wr = image.getRaster();
-            DataBufferByte db = (DataBufferByte) wr.getDataBuffer();
-            System.arraycopy(cpuArray, 0, db.getData(), 0, cpuArray.length);
-
-            currentPreviewRequest.setImage(image);
+            // Vulkan requires a matching attachment format. Keep the existing
+            // row order because consumers such as Asset Browser flip it themselves.
+            cpuBuf.clear();
+            app.getRenderer().readFrameBufferWithFormat(offBuffer, cpuBuf, Format.RGBA8);
+            cpuBuf.clear();
+            BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_4BYTE_ABGR);
+            byte[] pixels = ((DataBufferByte) image.getRaster().getDataBuffer()).getData();
+            cpuBuf.get(pixels);
+            for (int i = 0; i < pixels.length; i += 4) {
+                byte red = pixels[i];
+                byte green = pixels[i + 1];
+                pixels[i] = pixels[i + 3];
+                pixels[i + 1] = pixels[i + 2];
+                pixels[i + 2] = green;
+                pixels[i + 3] = red;
+            }
+            request.setImage(image);
+        } finally {
             previewNode.detachAllChildren();
             restorePreviewLighting();
-            SceneApplication.getApplication().notifyPreview(currentPreviewRequest);
             currentPreviewRequest = null;
         }
+        app.notifyPreview(request);
     }
-    
+
     @Override
     public void setProfiler(AppProfiler profiler) {
         /* We don't support profiling yet */

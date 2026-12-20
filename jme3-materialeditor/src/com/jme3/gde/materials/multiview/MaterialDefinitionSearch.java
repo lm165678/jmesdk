@@ -103,7 +103,7 @@ final class MaterialDefinitionSearch {
     }
 
     void setChoices(Collection<String> values, String selected) {
-        choices = values.stream().filter(Objects::nonNull).distinct().toList();
+        choices = values.stream().filter(value -> value != null && !value.isBlank()).distinct().toList();
         committed = selected == null ? "" : selected;
         revision++;
         show(choices, committed);
@@ -173,6 +173,10 @@ final class MaterialDefinitionSearch {
             return;
         }
         String text = editor.getText().strip();
+        if (text.isEmpty()) {
+            restore();
+            return;
+        }
         String query = text.toLowerCase(Locale.ROOT);
         String exact = choices.stream().filter(value -> value.equalsIgnoreCase(text)).findFirst().orElse(null);
         if (exact != null) {
