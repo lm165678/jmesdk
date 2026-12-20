@@ -78,6 +78,10 @@ public final class SdfGiSettingsSmoke {
             }
             if (component instanceof JCheckBox enabled) {
                 options.put(enabled.getName(), enabled);
+                if ("unifiedSkySH".equals(enabled.getName())) {
+                    check(!enabled.isSelected(), "Unified sky should default off");
+                    enabled.doClick();
+                }
                 if ("half".equals(enabled.getName())
                         || "sdfShadows".equals(enabled.getName())) {
                     enabled.doClick();
@@ -132,6 +136,7 @@ public final class SdfGiSettingsSmoke {
         fields.snapshot().writeTo(properties);
         fields.load(SDFGISettings.fromProperties(properties));
         check(fields.snapshot().isCachedBounces(), "Cached bounces lost on reload");
+        check(fields.snapshot().isUnifiedSkySH(), "Unified sky lost on reload");
         check(fields.snapshot().getIntensity() == 3.5f, "Edited value did not reload");
         SDFGISettings active = fields.snapshot();
         check(active.isGpuDistanceField() && !active.isSurfaceCards() && active.isFarField()
@@ -167,6 +172,7 @@ public final class SdfGiSettingsSmoke {
         fields.snapshot().writeTo(properties);
         fields.load(SDFGISettings.fromProperties(properties));
         check(fields.snapshot().isCachedBounces(), "Cached bounces lost on reload");
+        check(fields.snapshot().isUnifiedSkySH(), "Unified sky lost on reload");
         check(shared.isEnabled() && shared.isSelected(), "Sharing did not reload");
         for (var component : fields.getComponents()) {
             if (component instanceof JTextField field) {

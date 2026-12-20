@@ -69,6 +69,15 @@ public final class SdfGiSceneSettingsSmoke {
                     && rowHelp.contains("J3O"),
                     "Missing parameter or inheritance help for " + property);
         }
+        String sky = "sdfgi.unifiedSkySH";
+        JCheckBox skyValue = (JCheckBox) component(fields, sky);
+        check(!skyValue.isSelected() && !skyValue.isEnabled(), "Unified sky default");
+        JCheckBox skyOverride = (JCheckBox) component(fields, "override." + sky);
+        skyOverride.doClick();
+        skyValue.doClick();
+        check("true".equals(fields.snapshot().getProperty(sky)), "Unified sky override");
+        skyOverride.doClick();
+        check(!fields.snapshot().containsKey(sky) && !skyValue.isSelected(), "Unified sky inheritance");
         String cache = "sdfgi.cachedBounces";
         JCheckBox cacheOverride = (JCheckBox) component(fields, "override." + cache);
         JCheckBox cacheValue = (JCheckBox) component(fields, cache);
@@ -137,15 +146,18 @@ public final class SdfGiSceneSettingsSmoke {
         ((JCheckBox) component(fields, "override.sdfgi.halfVisibility")).doClick();
         ((JCheckBox) component(fields, "sdfgi.halfVisibility")).doClick();
         mode.setSelectedIndex(0);
+        skyOverride.doClick();
+        skyValue.doClick();
         result.putAll(fields.snapshot());
-        check(result.size() == 7 && "128".equals(result.getProperty("sdfgi.visibilityGridSize"))
+        check(result.size() == 8 && "true".equals(result.getProperty(sky))
+                && "128".equals(result.getProperty("sdfgi.visibilityGridSize"))
                 && "true".equals(result.getProperty("sdfgi.halfVisibility"))
                 && "true".equals(result.getProperty("sdfgi.halfJumpFlood")) && "0.5".equals(result.getProperty(key))
                 && "0.0625".equals(result.getProperty("sdfgi.minCellSize"))
                 && "128".equals(result.getProperty("sdfgi.gpuGridSize"))
                 && "false".equals(result.getProperty("sdfgi.enabled")), "Overrides were not sparse");
         local.doClick();
-        check("8.0".equals(spacing.getText()) && fields.snapshot().size() == 6, "Restore single value");
+        check("8.0".equals(spacing.getText()) && fields.snapshot().size() == 7, "Restore single value");
         Properties all = new Properties();
         project.writeTo(all);
         fields.load(all, false);

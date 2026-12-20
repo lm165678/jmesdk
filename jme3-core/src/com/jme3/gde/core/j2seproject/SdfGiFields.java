@@ -28,6 +28,7 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * 例如间距为 1 时，将 Finest cell size 设为 0.125，GPU grid size 选 128，开启 GPU near field。
  * 启用共享体素化时这两项暂停生效。取消共享可恢复设置，填 0.5 和选 128 可恢复默认值。
  * 如需降低屏幕采样成本，勾选 Half resolution。取消勾选恢复全分辨率。
+ * 可选：开启环境光并勾选 Unified sky SH，将天空和反弹光一起写入探针。取消勾选恢复分开计算。
  * 近景选择 GPU 后可继续用六向卡片，也可取消卡片改用网格材质色。远景由 CPU 和卡片负责。
  * 通过 Voxel visibility 比较体素和切比雪夫遮挡，Visualize → RayFlux → Visibility cells 查看遮挡单元，GPU near field distance cells 查看近景距离格。
  * 精细级联覆盖距离是首级水平半径，GI 范围是末级水平总宽度。两个按钮都会重算间距和格长。
@@ -77,6 +78,7 @@ final class SdfGiFields extends JPanel {
     private final JTextField propagationCells = field("propagationCells", 2, 13);
     private final JCheckBox useOcclusion = option("useOcclusion", 0, 14);
     private final JCheckBox readSkyLight = option("readSkyLight", 2, 14);
+    private final JCheckBox unifiedSkySH = option("unifiedSkySH", 0, 19);
     private final JTextField bounceCount = field("bounceCount", 0, 15);
     private final JTextField bounceFeedback = field("bounceFeedback", 2, 15);
     private final JTextField probeBias = field("probeBias", 0, 16);
@@ -97,7 +99,7 @@ final class SdfGiFields extends JPanel {
             boolean outer = i == 1;
             JButton distance = distances[i];
             distance.addActionListener(event -> editDistance(outer));
-            GridBagConstraints cell = constraints(2 * i, 19);
+            GridBagConstraints cell = constraints(2 * i, 20);
             cell.gridwidth = 2;
             add(distance, cell);
         }
@@ -137,6 +139,7 @@ final class SdfGiFields extends JPanel {
         voxelOcclusion.addActionListener(event -> updateOptions());
         sharedVoxelization.addActionListener(event -> updateOptions());
         farField.addActionListener(event -> updateOptions());
+        readSkyLight.addActionListener(event -> updateOptions());
         defaults.addActionListener(event -> {
             load(new SDFGISettings());
             validate.run();
@@ -281,6 +284,7 @@ final class SdfGiFields extends JPanel {
                 && voxelOcclusion.isSelected() && "64".equals(visibilityGridSize.getSelectedItem())
                 && cubic(yScale.getText()));
         asyncFarField.setEnabled(mode.isEnabled() && farField.isSelected());
+        unifiedSkySH.setEnabled(mode.isEnabled() && readSkyLight.isSelected());
         boolean shared = sharedVoxelization.isEnabled() && sharedVoxelization.isSelected();
         minCellSize.setEnabled(mode.isEnabled() && !shared);
         gpuGridSize.setEnabled(minCellSize.isEnabled() && gpuDistanceField.isSelected());
@@ -366,6 +370,7 @@ final class SdfGiFields extends JPanel {
             propagationCells.setText(String.valueOf(settings.getPropagationCells()));
             useOcclusion.setSelected(settings.isUseOcclusion());
             readSkyLight.setSelected(settings.isReadSkyLight());
+            unifiedSkySH.setSelected(settings.isUnifiedSkySH());
             cachedBounces.setSelected(settings.isCachedBounces());
             bounceCount.setText(String.valueOf(settings.getBounceCount()));
             bounceFeedback.setText(String.valueOf(settings.getBounceFeedback()));
@@ -402,6 +407,7 @@ final class SdfGiFields extends JPanel {
         read(propagationCells, value -> settings.setPropagationCells(Integer.parseInt(value)));
         settings.setUseOcclusion(useOcclusion.isSelected());
         settings.setReadSkyLight(readSkyLight.isSelected());
+        settings.setUnifiedSkySH(unifiedSkySH.isSelected());
         settings.setCachedBounces(cachedBounces.isSelected());
         read(bounceCount, value -> settings.setBounceCount(Integer.parseInt(value)));
         read(bounceFeedback, value -> settings.setBounceFeedback(Float.parseFloat(value)));

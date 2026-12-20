@@ -29,6 +29,7 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * 可见度与距离场分辨率可独立覆盖。距离按钮只覆盖探针间距和格长，其他值仍可继承。
  * 如要单独启用缓存反弹，勾选 Cached bounces 的覆盖和值，设置反弹次数 2 至 4。
  * 第二步：Apply 后保存 J3O。未勾选的值跟随项目，勾选的开关可在右列明确关闭。
+ * 如需按场景启用统一积分，开启环境光，勾选“天光与反弹光统一 SH 积分”的覆盖和值并 Apply。
  * 第三步：取消勾选并 Apply 恢复单项继承，用 Inherit all 恢复所有项目值。
  * </pre>
  */
@@ -88,6 +89,7 @@ public final class SdfGiSceneFields extends JPanel {
         row("propagationCells", "propagationCells");
         row("useOcclusion", "useOcclusion");
         row("readSkyLight", "readSkyLight");
+        row("unifiedSkySH", "unifiedSkySH");
         row("cachedBounces", "cachedBounces");
         row("bounceCount", "bounceCount");
         row("bounceFeedback", "bounceFeedback");
@@ -235,6 +237,8 @@ public final class SdfGiSceneFields extends JPanel {
         spacing.override.setEnabled(editable && !linked);
         spacing.value.setEnabled(editable && !linked && spacing.override.isSelected());
         ((SdfGiFields.SpacingField) spacing.value).display(linked, rows.get("sdfgi.minCellSize").readValue());
+        Row unified = rows.get("sdfgi.unifiedSkySH");
+        unified.value.setEnabled(editable && unified.override.isSelected() && checked("readSkyLight"));
         Row sharing = rows.get("sdfgi.sharedVoxelization");
         sharing.value.setEnabled(editable && !linked && sharing.override.isSelected());
         boolean shared = !linked && gpu && checked("voxelOcclusion") && checked("sharedVoxelization")
