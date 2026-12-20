@@ -35,9 +35,12 @@ public final class InstanceEditingSmoke {
         check(ModelConversionOptions.defaults().instancing() == null, "import opt-in");
         if (Boolean.getBoolean("instance.physics")) {
             com.jme3.system.NativeLibraryLoader.loadNativeLibrary("bulletjme", true);
+            verifyStaticBatch();
         }
         for (Mode mode : List.of(Mode.INSTANCE, Mode.CLUSTERED)) {
             verify(mode);
+            verifyHierarchy(mode);
+            verifyScope(mode);
             if (Boolean.getBoolean("instance.physics")) {
                 verifyRigidBodies(mode);
             }
@@ -52,6 +55,123 @@ public final class InstanceEditingSmoke {
         material.setColor("Color", color);
         box.setMaterial(material);
         return box;
+    }
+
+    private static void verifyScope(Mode mode) {
+        var root = new Node("Root");
+        var sub = new Node("Branch");
+        var left = box("left", ColorRGBA.Blue);
+        var right = box("right", ColorRGBA.Blue);
+        var single = box("single", ColorRGBA.Green);
+        var unsupported = box("hidden", ColorRGBA.Blue);
+        unsupported.setCullHint(Spatial.CullHint.Always);
+        var originals = List.<Spatial>of(left, right, box("A", ColorRGBA.Red),
+                box("B", ColorRGBA.Red), single, unsupported, sub);
+        originals.forEach(root::attachChild);
+        sub.attachChild(box("third", ColorRGBA.Blue));
+        sub.attachChild(box("fourth", ColorRGBA.Blue));
+        var options = new InstanceOptions(mode, 17, false);
+        var edit = InstanceBatch.prepare(List.of(root), options, selected -> { });
+        edit.sceneRedo();
+        check(edit.results().size() == 3 && sub.getQuantity() == 1 && root.getQuantity() == 5,
+                "recursive grouping by parent and draw type");
+        for (var result : edit.results()) {
+            check(InstanceItems.children((InstancedNode) result).size() == 2, "two siblings per type");
+            if (mode == Mode.CLUSTERED) {
+                var node = (ClusteredInstancedNode) result;
+                check(node.getLeafCapacity() == 17 && !node.isCpuClusterCullingEnabled(), "shared options");
+            }
+        }
+        check(single.getParent() == root && unsupported.getParent() == root, "skip invalid and unmatched");
+        edit.sceneUndo();
+        check(root.getChildren().equals(originals) && sub.getQuantity() == 2, "undo recursive edit");
+        edit.sceneRedo();
+        edit.sceneUndo();
+        var nested = InstanceBatch.prepare(List.of(sub), options, selected -> { });
+        nested.sceneRedo();
+        check(sub.getQuantity() == 1 && root.getChildren().equals(originals), "subtree scope");
+        nested.sceneUndo();
+        var only = InstanceBatch.prepare(List.of(left), options, selected -> { });
+        only.sceneRedo();
+        check(only.results().size() == 1 && left.getParent() == right.getParent()
+                && originals.get(2).getParent() == root, "geometry scope");
+        only.sceneUndo();
+        try {
+            InstanceBatch.prepare(List.of(left, single), options, selected -> { });
+            throw new AssertionError("incompatible selection");
+        } catch (IllegalArgumentException expected) {
+            check(root.getChildren().equals(originals), "no matches must be atomic");
+        }
+    }
+
+    private static void verifyHierarchy(Mode mode) {
+        var root = new Node("Root");
+        for (int i = 0; i < 3; i++) {
+            var source = new Node("Object " + i);
+            var branch = new Node("Branch " + i);
+            branch.attachChild(box("Red", ColorRGBA.Red));
+            branch.attachChild(box("Blue", ColorRGBA.Blue));
+            source.attachChild(branch);
+            root.attachChild(source);
+        }
+        var before = List.copyOf(root.getChildren());
+        var edit = InstanceBatch.prepare(before, new InstanceOptions(mode, 8, true), selected -> { });
+        edit.sceneRedo();
+        var owner = (InstancedNode) root.getChild(0);
+        check(root.getQuantity() == 1 && InstanceItems.children(owner).equals(before), "group replaces siblings");
+        for (String name : List.of("Red", "Blue")) {
+            var geometry = (Geometry) ((Node) before.get(0)).getChild(name);
+            check(owner.getInstanceBatch(geometry).getNumInstances() == 3, "nested draw " + name);
+        }
+        edit.sceneUndo();
+        check(root.getChildren().equals(before), "nested undo order");
+    }
+
+    private static void verifyStaticBatch() throws Exception {
+        var root = new Node("Root");
+        root.setLocalTranslation(1, 2, 3);
+        for (int i = 0; i < 3; i++) {
+            var source = new Geometry("Box " + i, new Box(1, 1, 1));
+            var material = new Material(ASSETS, "Common/MatDefs/Light/PBRLighting.j3md");
+            material.setColor("BaseColor", ColorRGBA.White);
+            material.setFloat("Metallic", .5f);
+            source.setMaterial(material);
+            source.setLocalTranslation(4 * i, 0, 0);
+            source.addControl(new RigidBodyControl(
+                    com.jme3.gde.core.assets.ModelCollisionShapes.createPrimitive(source), 0f));
+            root.attachChild(source);
+        }
+        root.updateGeometricState();
+        var sources = List.copyOf(root.getChildren());
+        var controls = sources.stream().map(s -> s.getControl(RigidBodyControl.class)).toList();
+        var edit = InstanceBatch.prepare(sources, new InstanceOptions(Mode.MERGE, 8, true), selected -> { });
+        check(sources.get(0).getControl(0) == controls.get(0), "preflight moved collision");
+        edit.sceneRedo();
+        var bytes = new ByteArrayOutputStream();
+        BinaryExporter.getInstance().save(root, bytes);
+        var reader = BinaryImporter.getInstance();
+        reader.setAssetManager(ASSETS);
+        var loaded = (Node) reader.load(new ByteArrayInputStream(bytes.toByteArray()));
+        loaded.updateGeometricState();
+        for (Node scene : List.of(root, loaded)) {
+            var group = (Node) scene.getChild(0);
+            check(scene.getQuantity() == 1 && group.getQuantity() == 4
+                    && group.getChild(0).getTriangleCount() == 36, "one merged mesh and three colliders");
+            for (int i = 0; i < 3; i++) {
+                var shape = group.getChild("Box " + i);
+                var body = shape.getControl(RigidBodyControl.class);
+                var expected = new Vector3f(1 + 4 * i, 2, 3);
+                check(body.getMass() == 0f && body.getPhysicsLocation(null).equals(expected)
+                        && shape.getWorldTranslation().equals(expected), "collision placement " + i);
+            }
+        }
+        edit.sceneUndo();
+        check(root.getChildren().equals(sources), "undo static merge");
+        for (int i = 0; i < 3; i++) {
+            check(sources.get(i).getControl(0) == controls.get(i), "restore original control");
+        }
+        edit.sceneRedo();
+        check(root.getChild("Box 2").getControl(0) == controls.get(2), "redo static merge");
     }
 
     private static void verifyRigidBodies(Mode mode) throws Exception {

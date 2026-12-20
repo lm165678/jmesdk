@@ -36,7 +36,8 @@ public final class InstanceSceneAction extends AbstractAction {
         this.merge = merge;
         this.sources = List.copyOf(sources);
         scene = SceneApplication.getApplication().getCurrentSceneRequest();
-        setEnabled(sources.size() > 1 && scene != null && scene.getJmeNode() != null && !scene.getJmeNode().isReadOnly());
+        setEnabled(sources.size() >= (merge ? 2 : 1) && scene != null && scene.getJmeNode() != null
+                && !scene.getJmeNode().isReadOnly());
     }
 
     public static List<Spatial> treeSelection(org.openide.nodes.Node[] nodes) {
@@ -59,9 +60,13 @@ public final class InstanceSceneAction extends AbstractAction {
             if (active(scene)) {
                 try {
                     sources.forEach(source -> check(scene, source));
-                    List<Spatial> parents = sources.stream().map(Spatial::getParent).distinct().map(Spatial.class::cast).toList();
-                    InstanceBatch batch = InstanceBatch.prepare(sources, options,
-                            selected -> refresh(scene, parents, selected));
+                    boolean subtree = sources.size() == 1 && sources.get(0) instanceof com.jme3.scene.Node;
+                    InstanceBatch batch = InstanceBatch.prepare(sources, options, selected -> {
+                        // Undo reports restored siblings, redo reports new groups.
+                        // Refresh actual owners and avoid selecting thousands of items on a root scan.
+                        var parents = selected.stream().map(Spatial::getParent).distinct().map(Spatial.class::cast).toList();
+                        refresh(scene, parents, subtree ? sources : selected);
+                    });
                     install(scene, batch);
                 } catch (RuntimeException failure) {
                     WorldEditorSupport.error(failure);
@@ -71,10 +76,12 @@ public final class InstanceSceneAction extends AbstractAction {
         });
     }
 
-    private static InstanceOptions ask() {
+    private InstanceOptions ask() {
         var settings = new InstanceOptions.Form();
         JPanel form = new JPanel(new BorderLayout(8, 12));
-        JTextArea hint = new JTextArea(text("instanceToolsHint"), 5, 44);
+        String scope = sources.size() > 1 ? "" : text(sources.get(0) instanceof com.jme3.scene.Node
+                ? "instanceSubtreeHint" : "instanceSiblingHint") + " ";
+        JTextArea hint = new JTextArea(scope + text("instanceToolsHint"), 7, 44);
         hint.setEditable(false);
         hint.setLineWrap(true);
         hint.setWrapStyleWord(true);

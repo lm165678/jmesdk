@@ -29,6 +29,7 @@ import jme3tools.optimize.GeometryBatchFactory;
  * 第一步：从场景树选择同级对象，带独立刚体时使用 Instance 保留各自的碰撞与运动。
  * 第二步：prepare 完成兼容性预检而不移动源对象；
  * 第三步：sceneRedo 安装并登记到 SDK 撤销管理器；sceneUndo 恢复原对象与顺序。
+ * Batch 只合并静态网格。带静态刚体时，移动整个合批节点以同时移动网格和碰撞。
  * No shader, lightmap or probe implementation changes. Unsupported bindings are
  * rejected before mutation. The common parent retains inherited light/overrides.
  */
@@ -42,6 +43,7 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
     private final Map<Material, Material> instanceMaterials = new IdentityHashMap<>();
     private final Map<Geometry, Mesh> originalMeshes = new IdentityHashMap<>();
     private final Map<Geometry, Geometry> representatives = new IdentityHashMap<>();
+    private final List<StaticBody> staticBodies = new ArrayList<>();
     private final Spatial result;
     private final Mode mode;
     private final Runnable changed;
@@ -91,7 +93,7 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
             originals.put(geometry, geometry.getMaterial());
         }
         if (mode == Mode.MERGE) {
-            result = merge(geometries);
+            result = withCollisions(merge(geometries));
         } else {
             for (Geometry geometry : geometries) {
                 Material material = representatives.get(geometry).getMaterial();
@@ -131,12 +133,14 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
     }
 
     static void validate(Spatial spatial, List<Geometry> geometries, Mode mode) {
-        // Instances retain the original spatials under an identity parent.
-        // Mesh merging would discard the controls and their physics bindings.
+        // A baked mesh cannot follow independently moving bodies.
         for (int i = 0; i < spatial.getNumControls(); i++) {
             var control = spatial.getControl(i);
-            if (mode == Mode.MERGE || !(control instanceof RigidBodyControl
-                    || spatial instanceof Geometry && control instanceof LodControl)) {
+            if (control instanceof RigidBodyControl body) {
+                if (mode == Mode.MERGE && (body.getMass() != 0f || body.isKinematic())) {
+                    throw new IllegalArgumentException(WorldEditorMessages.text("batchMovingBody"));
+                }
+            } else if (mode == Mode.MERGE || !(spatial instanceof Geometry && control instanceof LodControl)) {
                 throw rejected();
             }
         }
@@ -172,6 +176,49 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
             }
         } else {
             throw rejected();
+        }
+    }
+
+    private record StaticBody(Spatial source, Node target, RigidBodyControl body) {
+        void transfer(boolean merging) {
+            Spatial from = merging ? source : target;
+            Spatial to = merging ? target : source;
+            if (from.removeControl(body)) {
+                to.addControl(body);
+            }
+        }
+    }
+
+    // Preserve only transform branches needed by the original physics shapes.
+    // No hidden duplicate render meshes, and no control changes during preflight.
+    private Spatial withCollisions(Geometry merged) {
+        Node group = new Node(WorldEditorMessages.text("batchWithCollisions"));
+        for (Spatial source : sources) {
+            collectCollisions(source, group);
+        }
+        if (staticBodies.isEmpty()) {
+            return merged;
+        }
+        group.attachChildAt(merged, 0);
+        return group;
+    }
+
+    private void collectCollisions(Spatial source, Node destination) {
+        int before = staticBodies.size();
+        Node target = new Node(source.getName());
+        target.setLocalTransform(source.getLocalTransform());
+        for (int i = 0; i < source.getNumControls(); i++) {
+            if (source.getControl(i) instanceof RigidBodyControl body) {
+                staticBodies.add(new StaticBody(source, target, body));
+            }
+        }
+        if (source instanceof Node branch) {
+            for (Spatial child : branch.getChildren()) {
+                collectCollisions(child, target);
+            }
+        }
+        if (staticBodies.size() > before) {
+            destination.attachChild(target);
         }
     }
 
@@ -274,6 +321,9 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
             }
             parent.attachChildAt(result, Math.min(indices.get(0), parent.getQuantity()));
             com.jme3.gde.core.scene.SceneGraphUpdates.update(parent);
+            for (StaticBody binding : staticBodies) {
+                binding.transfer(true);
+            }
             applied = true;
         } catch (RuntimeException failure) {
             restore();
@@ -307,6 +357,9 @@ public final class InstanceSceneEdit extends AbstractUndoableSceneEdit {
             parent.attachChildAt(sources.get(i), Math.min(indices.get(i), parent.getQuantity()));
         }
         com.jme3.gde.core.scene.SceneGraphUpdates.update(parent);
+        for (StaticBody binding : staticBodies) {
+            binding.transfer(false);
+        }
     }
 
     @Override

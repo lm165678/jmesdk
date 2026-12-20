@@ -210,10 +210,11 @@ public class ComposerCameraController extends AbstractCameraController {
         }
     }
 
-    /** Right click opens the frozen multi-selection. Dragging keeps fly navigation. */
+    /** Right click uses the frozen selection. Dragging keeps fly navigation. */
     private void showBatchPopup() {
         var sources = toolController.getSelectedSpatials();
-        if (sources.size() < 2 || !com.jme3.gde.core.scene.instances.InstanceItems.compatible(sources)) {
+        if (sources.isEmpty() || !com.jme3.gde.core.scene.instances.InstanceItems.compatible(sources)
+                || com.jme3.gde.core.scene.instances.InstanceItems.item(sources.get(0)) != null) {
             return;
         }
         var app = SceneApplication.getApplication();
@@ -226,7 +227,9 @@ public class ComposerCameraController extends AbstractCameraController {
                 return;
             }
             var popup = new javax.swing.JPopupMenu();
-            popup.add(new com.jme3.gde.core.scene.instances.InstanceSceneAction(true, sources));
+            if (sources.size() > 1) {
+                popup.add(new com.jme3.gde.core.scene.instances.InstanceSceneAction(true, sources));
+            }
             popup.add(new com.jme3.gde.core.scene.instances.InstanceSceneAction(false, sources));
             popup.show(panel, Math.round(x * panel.getWidth()), Math.round(y * panel.getHeight()));
         });
