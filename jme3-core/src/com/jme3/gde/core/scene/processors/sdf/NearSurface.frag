@@ -10,7 +10,7 @@ float readField(bool fine, vec3 uv) {
     return fine ? textureLod(m_SdfField0, uv, 0.0).r : textureLod(m_SdfField1, uv, 0.0).r;
 }
 
-#ifdef MESH_SURFACE
+#if defined(MESH_SURFACE) && !defined(MIXED_SURFACE)
 // Interpolate only the four corners of the containing tetrahedron. Reject
 // owners on a different plane instead of filtering across a thin partition.
 vec3 surfaceColor(vec3 point, vec3 normal, vec3 dir, bool fine, float pitch, float side) {
@@ -69,7 +69,7 @@ vec3 shadeSurface(vec3 point, vec3 dir, bool fine, vec3 uv, float side, float pi
     // The contour is half a cell in front of the surface. Look up the
     // owner near the surface itself to avoid picking the adjacent column
     // at a grazing angle. This correction is local to the editor view.
-#ifdef MESH_SURFACE
+#if defined(MESH_SURFACE) && !defined(MIXED_SURFACE)
     vec3 albedo = surfaceColor(point - n * d, n, dir, fine, pitch, side);
 #else
     SdfGiHit hit = SdfGiHit(SDFGI_UNKNOWN, pitch, vec3(0.0), vec3(0.0), vec3(0.0));

@@ -57,12 +57,12 @@ public final class SdfGiSettingsSmoke {
         AtomicInteger validations = new AtomicInteger();
         SdfGiFields fields = new SdfGiFields(validations::incrementAndGet);
         fields.load(SDFGISettings.fromProperties(properties));
-        check(!fields.snapshot().isCachedBounces(), "Cached bounces enabled by default");
+        check(fields.snapshot().isCachedBounces() && fields.snapshot().getBounceCount() == 1, "Bounce defaults");
         check(!fields.snapshot().isEnabled() && !fields.snapshot().isHalfResolution()
                 && fields.snapshot().isFarField() && fields.snapshot().isSurfaceCards()
-                && !fields.snapshot().isGpuDistanceField() && !fields.snapshot().isVoxelOcclusion()
+                && fields.snapshot().isGpuDistanceField() && fields.snapshot().isVoxelOcclusion()
                 && !fields.snapshot().isSharedVoxelization()
-                && fields.snapshot().getMinCellSize() == 0f && fields.snapshot().getGpuGridSize() == 64
+                && fields.snapshot().getMinCellSize() == 0.5f && fields.snapshot().getGpuGridSize() == 128
                 && validations.get() == 0, "Invalid project defaults");
         JButton restore = null;
         JTextField pitch = null;
@@ -78,13 +78,19 @@ public final class SdfGiSettingsSmoke {
             }
             if (component instanceof JCheckBox enabled) {
                 options.put(enabled.getName(), enabled);
-                if (!"farField".equals(enabled.getName()) && !"sharedVoxelization".equals(enabled.getName())
-                        && !"linkProbeSpacing".equals(enabled.getName())) {
+                if ("surfaceCards".equals(enabled.getName()) || "half".equals(enabled.getName())
+                        || "sdfShadows".equals(enabled.getName())) {
                     enabled.doClick();
                 }
             } else if (component instanceof JButton button && button.getName() == null) {
                 restore = button;
             } else if (component instanceof JComboBox<?> choice) {
+                if (choice instanceof SdfGiFields.TraceMode mode) {
+                    check(!mode.software() && !mode.getItemAt(1).contains("SDF"), "Mode label");
+                    mode.setSelectedIndex(1);
+                    check(fields.snapshot().isEnabled(), "Software mode");
+                    continue;
+                }
                 if ("visibilityGridSize".equals(choice.getName())) {
                     choice.setSelectedItem("128");
                     check(fields.snapshot().getVisibilityGridSize() == 128, "Visibility grid");

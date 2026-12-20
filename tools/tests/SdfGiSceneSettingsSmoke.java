@@ -47,6 +47,12 @@ public final class SdfGiSceneSettingsSmoke {
         SdfGiSceneFields fields = new SdfGiSceneFields();
         SDFGISettings project = new SDFGISettings();
         project.setEnabled(true);
+        project.setCachedBounces(false);
+        project.setGpuDistanceField(false);
+        project.setGpuGridSize(64);
+        project.setVisibilityGridSize(64);
+        project.setHalfVisibility(false);
+        project.setHalfJumpFlood(false);
         project.setBaseProbeSpacing(3f);
         fields.setProjectDefaults(project);
         fields.load(new Properties(), true);
@@ -89,7 +95,11 @@ public final class SdfGiSceneSettingsSmoke {
         fields.setProjectDefaults(project);
         check("0,5".equals(spacing.getText()), "Asynchronous defaults replaced local edit");
         ((JCheckBox) component(fields, "override.sdfgi.enabled")).doClick();
-        ((JCheckBox) component(fields, "sdfgi.enabled")).doClick();
+        JComboBox<?> mode = (JComboBox<?>) component(fields, "sdfgi.enabled");
+        mode.setSelectedIndex(0);
+        check(!spacing.isVisible() && "0.5".equals(fields.snapshot().getProperty(key)), "Off lost edits");
+        mode.setSelectedIndex(1);
+        check(spacing.isVisible(), "Software settings did not expand");
         JTextField pitch = (JTextField) component(fields, "sdfgi.minCellSize");
         JComboBox<?> grid = (JComboBox<?>) component(fields, "sdfgi.gpuGridSize");
         ((JCheckBox) component(fields, "override.sdfgi.minCellSize")).doClick();
@@ -125,6 +135,7 @@ public final class SdfGiSceneSettingsSmoke {
         ((JCheckBox) component(fields, "sdfgi.halfJumpFlood")).doClick();
         ((JCheckBox) component(fields, "override.sdfgi.halfVisibility")).doClick();
         ((JCheckBox) component(fields, "sdfgi.halfVisibility")).doClick();
+        mode.setSelectedIndex(0);
         result.putAll(fields.snapshot());
         check(result.size() == 7 && "128".equals(result.getProperty("sdfgi.visibilityGridSize"))
                 && "true".equals(result.getProperty("sdfgi.halfVisibility"))

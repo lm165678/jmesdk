@@ -155,6 +155,14 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
         assetManager.registerLocator(assets.toString(), FileLocator.class);
         root.attachChild(box);
         root.addLight(new DirectionalLight(new Vector3f(.4f, -.3f, -1f).normalizeLocal()));
+        // Start on the CPU path so switching to a shared GPU grid is still covered.
+        project.setGpuDistanceField(false);
+        project.setVoxelOcclusion(false);
+        project.setVisibilityGridSize(64);
+        project.setGpuGridSize(64);
+        project.setBaseProbeSpacing(1f);
+        project.setMinCellSize(0f);
+        project.setHalfJumpFlood(false);
         project.setProbeCascades(1);
         project.setRaysPerProbe(8);
         project.setMaxProbesPerFrame(4096);

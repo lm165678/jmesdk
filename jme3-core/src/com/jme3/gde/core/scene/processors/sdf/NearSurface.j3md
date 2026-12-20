@@ -3,6 +3,7 @@ MaterialDef SDFGI continuous surface preview {
         Boolean ShowLevels
         Boolean NearOnly
         Boolean MeshSurface
+        Boolean MixedSurface
         Matrix4 Inverse
         Vector3 Eye
         ShaderStorageBufferObject SdfSurfaces
@@ -28,6 +29,7 @@ MaterialDef SDFGI continuous surface preview {
             SHOW_LEVELS : ShowLevels
             NEAR_ONLY : NearOnly
             MESH_SURFACE : MeshSurface
+            MIXED_SURFACE : MixedSurface
         }
         RenderState {
             FaceCull Off

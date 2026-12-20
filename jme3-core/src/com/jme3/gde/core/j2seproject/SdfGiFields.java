@@ -22,31 +22,31 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * Project settings, owned by the EDT. Use the engine's validation and serialization
  * so a game and the editor apply the same limits, even when the editor has no scene.
  * <pre>
- * 第一步：在项目属性 → Render → SDFGI 勾选启用。默认使用烘焙 SDF 和表面卡片。
+ * 第一步：在项目属性 → Render → RayFlux 将计算模式设为软件光追，展开下方参数。
  * 第二步：调整探针间距和级联数，用每帧探针数、每探针射线数和最大步数控制追踪量。
  * 将鼠标停在名称或值上可查看作用、范围和生效条件。
  * 例如间距为 1 时，将 Finest cell size 设为 0.125，GPU grid size 选 128，开启 GPU near field。
- * 启用共享体素化时这两项暂停生效。取消共享可恢复设置，填 0 和选 64 可恢复默认值。
+ * 启用共享体素化时这两项暂停生效。取消共享可恢复设置，填 0.5 和选 128 可恢复默认值。
  * 如需降低屏幕采样成本，勾选 Half resolution。取消勾选恢复全分辨率。
  * 近景选择 GPU 后可继续用六向卡片，也可取消卡片改用网格材质色。远景由 CPU 和卡片负责。
- * 通过 Voxel visibility 比较体素和切比雪夫遮挡，Visualize → SDFGI → Visibility cells 查看遮挡单元，GPU near field distance cells 查看近景距离格。
+ * 通过 Voxel visibility 比较体素和切比雪夫遮挡，Visualize → RayFlux → Visibility cells 查看遮挡单元，GPU near field distance cells 查看近景距离格。
  * 精细级联覆盖距离是首级水平半径，GI 范围是末级水平总宽度。两个按钮都会重算间距和格长。
  * 例如 3 级级联、间距 1 对应半径 8、总宽 64。只改间距时保留手动指定的格长。
  * 可见度和距离场可分别选择 128 格及 64 格加速。传播填 0 可覆盖整个距离场。
  * 更新帧数和收敛帧数设为 0 恢复手动预算与历史权重。
  * 可选：勾选 Cached bounces，设 2 至 4 次反弹，后续命中从上一批探针读取。
- * 默认关闭，取消并应用恢复原射线方案。
+ * 默认开启缓存，反弹次数为 1 时不分配后续缓存。
  * 同时勾选 GPU near field 和 Voxel visibility 后，可用 Shared voxelization 比较共享体素化效果。
  * 取消勾选后分别生成，缺少前置条件时保留选择。近景表面卡片可独立切换。
  * 需要自动调整更新量时设置 GPU target，填 0 恢复固定预算。
  * 大世界使用独立代理时，在 World index 填相对资源键并设定 CPU 预算。普通场景留空。
- * 第三步：Apply 后在 3DViewer 选择 Lit，打开 Visualize → SDFGI 查看。
- * 第四步：取消勾选并应用可关闭功能。Restore defaults 只重置本组，应用后保存。
+ * 第三步：Apply 后在 3DViewer 选择 Lit，打开 Visualize → RayFlux 查看。
+ * 第四步：选择关闭并应用可关闭功能。Restore defaults 只重置本组，应用后保存。
  * </pre>
  */
 final class SdfGiFields extends JPanel {
-    private final JCheckBox enabled = option("enabled", 0, 0);
-    private final JCheckBox halfResolution = option("half", 2, 0);
+    private final TraceMode mode = field("enabled", 0, 0, new TraceMode());
+    private final JCheckBox halfResolution = option("half", 2, 11);
     private final JCheckBox gpuDistanceField = option("gpuDistanceField", 0, 8);
     private final JCheckBox surfaceCards = option("surfaceCards", 2, 8);
     private final JCheckBox farField = option("farField", 0, 9);
@@ -87,8 +87,8 @@ final class SdfGiFields extends JPanel {
 
     SdfGiFields(Runnable validate) {
         super(new GridBagLayout());
-        setBorder(BorderFactory.createTitledBorder("SDFGI"));
-        GridBagConstraints reset = constraints(2, 11);
+        setBorder(BorderFactory.createTitledBorder(message("Render.sdfgi.category")));
+        GridBagConstraints reset = constraints(2, 0);
         reset.gridwidth = 2;
         reset.anchor = GridBagConstraints.LINE_END;
         defaults.setToolTipText(tooltip("defaults", false));
@@ -125,6 +125,8 @@ final class SdfGiFields extends JPanel {
                 input.getDocument().addDocumentListener(listener);
             }
         }
+        mode.addActionListener(event -> showSettings());
+        showSettings();
         linkProbeSpacing.addActionListener(event -> {
             updateOptions();
             validate.run();
@@ -262,7 +264,7 @@ final class SdfGiFields extends JPanel {
 
     private void updateOptions() {
         boolean linked = linkProbeSpacing.isSelected();
-        spacing.setEnabled(enabled.isEnabled() && !linked);
+        spacing.setEnabled(mode.isEnabled() && !linked);
         for (JButton distance : distances) {
             distance.setEnabled(spacing.isEnabled());
         }
@@ -274,17 +276,43 @@ final class SdfGiFields extends JPanel {
                 changing = false;
             }
         }
-        surfaceCards.setEnabled(enabled.isEnabled() && gpuDistanceField.isSelected());
-        sharedVoxelization.setEnabled(enabled.isEnabled() && !linked && gpuDistanceField.isSelected()
+        surfaceCards.setEnabled(mode.isEnabled() && gpuDistanceField.isSelected());
+        sharedVoxelization.setEnabled(mode.isEnabled() && !linked && gpuDistanceField.isSelected()
                 && voxelOcclusion.isSelected() && "64".equals(visibilityGridSize.getSelectedItem())
                 && cubic(yScale.getText()));
-        asyncFarField.setEnabled(enabled.isEnabled() && farField.isSelected());
+        asyncFarField.setEnabled(mode.isEnabled() && farField.isSelected());
         boolean shared = sharedVoxelization.isEnabled() && sharedVoxelization.isSelected();
-        minCellSize.setEnabled(enabled.isEnabled() && !shared);
+        minCellSize.setEnabled(mode.isEnabled() && !shared);
         gpuGridSize.setEnabled(minCellSize.isEnabled() && gpuDistanceField.isSelected());
         halfJumpFlood.setEnabled(gpuGridSize.isEnabled() && "128".equals(gpuGridSize.getSelectedItem()));
-        halfVisibility.setEnabled(enabled.isEnabled() && voxelOcclusion.isSelected()
+        halfVisibility.setEnabled(mode.isEnabled() && voxelOcclusion.isSelected()
                 && "128".equals(visibilityGridSize.getSelectedItem()));
+    }
+
+    // The two current choices map directly to the existing project and J3O flag.
+    static final class TraceMode extends JComboBox<String> {
+        TraceMode() {
+            super(new String[]{message("Render.sdfgi.off"), message("Render.sdfgi.software")});
+        }
+
+        void setSoftware(boolean active) {
+            setSelectedIndex(active ? 1 : 0);
+        }
+
+        boolean software() {
+            return getSelectedIndex() == 1;
+        }
+    }
+
+    private void showSettings() {
+        for (var component : getComponents()) {
+            if (component != mode && component != defaults
+                    && !(component instanceof JLabel label && label.getLabelFor() == mode)) {
+                component.setVisible(mode.software());
+            }
+        }
+        revalidate();
+        repaint();
     }
 
     static JComboBox<String> gridSizeChoice() {
@@ -323,7 +351,7 @@ final class SdfGiFields extends JPanel {
     void load(SDFGISettings settings) {
         changing = true;
         try {
-            enabled.setSelected(settings.isEnabled());
+            mode.setSoftware(settings.isEnabled());
             halfResolution.setSelected(settings.isHalfResolution());
             gpuDistanceField.setSelected(settings.isGpuDistanceField());
             surfaceCards.setSelected(settings.isSurfaceCards());
@@ -381,7 +409,7 @@ final class SdfGiFields extends JPanel {
         read(yScale, value -> settings.setYScale(Float.parseFloat(value)));
         read(updateFrames, value -> settings.setUpdateFrames(Integer.parseInt(value)));
         read(convergenceFrames, value -> settings.setConvergenceFrames(Integer.parseInt(value)));
-        settings.setEnabled(enabled.isSelected());
+        settings.setEnabled(mode.software());
         settings.setHalfResolution(halfResolution.isSelected());
         settings.setGpuDistanceField(gpuDistanceField.isSelected());
         settings.setSurfaceCards(surfaceCards.isSelected());

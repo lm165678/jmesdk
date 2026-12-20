@@ -37,10 +37,10 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * The customizer creates a page on the EDT when selected. The two pages sharing
  * Render/project.properties save their edits in the background.
  *
- * 第一步：打开项目属性 → Render，选择 PSO、Vt、DepthPrePass 或 SDFGI。
- * 第二步：在 DepthPrePass 或 SDFGI 点 Apply 只应用当前页，OK 保存各页修改。
+ * 第一步：打开项目属性 → Render，选择 PSO、Vt、DepthPrePass 或 RayFlux。
+ * 第二步：在 DepthPrePass 或 RayFlux 点 Apply 只应用当前页，OK 保存各页修改。
  * 第三步：3DViewer 刷新当前项目，游戏下次启动时读取。深度预绘制选 Auto 恢复自动行为，
- * 选 Disabled 强制关闭 VT 建议的预绘制。SDFGI 默认关闭。
+ * 选 Disabled 强制关闭 VT 建议的预绘制。RayFlux 默认关闭。
  */
 @ProjectCustomizer.CompositeCategoryProvider.Registration(
         projectType = "org-netbeans-modules-java-j2seproject", position = 150)

@@ -622,7 +622,7 @@ public final class SceneViewerTopComponent extends TopComponent {
                 String tip = label.isBlank() ? mode.toString() : app.getVtPreviewStatus();
                 var preview = app.getSdfGiPreview();
                 if (preview.isRequested()) {
-                    String giLabel = preview.isRunning() ? "SDFGI" : "SDFGI paused";
+                    String giLabel = preview.isRunning() ? "RayFlux" : "RayFlux paused";
                     label = label.isBlank() ? giLabel : label + " · " + giLabel;
                     tip = tip + " | " + preview.getStatus();
                 }

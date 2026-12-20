@@ -102,7 +102,7 @@ public final class RenderPropertiesSmoke {
         Category render = RenderPropertiesProvider.renderCategory();
         check(render.getName().equals("jmeRender"), "Root category changed");
         List<String> names = Arrays.stream(render.getSubcategories()).map(Category::getDisplayName).toList();
-        check(names.equals(List.of("PSO", "Vt", "DepthPrePass", "SDFGI")), "Unexpected pages " + names);
+        check(names.equals(List.of("PSO", "Vt", "DepthPrePass", "RayFlux")), "Unexpected pages " + names);
         var overview = (JScrollPane) provider.createComponent(render, Lookup.EMPTY);
         var text = (JTextArea) overview.getViewport().getView();
         check(!text.isEditable() && names.stream().allMatch(text.getText()::contains), "Incorrect overview");

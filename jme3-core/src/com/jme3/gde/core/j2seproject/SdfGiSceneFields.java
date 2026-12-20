@@ -23,7 +23,7 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * Compact EDT inspector for sparse J3O overrides. A checked row owns its
  * value even if it happens to equal the current project default.
  * <pre>
- * 第一步：在 WorldSetting → SDFGI 左列勾选探针间距，右侧填入 0.5。
+ * 第一步：在 WorldSetting → RayFlux 继承项目计算模式或勾选覆盖并选择软件光追。左列勾选探针间距，右侧填入 0.5。
  * 悬停在左列可查看参数作用和继承规则，右列也会显示参数说明。
  * 需要更细的距离场时，单独勾选 Finest cell size 并填 0.0625。GPU 近场可将 GPU grid size 设为 128。
  * 可见度与距离场分辨率可独立覆盖。距离按钮只覆盖探针间距和格长，其他值仍可继承。
@@ -41,7 +41,9 @@ public final class SdfGiSceneFields extends JPanel {
 
     private record Row(JCheckBox override, JComponent value, String id) {
         void showValue(String text) {
-            if (value instanceof JCheckBox flag) {
+            if (value instanceof SdfGiFields.TraceMode mode) {
+                mode.setSoftware(Boolean.parseBoolean(text));
+            } else if (value instanceof JCheckBox flag) {
                 flag.setSelected(Boolean.parseBoolean(text));
             } else if (value instanceof JComboBox<?> choice) {
                 choice.setSelectedItem(text);
@@ -53,6 +55,9 @@ public final class SdfGiSceneFields extends JPanel {
         }
 
         String readValue() {
+            if (value instanceof SdfGiFields.TraceMode mode) {
+                return Boolean.toString(mode.software());
+            }
             if (value instanceof JCheckBox flag) {
                 return Boolean.toString(flag.isSelected());
             }
@@ -109,6 +114,7 @@ public final class SdfGiSceneFields extends JPanel {
         row("streamMiB", "streamMiB");
         add(first, cell(0, rows.size() + 1));
         add(last, cell(1, rows.size() + 1));
+        showSettings(false);
         first.addActionListener(event -> editDistance(false));
         last.addActionListener(event -> editDistance(true));
         JTextField vertical = (JTextField) rows.get("sdfgi.yScale").value;
@@ -172,7 +178,11 @@ public final class SdfGiSceneFields extends JPanel {
         override.setToolTipText(SdfGiFields.tooltip(label, true));
         String defaultValue = project.getProperty(key);
         JComponent value;
-        if ("gpuGridSize".equals(property) || "visibilityGridSize".equals(property)) {
+        if ("enabled".equals(property)) {
+            SdfGiFields.TraceMode mode = new SdfGiFields.TraceMode();
+            mode.addActionListener(event -> showSettings(mode.software()));
+            value = mode;
+        } else if ("gpuGridSize".equals(property) || "visibilityGridSize".equals(property)) {
             JComboBox<String> choice = SdfGiFields.gridSizeChoice();
             choice.addActionListener(event -> updateGridOptions());
             value = choice;
@@ -198,6 +208,19 @@ public final class SdfGiSceneFields extends JPanel {
             value.setEnabled(editable && override.isSelected());
             updateGridOptions();
         });
+    }
+
+    private void showSettings(boolean visible) {
+        rows.forEach((key, row) -> {
+            if (!"sdfgi.enabled".equals(key)) {
+                row.override.setVisible(visible);
+                row.value.setVisible(visible);
+            }
+        });
+        first.setVisible(visible);
+        last.setVisible(visible);
+        revalidate();
+        repaint();
     }
 
     private boolean checked(String property) {

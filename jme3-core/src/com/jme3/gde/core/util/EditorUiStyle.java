@@ -32,6 +32,7 @@ public final class EditorUiStyle {
     public static void install() {
         SwingUtilities.invokeLater(() -> setTheme(theme()));
         org.openide.windows.WindowManager.getDefault().invokeWhenUIReady(() -> {
+            TransformRows.install();
             for (Window window : Window.getWindows()) {
                 normalize(window);
             }

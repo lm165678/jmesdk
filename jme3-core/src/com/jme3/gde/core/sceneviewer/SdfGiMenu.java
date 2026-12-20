@@ -20,7 +20,7 @@ final class SdfGiMenu extends JMenu {
     private final JMenuItem status = new JMenuItem();
 
     SdfGiMenu(SdfGiPreview preview, Runnable showLit) {
-        super("SDFGI");
+        super(text("SdfGiWorldSettings"));
         this.preview = preview;
         ButtonGroup group = new ButtonGroup();
         for (Mode mode : Mode.values()) {

@@ -31,9 +31,9 @@ public final class SceneDetailLayoutSmoke {
             collect(stack, headers);
             var world = headers.get("WorldSetting");
             var post = headers.get(EditorMessages.text("PostProcessing"));
-            var sdf = headers.get("SDFGI");
+            var sdf = headers.get("RayFlux");
             check(world.isSelected() && post.isSelected() && !sdf.isSelected(), "Initial expansion");
-            for (String name : new String[]{"GI streaming", "SDFGI", "Terrain surface"}) {
+            for (String name : new String[]{"GI streaming", "RayFlux", "Terrain surface"}) {
                 check(SwingUtilities.isDescendingFrom(headers.get(name), body(world)), name);
             }
             for (String key : new String[]{"Upscaling", "Exposure", "Bloom", "ToneMap", "CombineLUTs",
