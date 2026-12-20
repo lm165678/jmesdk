@@ -39,7 +39,7 @@ import org.openide.util.Exceptions;
  * synchronization, undo and dirty notification. A drag commits once on release.
  * <pre>
  * 第一步：在场景树选择一个物体，点击 Properties 中的 Local Translation、Rotation 或 Scale。
- * 第二步：拖动轴值或点击左右箭头。单击输入数字，回车提交，Esc 放弃。旋转使用度。
+ * 第二步：左右拖动轴值，在 3DViewer 中实时预览。Shift 微调，松开提交，Esc 还原。旋转使用度。
  * 第三步：点击复制按钮，在另一行按 Ctrl+V 粘贴 [1, 2, 3] 或 1,2,3。Ctrl+Z 撤销。
  * </pre>
  */
@@ -58,6 +58,7 @@ final class TransformRow extends JPanel {
     private JTextField editing;
     private String initial;
     private boolean dragging;
+    private float[] dragBase;
 
     static boolean supports(SceneExplorerProperty<?> property) {
         return switch (property.getName()) {
@@ -175,26 +176,26 @@ final class TransformRow extends JPanel {
             field.setCursor(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR));
             MouseAdapter drag = new MouseAdapter() {
                 private int start;
-                private float[] base;
 
                 @Override
                 public void mousePressed(MouseEvent event) {
-                    if (SwingUtilities.isLeftMouseButton(event) && values != null) {
+                    if (!detached && SwingUtilities.isLeftMouseButton(event) && values != null) {
                         start = event.getXOnScreen();
-                        base = values.clone();
+                        dragBase = values.clone();
                     }
                 }
 
                 @Override
                 public void mouseDragged(MouseEvent event) {
                     int pixels = event.getXOnScreen() - start;
-                    if (base == null || (!dragging && Math.abs(pixels) < 3)) {
+                    if (dragBase == null || (!dragging && Math.abs(pixels) < 3)) {
                         return;
                     }
                     dragging = true;
-                    float[] next = base.clone();
+                    float[] next = dragBase.clone();
                     next[index] += pixels * stepSize() * (event.isShiftDown() ? 0.1f : 1f);
                     if (Float.isFinite(next[index])) {
+                        preview(next);
                         display(next);
                         field.setCaretPosition(0);
                     }
@@ -202,13 +203,24 @@ final class TransformRow extends JPanel {
 
                 @Override
                 public void mouseReleased(MouseEvent event) {
-                    base = null;
+                    if (!SwingUtilities.isLeftMouseButton(event)) {
+                        return;
+                    }
                     if (dragging) {
-                        dragging = false;
                         editing = null;
-                        commit(values);
+                        // A round trip through Euler angles can change an untouched quaternion.
+                        if (values[index] == dragBase[index]) {
+                            cancelDrag();
+                            refresh();
+                        } else {
+                            dragging = false;
+                            if (!property.finishPreview(true)) {
+                                commit(values);
+                            }
+                        }
                         toggle.requestFocusInWindow();
                     }
+                    dragBase = null;
                 }
             };
             field.addMouseListener(drag);
@@ -252,7 +264,7 @@ final class TransformRow extends JPanel {
             @Override
             public void actionPerformed(ActionEvent event) {
                 editing = null;
-                dragging = false;
+                cancelDrag();
                 refresh();
                 toggle.requestFocusInWindow();
             }
@@ -332,18 +344,33 @@ final class TransformRow extends JPanel {
         return value;
     }
 
+    private Object sceneValue(float[] next) {
+        if (rotation) {
+            return new Quaternion().fromAngles((float) Math.toRadians(next[0]),
+                    (float) Math.toRadians(next[1]), (float) Math.toRadians(next[2]));
+        }
+        return new Vector3f(next[0], next[1], next[2]);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void preview(float[] next) {
+        ((SceneExplorerProperty<Object>) property).previewValue(sceneValue(next));
+    }
+
+    private void cancelDrag() {
+        dragBase = null;
+        if (dragging) {
+            dragging = false;
+            property.finishPreview(false);
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private void commit(float[] next) {
         if (detached || !property.canWrite()) {
             return;
         }
-        Object value;
-        if (rotation) {
-            value = new Quaternion().fromAngles((float) Math.toRadians(next[0]),
-                    (float) Math.toRadians(next[1]), (float) Math.toRadians(next[2]));
-        } else {
-            value = new Vector3f(next[0], next[1], next[2]);
-        }
+        Object value = sceneValue(next);
         try {
             if (!value.equals(property.getValue())) {
                 ((SceneExplorerProperty<Object>) property).setValue(value);
@@ -398,6 +425,7 @@ final class TransformRow extends JPanel {
     }
 
     void detach() {
+        cancelDrag();
         detached = true;
         property.removePropertyChangeListener(listener);
     }

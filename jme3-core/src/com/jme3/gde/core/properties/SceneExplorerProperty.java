@@ -48,6 +48,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.LinkedList;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.openide.nodes.PropertySupport;
@@ -83,6 +84,7 @@ public class SceneExplorerProperty<T> extends PropertySupport.Reflection<T> {
     public static final String PROP_INIT_CHANGE = "PROP_INIT_CHANGE";
     protected T objectLocal;
     protected boolean changing = false;
+    private volatile Drag drag;
     protected final boolean cloneable;
     protected final boolean instantiable;
     protected final boolean primitive;
@@ -141,7 +143,7 @@ public class SceneExplorerProperty<T> extends PropertySupport.Reflection<T> {
         mutex.readAccess(new Runnable() {
             @Override
             public void run() {
-                if (changing) {
+                if (changing || drag != null) {
                     return;
                 }
                 if ((objectLocal == null) && !inited) {
@@ -199,6 +201,95 @@ public class SceneExplorerProperty<T> extends PropertySupport.Reflection<T> {
                 return objectLocal;
             }
         });
+    }
+
+    /**
+     * Preview a local transform on the render thread. Submit fresh values on
+     * the EDT, then finish the gesture once. A busy renderer consumes only the
+     * latest pending value. No preview creates an undo step or marks the asset.
+     * <pre>{@code
+     * // 第一步：鼠标拖动时提交当前轴值，场景线程实时更新物体。
+     * property.previewValue(new Vector3f(x, y, z));
+     * // 第二步：松开时合并为一次编辑。Esc 或切换选择时传 false 回滚。
+     * property.finishPreview(true);
+     * }</pre>
+     */
+    public void previewValue(T value) {
+        SceneApplication app = SceneApplication.getExistingApplication();
+        if (app == null || !canWrite()) {
+            return;
+        }
+        if (drag == null) {
+            drag = new Drag(app);
+        }
+        Drag current = drag;
+        current.last = duplicateObject(value);
+        if (current.pending.getAndSet(current.last) == null) {
+            app.enqueue(() -> {
+                T latest = current.pending.getAndSet(null);
+                if (latest != null && current.isCurrent()) {
+                    current.apply(latest);
+                }
+                return null;
+            });
+        }
+    }
+
+    /**
+     * End a transform drag on the EDT. Esc restores the exact original value.
+     * Returns false if no preview was started (for example, a detached sheet).
+     */
+    public boolean finishPreview(boolean commit) {
+        Drag current = drag;
+        if (current == null) {
+            return false;
+        }
+        drag = null;
+        current.pending.set(null);
+        current.app.enqueue(() -> {
+            if (!current.isCurrent()) {
+                return null;
+            }
+            if (commit) {
+                current.apply(current.last);
+                if (!current.before.equals(current.last)) {
+                    addUndo(current.before, current.last);
+                    notifyListeners(PROP_USER_CHANGE, current.before, current.last);
+                }
+            } else if (current.before != null) {
+                setSuperValue(current.before, false);
+            }
+            syncValue();
+            return null;
+        });
+        return true;
+    }
+
+    private final class Drag {
+        private final SceneApplication app;
+        private final com.jme3.gde.core.scene.SceneRequest scene;
+        private final AtomicReference<T> pending = new AtomicReference<>();
+        private T last;
+        private T before;
+
+        Drag(SceneApplication app) {
+            this.app = app;
+            scene = app.getCurrentSceneRequest();
+        }
+
+        boolean isCurrent() {
+            return scene == app.getCurrentSceneRequest();
+        }
+
+        void apply(T value) {
+            T actual = getSuperValue();
+            if (before == null) {
+                before = duplicateObject(actual);
+            }
+            if (!value.equals(actual)) {
+                setSuperValue(value, false);
+            }
+        }
     }
 
     /**

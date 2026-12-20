@@ -7,6 +7,7 @@ import com.jme3.gde.core.scene.SceneRequest;
 import com.jme3.gde.core.sceneviewer.SceneViewerTopComponent;
 import com.jme3.gde.core.undoredo.AbstractUndoableSceneEdit;
 import com.jme3.gde.core.undoredo.SceneUndoRedoManager;
+import com.jme3.gde.core.util.InspectorColumns;
 import com.jme3.scene.*;
 import com.jme3.scene.control.LodControl;
 import com.jme3.scene.plugins.sdf.*;
@@ -36,6 +37,7 @@ import org.openide.windows.TopComponent;
  * and closing this panel reset preview; preview is never saved to the asset.
  * <pre>
  * 第一步：在场景或树中选中真实模型，Properties 下半部分显示模型操作。
+ * 向下拖动分隔条扩大上方属性区。在下方滚动可查看当前页的全部选项、Bake 和 Cancel。
  * 第二步：LOD 页的 Preview level 选择 LOD 0/1/... 预览，Original / Auto 恢复。
  * 第三步：配置比例后点击 Bake，自动给生成多个层级的几何体添加 LodControl。
  * 第四步：等待完成，Ctrl+Z 撤销，Ctrl+S 保存到当前 j3o。
@@ -87,6 +89,13 @@ public final class ModelDetailTopComponent extends TopComponent {
             return;
         }
         properties.setActivatedNodes(null);
+        installPropertiesSplit(properties);
+        if (isOpened()) {
+            close();
+        }
+    }
+
+    private void installPropertiesSplit(TopComponent properties) {
         embedded = new JPanel(new BorderLayout(4, 4));
         java.awt.BorderLayout layout = (java.awt.BorderLayout) getLayout();
         for (java.awt.Component component : getComponents()) {
@@ -120,9 +129,6 @@ public final class ModelDetailTopComponent extends TopComponent {
         properties.add(split, BorderLayout.CENTER);
         properties.revalidate();
         properties.repaint();
-        if (isOpened()) {
-            close();
-        }
     }
 
     private void enableModelInputs(boolean enabled) {
@@ -192,7 +198,22 @@ public final class ModelDetailTopComponent extends TopComponent {
     private final JProgressBar progress = new JProgressBar(0, 100);
     private final JButton bake = new JButton(ui("Bake"));
     private final JButton cancel = new JButton(ui("Cancel"));
-    private final JTabbedPane tabs = new JTabbedPane();
+    private final JTabbedPane tabs = new JTabbedPane() {
+        @Override
+        public java.awt.Dimension getPreferredSize() {
+            // Keep the tab strip and its insets, but reserve space only for the
+            // active page. A tall Physics form must not stretch the LOD page.
+            java.awt.Dimension size = super.getPreferredSize();
+            if (getSelectedComponent() != null) {
+                int tallest = 0;
+                for (int i = 0; i < getTabCount(); i++) {
+                    tallest = Math.max(tallest, getComponentAt(i).getPreferredSize().height);
+                }
+                size.height += getSelectedComponent().getPreferredSize().height - tallest;
+            }
+            return size;
+        }
+    };
     private final ModelPhysicsPanel physics = new ModelPhysicsPanel();
     private static final LightmapUvGenerator.Settings UV_DEFAULTS = LightmapUvGenerator.Settings.DEFAULT;
     private final JSpinner uvResolution = spinner(UV_DEFAULTS.resolution(), 64, 2048, 64);
@@ -221,7 +242,14 @@ public final class ModelDetailTopComponent extends TopComponent {
         setName(ui("ModelDetail"));
         setLayout(new BorderLayout(8, 8));
         setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        add(targetLabel, BorderLayout.NORTH);
+        JPanel content = new InspectorColumns.WidthTrackedPanel(new BorderLayout(8, 8), 320);
+        JScrollPane modelScroll = new JScrollPane(content, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        modelScroll.setName("ModelDetailScroll");
+        modelScroll.setBorder(null);
+        modelScroll.setMinimumSize(new java.awt.Dimension(0, 0));
+        add(modelScroll, BorderLayout.CENTER);
+        content.add(targetLabel, BorderLayout.NORTH);
         targetLabel.addPropertyChangeListener("text", event -> targetLabel.setToolTipText(targetLabel.getText()));
         lodPreview.addItem(ui("LodPreviewOriginal"));
         lodPreview.setEnabled(false);
@@ -253,45 +281,45 @@ public final class ModelDetailTopComponent extends TopComponent {
                 "Margin / island (texels)", uvPadding, "Atlas border (texels)", uvBorder,
                 "UV2 preview", viewUv, "Selected subtree", clearUv));
         tabs.setTabLayoutPolicy(JTabbedPane.SCROLL_TAB_LAYOUT);
-        // Reparenting a tab into a scroll pane removes it from JTabbedPane.
-        // Snapshot and detach all tabs first, otherwise indices shift mid-loop.
-        int tabCount = tabs.getTabCount();
-        String[] titles = new String[tabCount];
-        java.awt.Component[] contents = new java.awt.Component[tabCount];
-        for (int i = 0; i < tabCount; i++) {
-            titles[i] = tabs.getTitleAt(i);
-            contents[i] = tabs.getComponentAt(i);
-        }
-        tabs.removeAll();
-        for (int i = 0; i < tabCount; i++) {
-            JScrollPane scroll = new JScrollPane(contents[i], JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
-                    JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-            scroll.putClientProperty("bakeOperation", i);
-            scroll.setBorder(null);
-            scroll.setMinimumSize(new java.awt.Dimension(0, 0));
-            tabs.addTab(titles[i], scroll);
+        for (int i = 0; i < tabs.getTabCount(); i++) {
+            ((JComponent) tabs.getComponentAt(i)).putClientProperty("bakeOperation", i);
         }
         tabs.setMinimumSize(new java.awt.Dimension(0, 0));
         tabs.addTab("Physics", physics);
         tabs.addChangeListener(event -> {
             boolean meshOperation = tabs.getSelectedComponent() != physics;
             bottom.setVisible(meshOperation || cancellation != null);
+            content.revalidate();
+            modelScroll.getVerticalScrollBar().setValue(0);
             refreshBakeEnabled();
         });
-        add(tabs, BorderLayout.CENTER);
+        content.add(tabs, BorderLayout.CENTER);
         setMinimumSize(new java.awt.Dimension(100, 80));
         targetLabel.setMinimumSize(new java.awt.Dimension(0, 20));
         bottom.setMinimumSize(new java.awt.Dimension(0, 0));
-        JPanel buttons = new JPanel(new GridLayout(1, 2, 6, 0));
+        GridLayout actions = new GridLayout(0, 2, 6, 4);
+        JPanel buttons = new JPanel(actions);
         buttons.add(bake);
         buttons.add(cancel);
+        // The UV page uses a longer action label. Reflow on either a page or dock size change.
+        Runnable reflow = () -> {
+            int width = modelScroll.getViewport().getExtentSize().width;
+            int cell = Math.max(bake.getPreferredSize().width, cancel.getPreferredSize().width);
+            int columns = width < 2 * cell + actions.getHgap() ? 1 : 2;
+            if (columns != actions.getColumns()) {
+                actions.setColumns(columns);
+                buttons.revalidate();
+            }
+        };
+        modelScroll.getViewport().addChangeListener(event -> reflow.run());
+        bake.addPropertyChangeListener("text", event -> reflow.run());
         bottom.add(buttons, BorderLayout.NORTH);
         bottom.add(progress, BorderLayout.CENTER);
         status.setEditable(false);
         status.setLineWrap(true);
         status.setWrapStyleWord(true);
         bottom.add(new JScrollPane(status), BorderLayout.SOUTH);
-        add(bottom, BorderLayout.SOUTH);
+        content.add(bottom, BorderLayout.SOUTH);
         bake.setEnabled(false);
         cancel.setEnabled(false);
         bake.addActionListener(event -> startBake());
@@ -321,7 +349,7 @@ public final class ModelDetailTopComponent extends TopComponent {
     }
 
     private static JPanel rows(Object... pairs) {
-        JPanel panel = new com.jme3.gde.core.util.InspectorColumns("model." + pairs[0]);
+        JPanel panel = new InspectorColumns("model." + pairs[0]);
         panel.setBorder(BorderFactory.createEmptyBorder(8, 4, 8, 4));
         for (int i = 0; i < pairs.length; i += 2) {
             JLabel label = new JLabel(pairs[i].toString());
