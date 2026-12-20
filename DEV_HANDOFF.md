@@ -1,3 +1,28 @@
+## 2026-12-20 Import Model preview and instance editing
+
+Engine dev_feature_opt_sdfgi c6dacae3b9b6 pairs with SDK master 766d15bda55b.
+OffScenePanel reads the native RGBA8 attachment into a reusable Swing image
+with sRGB writes. The old BGRA8 request failed in Vulkan. ImportPreview fits
+the current skinned pose on a private clone so preview culling stays local.
+SelectionHighlight keeps the single yellow outline and thickens all selected
+outlines in green for two or more objects.
+Instance and ClusteredInstanceNode retain independent rigid bodies and user
+data. The shared instanced material copy drops its external J3M key so reload
+keeps UseInstancing. Changes to the external J3M will not update this copy.
+Mesh merge still rejects controls. Undo restores original materials and objects.
+
+Isolated Windows tests passed on native Vulkan and OpenGL with Swing.
+InstanceWizardSmoke exercised real Sackboy glTF, PBR, orbit, zoom, fit and
+tear-down. InstanceViewerSmoke checked outline colors before and after
+grouping, movement, removal and undo. InstanceEditingSmoke with native
+Bullet verified mixed masses, absent body, differing user data and independent
+motion after reload. InstanceSceneEditSmoke and InstanceImportSmoke passed
+(including generated glTF). TestScene1 Gold and both copies retained their
+three mass-5 bodies in both modes through in-memory J3O reload and undo.
+Isolated JVM logs included direct buffer cleanup warnings. No full SDK
+build or launch. User rebuilds core, scene composer and model importer.
+The expandable local transform inspector is only a proposed layout.
+
 ## 2026-12-19 Normal texture import performance
 
 Engine dev_feature_opt_sdfgi eb810da9cf22 pairs with SDK master b3d5bde6cd47.
