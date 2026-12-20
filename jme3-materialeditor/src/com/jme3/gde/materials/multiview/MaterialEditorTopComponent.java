@@ -17,7 +17,6 @@ import com.jme3.gde.materials.multiview.widgets.MaterialWidgetListener;
 import com.jme3.gde.materials.multiview.widgets.WidgetFactory;
 import com.jme3.material.Material;
 import com.jme3.gde.texturetools.SkinMaterialUpdates;
-import java.awt.Component;
 import java.awt.GridLayout;
 import java.awt.event.ComponentEvent;
 import java.awt.event.ComponentListener;
@@ -26,14 +25,18 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
-import java.util.LinkedList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTextField;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import org.openide.loaders.DataObjectNotFoundException;
@@ -69,6 +72,10 @@ public final class MaterialEditorTopComponent extends CloneableTopComponent impl
     private boolean updateProperties = false;
     private boolean importingGeneratedParameters;
     private MaterialDefinitionSearch materialDefinitionSearch;
+    private final JTextField propertySearch = new JTextField();
+    private final List<MaterialPropertyWidget> optionRows = new ArrayList<>();
+    private final List<MaterialPropertyWidget> textureRows = new ArrayList<>();
+    private final List<MaterialPropertyWidget> stateRows = new ArrayList<>();
     private final SkinMaterialUpdates.Listener skinExportListener = this::skinMaterialExported;
     private final List<MaterialChangeListener> materialListeners = new ArrayList<>();
 
@@ -130,12 +137,72 @@ public final class MaterialEditorTopComponent extends CloneableTopComponent impl
         header.add(materialPreviewWidget1, java.awt.BorderLayout.WEST);
         javax.swing.JPanel details = new javax.swing.JPanel(new java.awt.BorderLayout());
         details.add(fields, java.awt.BorderLayout.NORTH);
+        details.add(createPropertySearch(), java.awt.BorderLayout.SOUTH);
         header.add(details, java.awt.BorderLayout.CENTER);
         editorPanel.removeAll();
         editorPanel.setLayout(new java.awt.BorderLayout(0, 6));
         editorPanel.add(header, java.awt.BorderLayout.NORTH);
         editorPanel.add(optionsPane, java.awt.BorderLayout.CENTER);
         jTabbedPane1.setComponentAt(0, editorPanel);
+    }
+
+    /**
+     * 第一步：在材质预览右下方输入属性名，例如 Wind 或 Wind Strength。
+     * 第二步：切换属性标签继续筛选，清空搜索框恢复全部属性。搜索不修改材质。
+     */
+    private JPanel createPropertySearch() {
+        JPanel search = new JPanel(new java.awt.BorderLayout(8, 0));
+        search.setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 6, 4, 6));
+        JLabel label = new JLabel(NbBundle.getMessage(MaterialEditorTopComponent.class, "propertySearch.label"));
+        label.setLabelFor(propertySearch);
+        search.add(label, java.awt.BorderLayout.WEST);
+        propertySearch.putClientProperty("JTextField.showClearButton", true);
+        search.add(propertySearch, java.awt.BorderLayout.CENTER);
+        propertySearch.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent event) {
+                filterProperties();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent event) {
+                filterProperties();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent event) {
+                filterProperties();
+            }
+        });
+        return search;
+    }
+
+    private void filterProperties() {
+        String query = searchKey(propertySearch.getText());
+        filterRows(jScrollPane2, optionsPanel, optionRows, query);
+        filterRows(jScrollPane3, texturePanel, textureRows, query);
+        filterRows(jScrollPane10, statesPanel, stateRows, query);
+    }
+
+    private static String searchKey(String text) {
+        return text.strip().toLowerCase(Locale.ROOT).replace(" ", "");
+    }
+
+    private static void filterRows(JScrollPane scroll, JPanel panel, List<MaterialPropertyWidget> rows, String query) {
+        // GridLayout reserves cells for invisible widgets. Reuse the same editors
+        // in their original order so filtering never reloads textures or values.
+        panel.removeAll();
+        for (MaterialPropertyWidget row : rows) {
+            if (query.isEmpty() || searchKey(row.getProperty().getName()).contains(query)) {
+                panel.add(row);
+            }
+        }
+        if (!query.isEmpty() && panel.getComponentCount() == 0) {
+            panel.add(new JLabel(NbBundle.getMessage(MaterialEditorTopComponent.class, "propertySearch.empty")));
+        }
+        panel.revalidate();
+        panel.repaint();
+        scroll.getViewport().setViewPosition(new java.awt.Point());
     }
 
     private static final class WidthPanel extends javax.swing.JPanel implements javax.swing.Scrollable {
@@ -571,12 +638,7 @@ public final class MaterialEditorTopComponent extends CloneableTopComponent impl
     public void componentClosed() {
         SkinMaterialUpdates.removeListener(skinExportListener);
         materialPreviewWidget1.cleanUp();
-        for (int i = 0; i < texturePanel.getComponentCount(); i++) {
-            Component c = texturePanel.getComponent(i);
-            if (c instanceof MaterialPropertyWidget) {
-                ((MaterialPropertyWidget) c).cleanUp();
-            }
-        }
+        textureRows.forEach(MaterialPropertyWidget::cleanUp);
 
         clearMaterialChangeListeners();
         SceneExplorerTopComponent.getDefault().removeMaterialChangeProvider(this);
@@ -690,11 +752,6 @@ public final class MaterialEditorTopComponent extends CloneableTopComponent impl
         try {
             jTextArea1.setText(merged);
             materialFile.readText(merged);
-            for (Component component : texturePanel.getComponents()) {
-                if (component instanceof MaterialPropertyWidget) {
-                    ((MaterialPropertyWidget) component).cleanUp();
-                }
-            }
             updateProperties();
             dataObject.setModified(dirty);
         } finally {
@@ -746,24 +803,21 @@ public final class MaterialEditorTopComponent extends CloneableTopComponent impl
         }
     }
 
+    private static void clearRows(List<MaterialPropertyWidget> rows) {
+        for (MaterialPropertyWidget row : rows) {
+            row.registerChangeListener(null);
+            row.cleanUp();
+        }
+        rows.clear();
+    }
+
     private void updateProperties() {
-        for (Component component : optionsPanel.getComponents()) {
-            if (component instanceof MaterialPropertyWidget materialPropertyWidget) {
-                materialPropertyWidget.registerChangeListener(null);
-            }
-        }
-        for (Component component : texturePanel.getComponents()) {
-            if (component instanceof MaterialPropertyWidget materialPropertyWidget) {
-                materialPropertyWidget.registerChangeListener(null);
-            }
-        }
-        optionsPanel.removeAll();
-        texturePanel.removeAll();
-        List<Component> optionList = new LinkedList<>();
-        List<Component> colorList = new LinkedList<>();
-        List<Component> valueList = new LinkedList<>();
-        List<Component> textureList = new LinkedList<>();
-        List<Component> otherList = new LinkedList<>();
+        clearRows(optionRows);
+        clearRows(textureRows);
+        clearRows(stateRows);
+        List<MaterialPropertyWidget> colorList = new ArrayList<>();
+        List<MaterialPropertyWidget> valueList = new ArrayList<>();
+        List<MaterialPropertyWidget> otherList = new ArrayList<>();
         Map<String, MaterialProperty> sorted = materialFile.getParameterMap().entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue,
@@ -772,9 +826,9 @@ public final class MaterialEditorTopComponent extends CloneableTopComponent impl
             MaterialPropertyWidget widget = WidgetFactory.getWidget(entry.getValue(), manager);
             widget.registerChangeListener(this);
             if ("Boolean".equals(entry.getValue().getType())) {
-                optionList.add(widget);
+                optionRows.add(widget);
             } else if (entry.getValue().getType().contains("Texture")) {
-                textureList.add(widget);
+                textureRows.add(widget);
             } else if ("Color".equals(entry.getValue().getType())) {
                 colorList.add(widget);
             } else if ("Float".equals(entry.getValue().getType())) {
@@ -785,48 +839,29 @@ public final class MaterialEditorTopComponent extends CloneableTopComponent impl
                 otherList.add(widget);
             }
         }
-        for (Component component : textureList) {
-            texturePanel.add(component);
-        }
-        for (Component component : optionList) {
-            optionsPanel.add(component);
-        }
-        for (Component component : colorList) {
-            texturePanel.add(component);
-        }
-        for (Component component : valueList) {
-            optionsPanel.add(component);
-        }
-        for (Component component : otherList) {
-            optionsPanel.add(component);
-        }
-        allowLabelShrink(optionsPanel);
-        allowLabelShrink(texturePanel);
-        allowLabelShrink(statesPanel);
-        jScrollPane2.repaint();
-        jScrollPane3.repaint();
+        textureRows.addAll(colorList);
+        optionRows.addAll(valueList);
+        optionRows.addAll(otherList);
+        updateStates();
+        optionRows.forEach(MaterialEditorTopComponent::allowLabelShrink);
+        textureRows.forEach(MaterialEditorTopComponent::allowLabelShrink);
+        stateRows.forEach(MaterialEditorTopComponent::allowLabelShrink);
+        filterProperties();
         setDisplayName(materialFile.getName() + " - " + materialFile.getMaterialPath());
         EditableMaterialFile prop = materialFile;
         materialFile = null;
         jTextField1.setText(prop.getName());
         materialFile = prop;
-        updateStates();
     }
 
     private void updateStates() {
-        for (Component component : statesPanel.getComponents()) {
-            if (component instanceof MaterialPropertyWidget materialPropertyWidget) {
-                materialPropertyWidget.registerChangeListener(null);
-            }
-        }
-        statesPanel.removeAll();
         MaterialPropertyWidget coverage = WidgetFactory.getWidget(materialFile.getOpaqueMasked(), manager);
         coverage.registerChangeListener(this);
-        statesPanel.add(coverage);
+        stateRows.add(coverage);
         for (Entry<String, MaterialProperty> entry : materialFile.getStateMap().entrySet()) {
             MaterialPropertyWidget widget = WidgetFactory.getWidget(entry.getValue(), manager);
             widget.registerChangeListener(this);
-            statesPanel.add(widget);
+            stateRows.add(widget);
         }
     }
 

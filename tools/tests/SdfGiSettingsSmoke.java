@@ -56,6 +56,10 @@ public final class SdfGiSettingsSmoke {
     private static void edit(Properties properties) {
         AtomicInteger validations = new AtomicInteger();
         SdfGiFields fields = new SdfGiFields(validations::incrementAndGet);
+        Properties legacy = new Properties();
+        legacy.setProperty("sdfgi.enabled", "true");
+        fields.load(SDFGISettings.fromProperties(legacy));
+        check(!fields.snapshot().isUnifiedSkySH(), "Legacy project's separate sky changed");
         fields.load(SDFGISettings.fromProperties(properties));
         check(fields.snapshot().isCachedBounces() && fields.snapshot().getBounceCount() == 1, "Bounce defaults");
         check(!fields.snapshot().isEnabled() && !fields.snapshot().isHalfResolution()
@@ -79,7 +83,7 @@ public final class SdfGiSettingsSmoke {
             if (component instanceof JCheckBox enabled) {
                 options.put(enabled.getName(), enabled);
                 if ("unifiedSkySH".equals(enabled.getName())) {
-                    check(!enabled.isSelected(), "Unified sky should default off");
+                    check(enabled.isSelected(), "Unified sky should default on");
                     enabled.doClick();
                 }
                 if ("half".equals(enabled.getName())
@@ -136,7 +140,7 @@ public final class SdfGiSettingsSmoke {
         fields.snapshot().writeTo(properties);
         fields.load(SDFGISettings.fromProperties(properties));
         check(fields.snapshot().isCachedBounces(), "Cached bounces lost on reload");
-        check(fields.snapshot().isUnifiedSkySH(), "Unified sky lost on reload");
+        check(!fields.snapshot().isUnifiedSkySH(), "Explicit separate sky lost on reload");
         JCheckBox match = options.get("matchSkyIntensity");
         JCheckBox unified = options.get("unifiedSkySH");
         boolean wasUnified = unified.isSelected();
@@ -188,7 +192,7 @@ public final class SdfGiSettingsSmoke {
         fields.snapshot().writeTo(properties);
         fields.load(SDFGISettings.fromProperties(properties));
         check(fields.snapshot().isCachedBounces(), "Cached bounces lost on reload");
-        check(fields.snapshot().isUnifiedSkySH(), "Unified sky lost on reload");
+        check(!fields.snapshot().isUnifiedSkySH(), "Explicit separate sky lost on reload");
         check(shared.isEnabled() && shared.isSelected(), "Sharing did not reload");
         for (var component : fields.getComponents()) {
             if (component instanceof JTextField field) {

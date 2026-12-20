@@ -13,6 +13,7 @@ import com.jme3.export.binary.BinaryExporter;
 import com.jme3.gde.core.assets.LightmapUvGenerator;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
+import com.jme3.material.MaterialDef;
 import com.jme3.math.Transform;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
 import com.jme3.post.WorldSettings;
@@ -22,6 +23,8 @@ import com.jme3.scene.Mobility;
 import com.jme3.scene.Node;
 import com.jme3.scene.VertexBuffer.Type;
 import com.jme3.shader.VarType;
+import com.jme3.terrain.geomipmap.LODGeomap;
+import com.jme3.terrain.geomipmap.TerrainPatch;
 import com.jme3.texture.Texture2D;
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -161,7 +164,10 @@ public final class ProbeLightmapAssets implements AutoCloseable {
     }
 
     /**
-     * 第一步：在渲染线程创建 Lightmap 任务，末尾传 true 可烘焙可选的 PBR 间接光方向数据。
+     * 第一步：将刚性接收物设为 Static，材质声明 Texture2D GiStaticLightmap 和 Float GiLightmapAtlasInset，
+     * 在着色器中用 UV2 读取间接光和天空两个分区。风动物体按静止网格烘焙，地形保持原网格拓扑。
+     * 可选的 GiBakedDirect 和 GiDirectionalLightmap 均为 Texture2D，方向数据还需要 NormalMap、UV0 和切线。
+     * 在渲染线程创建 Lightmap 任务，末尾传 true 可烘焙可选的间接光方向数据。
      * 第二步：逐帧调用 step()，写盘完成后关闭任务。取消或方向数据写盘失败时保留原有播放回退。
      * 第三步：保存场景以保存基础和方向数据的引用。切换 Directional indirect Lightmaps 即可对照。
      */
@@ -303,7 +309,7 @@ public final class ProbeLightmapAssets implements AutoCloseable {
     private ProbeLightmapAsset makeMap(Geometry geometry, Geometry proxy, Texture2D indirect, int resolution) {
         ShadowMode mode = geometry.getShadowMode();
         if (bakedShadows.isEmpty() || mode != ShadowMode.Receive && mode != ShadowMode.CastAndReceive
-                || !"Common/MatDefs/Light/PBRLighting.j3md".equals(geometry.getMaterial().getMaterialDef().getAssetName())
+                || !declares(geometry.getMaterial().getMaterialDef(), "GiBakedDirect", VarType.Texture2D)
                 || geometry.getMaterial().isTransparent()
                 || geometry.getMaterial().getAdditionalRenderState().getBlendMode()
                         != com.jme3.material.RenderState.BlendMode.Off) {
@@ -352,14 +358,52 @@ public final class ProbeLightmapAssets implements AutoCloseable {
                 || geometry.getMesh().getMorphTargets().length != 0 || geometry.getMesh().getBuffer(Type.Normal) == null) {
             return false;
         }
-        String name = geometry.getMaterial().getMaterialDef().getAssetName();
-        return "Common/MatDefs/Light/Lighting.j3md".equals(name)
-                || "Common/MatDefs/Light/PBRLighting.j3md".equals(name);
+        // The two-band diffuse/sky atlas needs both overrides, including on third-party shaders.
+        MaterialDef definition = geometry.getMaterial().getMaterialDef();
+        return declares(definition, "GiStaticLightmap", VarType.Texture2D)
+                && declares(definition, "GiLightmapAtlasInset", VarType.Float);
+    }
+
+    private static boolean declares(MaterialDef definition, String name, VarType type) {
+        var parameter = definition.getMaterialParam(name);
+        return parameter != null && parameter.getVarType() == type;
+    }
+
+    // Terrain LOD rewrites indices and J3O reload reconstructs the original grid.
+    // Never unwrap or split its vertices. Reserve half a texel on each patch edge.
+    private static Mesh terrainUv(TerrainPatch patch, int resolution) throws IOException {
+        Mesh source = patch.getMesh();
+        int side = patch.getSize();
+        if (side < 2 || source.getVertexCount() != side * side) {
+            throw new IOException("Invalid terrain grid for Lightmap UV2");
+        }
+        float[] uv = new float[2 * source.getVertexCount()];
+        float step = (resolution - 1f) / (resolution * (side - 1f));
+        float inset = .5f / resolution;
+        for (int i = 0; i < source.getVertexCount(); i++) {
+            uv[2 * i] = inset + (i % side) * step;
+            uv[2 * i + 1] = inset + (i / side) * step;
+        }
+        Mesh mesh = source.clone();
+        mesh.setBuffer(Type.TexCoord2, 2, uv);
+        return mesh;
+    }
+
+    // Bake at full detail independently of the viewer camera. Only the proxy
+    // gets these indices, so an active LOD controller keeps its live strip.
+    private static Mesh terrainProxy(TerrainPatch patch, Mesh mesh) {
+        var grid = new LODGeomap(patch.getSize(), patch.getHeightMap());
+        var indices = grid.writeIndexArrayLodDiff(1, false, false, false, false, patch.getTotalSize());
+        Mesh proxy = mesh.clone();
+        proxy.clearBuffer(Type.Index);
+        proxy.setBuffer(Type.Index, 3, indices.getFormat(), indices.getBuffer());
+        return proxy;
     }
 
     private Texture2D bakeDirectionalMap(Geometry proxy, int resolution) {
         var material = proxy.getMaterial();
-        if (!"Common/MatDefs/Light/PBRLighting.j3md".equals(material.getMaterialDef().getAssetName())
+        if (!declares(material.getMaterialDef(), "GiDirectionalLightmap", VarType.Texture2D)
+                || !declares(material.getMaterialDef(), "NormalMap", VarType.Texture2D)
                 || proxy.getMesh().getBuffer(Type.Tangent) == null || proxy.getMesh().getBuffer(Type.TexCoord) == null) {
             return null;
         }
@@ -504,7 +548,9 @@ public final class ProbeLightmapAssets implements AutoCloseable {
                 }
                 lightmapResolution = old.getTexture().getImage().getWidth();
             }
-            if (source.getBuffer(Type.TexCoord2) == null) {
+            if (source.getBuffer(Type.TexCoord2) == null && geometry instanceof TerrainPatch patch) {
+                mesh = terrainUv(patch, lightmapResolution);
+            } else if (source.getBuffer(Type.TexCoord2) == null) {
                 int limit = app.getRenderer().getLimits()
                         .getOrDefault(com.jme3.renderer.Limits.TextureSize, 0);
                 var defaults = LightmapUvGenerator.Settings.DEFAULT;
@@ -514,7 +560,8 @@ public final class ProbeLightmapAssets implements AutoCloseable {
                 mesh = layout.mesh();
                 lightmapResolution = layout.resolution();
             }
-            Geometry proxy = new Geometry(geometry.getName(), mesh);
+            Mesh bakeMesh = geometry instanceof TerrainPatch patch ? terrainProxy(patch, mesh) : mesh;
+            Geometry proxy = new Geometry(geometry.getName(), bakeMesh);
             Transform transform = geometry.getWorldTransform().clone();
             proxy.setLocalTransform(transform);
             proxy.setIgnoreTransform(geometry.isIgnoreTransform());

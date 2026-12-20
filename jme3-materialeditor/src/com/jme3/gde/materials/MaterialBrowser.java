@@ -16,7 +16,8 @@ import com.jme3.material.Material;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowEvent;
 import java.awt.event.WindowListener;
-import java.io.FileReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
@@ -24,15 +25,25 @@ import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.prefs.Preferences;
+import javax.swing.SwingUtilities;
 import javax.swing.event.TreeSelectionEvent;
 import javax.swing.event.TreeSelectionListener;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.TreeNode;
 import javax.swing.tree.TreePath;
 import javax.swing.tree.TreeSelectionModel;
+import org.openide.DialogDisplayer;
+import org.openide.NotifyDescriptor;
+import org.openide.cookies.OpenCookie;
+import org.openide.filesystems.FileObject;
+import org.openide.loaders.DataObject;
 import org.openide.util.Exceptions;
+import org.openide.util.NbBundle;
+import org.openide.util.RequestProcessor;
 
 /**
+ * 第一步：在 Geometry 的 Material 属性中打开材质浏览器，选中项目中的 .j3m。
+ * 第二步：Open 打开材质编辑器，保留当前物体的材质。Ok 或双击仍用于赋值。
  * @author Nehon
  */
 public class MaterialBrowser extends javax.swing.JDialog implements TreeSelectionListener, WindowListener {
@@ -66,20 +77,30 @@ public class MaterialBrowser extends javax.swing.JDialog implements TreeSelectio
         jTree1.addTreeSelectionListener(this);
     }
 
-    private boolean setMaterial() {
+    private String selectedMaterialPath() {
         DefaultMutableTreeNode node = (DefaultMutableTreeNode) jTree1.getLastSelectedPathComponent();
-
-        if (node != null && node.isLeaf()) {
-            String selected = TreeUtil.getPath(node.getUserObjectPath());
-            selected = selected.substring(0, selected.lastIndexOf("/"));
-            Material mat = assetManager.loadMaterial(selected);
-            editor.setValue(mat);
-            editor.setAsText(selected);
-            return true;
+        if (node == null || !node.isLeaf() || node.isRoot()) {
+            return null;
         }
+        String path = TreeUtil.getPath(node.getUserObjectPath());
+        return path.substring(0, path.length() - 1);
+    }
 
-        return false;
+    private FileObject projectMaterial(String selected) {
+        FileObject folder = assetManager == null ? null : assetManager.getAssetFolder();
+        FileObject file = folder == null || selected == null ? null : folder.getFileObject(selected);
+        return file != null && file.isData() && file.hasExt("j3m") ? file : null;
+    }
 
+    private boolean setMaterial() {
+        String selected = selectedMaterialPath();
+        if (selected == null) {
+            return false;
+        }
+        Material mat = assetManager.loadMaterial(selected);
+        editor.setValue(mat);
+        editor.setAsText(selected);
+        return true;
     }
 
     private void setSelectedMaterial(Material material) {
@@ -100,37 +121,44 @@ public class MaterialBrowser extends javax.swing.JDialog implements TreeSelectio
         }
     }
 
+    @Override
     public void valueChanged(TreeSelectionEvent e) {
-        DefaultMutableTreeNode node = (DefaultMutableTreeNode) jTree1.getLastSelectedPathComponent();
-
-        if (node == null) {
+        String selected = selectedMaterialPath();
+        FileObject file = projectMaterial(selected);
+        openButton.setEnabled(file != null);
+        materialTextPreview.setText("");
+        if (selected == null) {
+            materialPreviewWidget1.clear();
             return;
         }
-
-        if (node.isLeaf()) {
-            String selected = TreeUtil.getPath(node.getUserObjectPath());
-            selected = selected.substring(0, selected.lastIndexOf("/"));
-
-            materialPreviewWidget1.showMaterial(assetManager, selected);
-
-            try {
-                FileReader fr = new FileReader(assetManager.getAbsoluteAssetPath(selected));
-
-                if (fr != null) {
-                    char[] b = new char[5000];//preview 5000 char
-                    fr.read(b);
-                    materialTextPreview.setText(new String(b).trim());
+        materialPreviewWidget1.showMaterial(assetManager, selected);
+        // Dependency materials can be assigned, but have no project file to edit.
+        if (file != null) {
+            try (var reader = new InputStreamReader(file.getInputStream(), StandardCharsets.UTF_8)) {
+                char[] preview = new char[5000];
+                int count = reader.read(preview);
+                if (count > 0) {
+                    materialTextPreview.setText(new String(preview, 0, count).trim());
                 }
                 prefs.put(PREF_LAST_SELECTED, selected);
             } catch (IOException ex) {
                 Exceptions.printStackTrace(ex);
             }
-            
-        } else {
-            materialPreviewWidget1.clear();
-            materialTextPreview.setText("");
         }
+    }
 
+    private void openMaterial(FileObject file) {
+        try {
+            OpenCookie open = DataObject.find(file).getLookup().lookup(OpenCookie.class);
+            if (open != null) {
+                SwingUtilities.invokeLater(open::open);
+                return;
+            }
+        } catch (IOException ex) {
+            Logger.getLogger(MaterialBrowser.class.getName()).log(Level.WARNING, file.getPath(), ex);
+        }
+        String message = NbBundle.getMessage(MaterialBrowser.class, "MaterialBrowser.cannotOpen", file.getPath());
+        DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(message, NotifyDescriptor.WARNING_MESSAGE));
     }
 
     /** This method is called from within the constructor to
@@ -149,6 +177,7 @@ public class MaterialBrowser extends javax.swing.JDialog implements TreeSelectio
         jScrollPane2 = new javax.swing.JScrollPane();
         materialTextPreview = new javax.swing.JTextArea();
         jPanel2 = new javax.swing.JPanel();
+        openButton = new javax.swing.JButton();
         okButton = new javax.swing.JButton();
         cancelButton = new javax.swing.JButton();
 
@@ -180,6 +209,14 @@ public class MaterialBrowser extends javax.swing.JDialog implements TreeSelectio
         materialTextPreview.setRows(5);
         jScrollPane2.setViewportView(materialTextPreview);
 
+        openButton.setText(org.openide.util.NbBundle.getMessage(MaterialBrowser.class, "MaterialBrowser.openButton.text")); // NOI18N
+        openButton.setEnabled(false);
+        openButton.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                openButtonActionPerformed(evt);
+            }
+        });
+
         okButton.setText(org.openide.util.NbBundle.getMessage(MaterialBrowser.class, "MaterialBrowser.okButton.text")); // NOI18N
         okButton.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
@@ -201,7 +238,9 @@ public class MaterialBrowser extends javax.swing.JDialog implements TreeSelectio
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel2Layout.createSequentialGroup()
                 .addContainerGap()
                 .addComponent(cancelButton)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 343, Short.MAX_VALUE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 247, Short.MAX_VALUE)
+                .addComponent(openButton)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(okButton)
                 .addContainerGap())
         );
@@ -210,6 +249,7 @@ public class MaterialBrowser extends javax.swing.JDialog implements TreeSelectio
             .addGroup(jPanel2Layout.createSequentialGroup()
                 .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addGroup(jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(openButton)
                     .addComponent(okButton)
                     .addComponent(cancelButton))
                 .addContainerGap())
@@ -241,6 +281,17 @@ public class MaterialBrowser extends javax.swing.JDialog implements TreeSelectio
         );
     }// </editor-fold>//GEN-END:initComponents
 
+    private void openButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_openButtonActionPerformed
+        FileObject file = projectMaterial(selectedMaterialPath());
+        if (file == null) {
+            openButton.setEnabled(false);
+            return;
+        }
+        dispose();
+        materialPreviewWidget1.cleanUp();
+        RequestProcessor.getDefault().post(() -> openMaterial(file));
+    }//GEN-LAST:event_openButtonActionPerformed
+
 private void okButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_okButtonActionPerformed
     if (setMaterial()) {
         dispose();
@@ -271,6 +322,7 @@ private void jTree1MouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:even
     private com.jme3.gde.materials.multiview.widgets.MaterialPreviewWidget materialPreviewWidget1;
     private javax.swing.JTextArea materialTextPreview;
     private javax.swing.JButton okButton;
+    private javax.swing.JButton openButton;
     // End of variables declaration//GEN-END:variables
 
     public void windowOpened(WindowEvent e) {

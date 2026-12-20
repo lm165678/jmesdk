@@ -28,7 +28,7 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * 例如间距为 1 时，将 Finest cell size 设为 0.125，GPU grid size 选 128，开启 GPU near field。
  * 启用共享体素化时这两项暂停生效。取消共享可恢复设置，填 0.5 和选 128 可恢复默认值。
  * 如需降低屏幕采样成本，勾选 Half resolution。取消勾选恢复全分辨率。
- * 可选：开启环境光并勾选 Unified sky SH，将天空和反弹光一起写入探针。取消勾选恢复分开计算。
+ * 新配置默认勾选 Unified sky SH，旧项目保留原设置。开启环境光并勾选后，将天空和反弹光一起写入探针。取消勾选恢复分开计算。
  * 近景选择 GPU 后可继续用六向卡片，也可取消卡片改用网格材质色。远景由 CPU 和卡片负责。
  * 通过 Voxel visibility 比较体素和切比雪夫遮挡，Visualize → RayFlux → Visibility cells 查看遮挡单元，GPU near field distance cells 查看近景距离格。
  * 精细级联覆盖距离是首级水平半径，GI 范围是末级水平总宽度。两个按钮都会重算间距和格长。

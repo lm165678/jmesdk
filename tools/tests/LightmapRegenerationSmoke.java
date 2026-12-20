@@ -10,12 +10,15 @@ import com.jme3.gde.core.scene.ProbeLightmapAssets;
 import com.jme3.gde.core.scene.SceneApplication;
 import com.jme3.gde.core.scene.SceneRequest;
 import com.jme3.material.Material;
+import com.jme3.material.MaterialDef;
+import com.jme3.shader.VarType;
 import com.jme3.math.*;
 import com.jme3.post.WorldSettings;
 import com.jme3.scene.*;
 import com.jme3.scene.mesh.MorphTarget;
 import com.jme3.scene.shape.Quad;
 import com.jme3.system.AppSettings;
+import com.jme3.terrain.geomipmap.TerrainPatch;
 import com.jme3.system.JmeContext;
 import com.jme3.texture.*;
 import com.jme3.texture.image.ColorSpace;
@@ -42,6 +45,7 @@ public final class LightmapRegenerationSmoke extends SimpleApplication {
     private Geometry morph;
     private Geometry skin;
     private Geometry missingUv;
+    private TerrainPatch terrain;
     private GiProbeVolume first;
     private GiProbeVolume second;
     private GiProbeData firstData;
@@ -110,6 +114,7 @@ public final class LightmapRegenerationSmoke extends SimpleApplication {
             secondData = GiSceneBaker.bake(renderManager, fixture, second, settings, view -> { }, () -> false, count -> { });
             firstHash = hash(firstData);
             secondHash = hash(secondData);
+            checkReceiverCapabilities();
             receiver = geometry("rigid", new Quad(1, 1));
             receiver.setLocalTranslation(-.5f, -.5f, 0);
             receiver.getMesh().setBuffer(VertexBuffer.Type.TexCoord2, 2, new float[]{0, 0, 1, 0, 1, 1, 0, 1});
@@ -120,6 +125,12 @@ public final class LightmapRegenerationSmoke extends SimpleApplication {
             skin.getMesh().setBuffer(VertexBuffer.Type.BoneIndex, 4, BufferUtils.createByteBuffer(16));
             missingUv = geometry("missingUV", new Quad(1, 1));
             missingUv.setUserData(LightmapUvGenerator.RESOLUTION_KEY, 64);
+            terrain = new TerrainPatch("terrain", 9, new Vector3f(.125f, 1f, .125f), new float[81], Vector3f.ZERO);
+            terrain.setMaterial(new Material(assets, "Common/MatDefs/Terrain/PBRTerrain.j3md"));
+            terrain.setUserData(LightmapUvGenerator.RESOLUTION_KEY, 64);
+            fixture.attachChild(terrain);
+            Geometry unsupported = geometry("no atlas", receiver.getMesh());
+            unsupported.setMaterial(new Material(assets, "Common/MatDefs/Misc/Unshaded.j3md"));
             fixture.updateGeometricState();
             request = new SceneRequest(this, assets);
             field(SceneRequest.class, "rootNode").set(request, fixture);
@@ -198,6 +209,31 @@ public final class LightmapRegenerationSmoke extends SimpleApplication {
         return result;
     }
 
+    private void checkReceiverCapabilities() throws Exception {
+        var supported = ProbeLightmapAssets.class.getDeclaredMethod("supported", Geometry.class);
+        supported.setAccessible(true);
+        Geometry surface = new Geometry("receiver", new Quad(1, 1));
+        surface.setMobility(Mobility.Static);
+        for (String path : List.of("Light/Lighting", "Light/PBRLighting", "Terrain/TerrainLighting",
+                "Terrain/PBRTerrain", "Terrain/AdvancedPBRTerrain", "Terrain/HeightBasedTerrain", "Terrain/Terrain")) {
+            surface.setMaterial(new Material(assets, "Common/MatDefs/" + path + ".j3md"));
+            require(Boolean.TRUE.equals(supported.invoke(null, surface)), "Skipped " + path);
+        }
+
+        // No asset path or optional library. Check the declared types, including unset values.
+        MaterialDef custom = new MaterialDef(assets, "Third-party surface");
+        custom.addMaterialParamTexture(VarType.Texture2D, "GiStaticLightmap", ColorSpace.Linear, null);
+        surface.setMaterial(new Material(custom));
+        require(Boolean.FALSE.equals(supported.invoke(null, surface)), "Missing inset accepted");
+        custom.addMaterialParam(VarType.Int, "GiLightmapAtlasInset", null);
+        require(Boolean.FALSE.equals(supported.invoke(null, surface)), "Wrong inset type accepted");
+        custom.addMaterialParam(VarType.Float, "GiLightmapAtlasInset", null);
+        require(Boolean.TRUE.equals(supported.invoke(null, surface)), "Custom atlas receiver skipped");
+        custom.addMaterialParamTexture(VarType.TextureCubeMap, "GiStaticLightmap", ColorSpace.Linear, null);
+        require(Boolean.FALSE.equals(supported.invoke(null, surface)), "Wrong texture type accepted");
+        System.out.println("LIGHTMAP_RECEIVER_CAPABILITIES_PASS");
+    }
+
     private Geometry geometry(String name, Mesh mesh) {
         Geometry geometry = new Geometry(name, mesh);
         geometry.setMaterial(new Material(assets, "Common/MatDefs/Light/PBRLighting.j3md"));
@@ -233,7 +269,7 @@ public final class LightmapRegenerationSmoke extends SimpleApplication {
             if (!maps.step()) {
                 return;
             }
-            require(maps.getCompletedCount() == (phase == 2 ? 0 : 2), maps.summary());
+            require(maps.getCompletedCount() == (phase == 2 ? 0 : 3), maps.summary());
             require(morph.getControl(ProbeLightmapControl.class) == null, "Morph untouched");
             require(skin.getControl(ProbeLightmapControl.class) == null, "Skin untouched");
             require(receiver.getMobility() == Mobility.Dynamic, "Mobility unchanged");
@@ -254,12 +290,18 @@ public final class LightmapRegenerationSmoke extends SimpleApplication {
             require(Arrays.equals(expected, bytes(result.getTexture())), "Matches original composited bake exactly");
             if (phase == 0) {
                 edit.captureResult(maps.getCompletedReceivers());
-                require(edit.size() == 2, "Only two rigid undo receivers");
+                require(edit.size() == 3, "Only compatible rigid receivers");
+                require(terrain.getControl(ProbeLightmapControl.class) != null, "Terrain receiver was skipped");
                 edit.sceneUndo();
                 require(receiver.getControl(ProbeLightmapControl.class) == null, "Undo restores original");
                 require(missingUv.getMesh().getBuffer(VertexBuffer.Type.TexCoord2) == null,
                         "Undo restores missing UV2");
+                require(terrain.getMesh().getBuffer(VertexBuffer.Type.TexCoord2) == null, "Undo terrain UV2");
                 edit.sceneRedo();
+                require(terrain.getMesh().getMode() == Mesh.Mode.TriangleStrip
+                        && terrain.getMesh().getVertexCount() == 81
+                        && terrain.getMesh().getBuffer(VertexBuffer.Type.TexCoord2).getNumElements() == 81,
+                        "Preserve terrain grid and restore UV2");
                 require(missingUv.getMesh().getBuffer(VertexBuffer.Type.TexCoord2) != null,
                         "Regen creates missing UV2 and redo restores it");
                 require(receiver.getControl(ProbeLightmapControl.class) == binding, "Redo restores new binding");

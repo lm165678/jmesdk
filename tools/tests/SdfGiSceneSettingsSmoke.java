@@ -71,13 +71,13 @@ public final class SdfGiSceneSettingsSmoke {
         }
         String sky = "sdfgi.unifiedSkySH";
         JCheckBox skyValue = (JCheckBox) component(fields, sky);
-        check(!skyValue.isSelected() && !skyValue.isEnabled(), "Unified sky default");
+        check(skyValue.isSelected() && !skyValue.isEnabled(), "Unified sky default");
         JCheckBox skyOverride = (JCheckBox) component(fields, "override." + sky);
         skyOverride.doClick();
         skyValue.doClick();
-        check("true".equals(fields.snapshot().getProperty(sky)), "Unified sky override");
+        check("false".equals(fields.snapshot().getProperty(sky)), "Unified sky override");
         skyOverride.doClick();
-        check(!fields.snapshot().containsKey(sky) && !skyValue.isSelected(), "Unified sky inheritance");
+        check(!fields.snapshot().containsKey(sky) && skyValue.isSelected(), "Unified sky inheritance");
         String match = "sdfgi.matchSkyIntensity";
         JCheckBox matchValue = (JCheckBox) component(fields, match);
         check(!matchValue.isSelected() && !matchValue.isEnabled(), "Matching default");
@@ -163,7 +163,7 @@ public final class SdfGiSceneSettingsSmoke {
         skyOverride.doClick();
         skyValue.doClick();
         result.putAll(fields.snapshot());
-        check(result.size() == 9 && "true".equals(result.getProperty(sky))
+        check(result.size() == 9 && "false".equals(result.getProperty(sky))
                 && "true".equals(result.getProperty(match))
                 && "128".equals(result.getProperty("sdfgi.visibilityGridSize"))
                 && "true".equals(result.getProperty("sdfgi.halfVisibility"))

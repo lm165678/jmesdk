@@ -6,6 +6,8 @@ import javax.swing.*;
 import com.jme3.gde.materials.multiview.MaterialEditorTopComponent;
 import com.jme3.gde.materials.multiview.widgets.*;
 import com.jme3.gde.materials.MaterialPreviewRenderer;
+import com.jme3.gde.materials.EditableMaterialFile;
+import com.jme3.gde.materials.MaterialProperty;
 import com.jme3.gde.core.scene.PreviewRequest;
 import com.jme3.math.Vector3f;
 
@@ -39,6 +41,48 @@ public class MaterialUiSmoke {
             throw new AssertionError(message);
         }
     }
+    private static void verifySearch(MaterialEditorTopComponent editor, JTabbedPane tabs) throws Exception {
+        var material = new EditableMaterialFile(null, null) {
+            @Override
+            public String getMaterialPath() {
+                return "Materials/Tree.j3m";
+            }
+        };
+        material.setName("Tree");
+        material.getParameterMap().put("WindStrength", new MaterialProperty("Float", "WindStrength", "0.25"));
+        material.getParameterMap().put("UseInstancing", new MaterialProperty("Boolean", "UseInstancing", "true"));
+        material.getParameterMap().put("BaseColor", new MaterialProperty("Color", "BaseColor", "1 1 1 1"));
+        material.getStateMap().put("DepthWrite", new MaterialProperty("OnOff", "DepthWrite", "On"));
+        Field file = editor.getClass().getDeclaredField("materialFile");
+        file.setAccessible(true);
+        file.set(editor, material);
+        call(editor, "updateProperties");
+        JTextField search = (JTextField) field(editor, "propertySearch");
+        JPanel options = (JPanel) field(editor, "optionsPanel");
+        JPanel textures = (JPanel) field(editor, "texturePanel");
+        JPanel states = (JPanel) field(editor, "statesPanel");
+        tabs.setSelectedIndex(0);
+        Component strength = options.getComponent(1);
+        search.setText(" wInD str ");
+        check(options.getComponentCount() == 1 && options.getComponent(0) == strength, "filter full property name");
+        tabs.setSelectedIndex(1);
+        check(textures.getComponent(0) instanceof JLabel empty && empty.getText().contains("No matching"),
+                "per-tab empty state");
+        search.setText("color");
+        check(textures.getComponent(0) instanceof ColorPanel, "color editor");
+        tabs.setSelectedIndex(2);
+        check(states.getComponent(0) instanceof JLabel && search.getText().equals("color"), "shared query");
+        search.setText("depth");
+        check(states.getComponentCount() == 1 && states.getComponent(0) instanceof OnOffPanel, "state editor");
+        search.setText("");
+        check(options.getComponentCount() == 2 && options.getComponent(1) == strength
+                && states.getComponentCount() == 2, "clear restores existing controls");
+        search.setText("wind");
+        call(editor, "updateProperties");
+        check(options.getComponentCount() == 1 && options.getComponent(0) instanceof FloatPanel
+                && material.getParameterMap().get("WindStrength").getValue().equals("0.25"), "refresh while filtered");
+    }
+
     public static void main(String[] args) throws Exception {
         System.setProperty("org.openide.util.Lookup", TestLookup.class.getName());
         SwingUtilities.invokeAndWait(() -> {
@@ -69,6 +113,7 @@ public class MaterialUiSmoke {
                     g.dispose();
                     javax.imageio.ImageIO.write(image, "png", new java.io.File(args[0] + "/layout-" + width + ".png"));
                 }
+                verifySearch(editor, tabs);
                 MaterialPreviewWidget widget = (MaterialPreviewWidget) field(editor, "materialPreviewWidget1");
                 check(((JToggleButton) field(widget, "togglePbrEnvButton")).isSelected(), "environment default on");
                 check(((JToggleButton) field(widget, "cubeButton")).getIcon().getIconWidth() == 18, "small icon");
