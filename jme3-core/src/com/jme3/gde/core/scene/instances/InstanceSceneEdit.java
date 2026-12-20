@@ -32,6 +32,8 @@ import jme3tools.optimize.GeometryBatchFactory;
  * 第一步：从场景树选择同级对象，带独立刚体时使用 Instance 保留各自的碰撞与运动。
  * 第二步：prepare 完成兼容性预检而不移动源对象；
  * 第三步：sceneRedo 安装并登记到 SDK 撤销管理器；sceneUndo 恢复原对象与顺序。
+ * 选中实例组后，平移、旋转和缩放作用于父节点。缩放按比例改变实例的世界缩放和相对支点的距离，
+ * 保留每个实例的局部变换。单独调整实例时请选择子对象。
  * Batch 只合并静态网格。带静态刚体时，移动整个合批节点以同时移动网格和碰撞。
  * No shader, lightmap or probe implementation changes. Unsupported bindings are
  * rejected before mutation. The common parent retains inherited light/overrides.

@@ -11,6 +11,8 @@ import com.jme3.gde.core.assets.WorldEditorMessages;
 import com.jme3.gde.core.scene.instances.InstanceOptions;
 import com.jme3.gde.core.scene.instances.InstanceSceneEdit.Mode;
 import com.jme3.material.Material;
+import com.jme3.math.Quaternion;
+import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
@@ -36,6 +38,11 @@ public final class InstanceBatchPhysicsSmoke {
     public static void main(String[] args) throws Exception {
         NativeLibraryLoader.loadNativeLibrary("bulletjme", true);
         Material material = new Material(new DesktopAssetManager(true), "Common/MatDefs/Light/PBRLighting.j3md");
+        for (Mode mode : List.of(Mode.INSTANCE, Mode.CLUSTERED)) {
+            new InstanceBatchPhysicsSmoke(material, 0f).verifyGroupTransforms(mode, false);
+            new InstanceBatchPhysicsSmoke(material, 1f).verifyGroupTransforms(mode, false);
+            new InstanceBatchPhysicsSmoke(material, 0f).verifyGroupTransforms(mode, true);
+        }
         for (boolean pause : new boolean[]{false, true}) {
             for (Mode mode : Mode.values()) {
                 var test = new InstanceBatchPhysicsSmoke(material, mode == Mode.MERGE ? 0f : 1f);
@@ -83,6 +90,49 @@ public final class InstanceBatchPhysicsSmoke {
             task.invoke();
             task.get();
         }
+    }
+
+    private void verifyGroupTransforms(Mode mode, boolean preview) throws Exception {
+        a.setLocalScale(.5f);
+        b.setLocalScale(1.5f);
+        root.updateGeometricState();
+        var batch = app.prepareSceneBatch(request, selected, new InstanceOptions(mode, 16, true), ignored -> { });
+        batch.sceneRedo();
+        if (preview) {
+            play(true);
+        }
+        Spatial group = root.getChild(0);
+        Transform initial = group.getLocalTransform().clone();
+        Transform left = a.getLocalTransform().clone();
+        Transform right = b.getLocalTransform().clone();
+        for (int frame = 0; frame <= 120; frame++) {
+            // The composer applies the drag after the pre-physics flush.
+            app.flushEditorCollision();
+            if (frame == 120) {
+                group.setLocalTransform(initial);
+            } else {
+                group.setLocalTranslation(frame * .125f, 1, -2);
+                if (frame >= 30) {
+                    group.setLocalRotation(new Quaternion().fromAngles(.1f, frame * .03f, .2f));
+                    group.setLocalScale(1 + frame * .01f, 1, .85f);
+                }
+            }
+            app.updateSceneControls(() -> root.updateLogicalState(1f / 60));
+            root.updateGeometricState();
+            checkInstance(group, a, body, left);
+            checkInstance(group, b, other, right);
+        }
+        batch.sceneUndo();
+        check(root.getChildren().equals(selected), "undo changed original selection");
+    }
+
+    private static void checkInstance(Spatial group, Geometry child, RigidBodyControl control, Transform local) {
+        check(child.getLocalTransform().equals(local), "instance drifted relative to group pivot");
+        check(child.getWorldScale().equals(group.getWorldScale().mult(local.getScale())), "instance scale lost");
+        check(child.getWorldTranslation().distanceSquared(control.getPhysicsLocation(null)) < 1e-8f,
+                "collision position lagged behind drag");
+        check(Math.abs(child.getWorldRotation().dot(control.getPhysicsRotation(null))) > .9999f,
+                "collision rotation lagged behind drag");
     }
 
     private void verify(Mode mode, boolean pause) throws Exception {

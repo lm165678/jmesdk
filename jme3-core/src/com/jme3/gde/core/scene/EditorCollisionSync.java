@@ -22,6 +22,7 @@ import java.util.WeakHashMap;
 /** Synchronizes editor scene changes before controls can apply physics poses. */
 final class EditorCollisionSync {
     private final Node root;
+    private final Node poseSink = new Node();
     private boolean updatingControls;
     private final Set<Spatial> changed = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<Spatial> renderingChanged = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -152,6 +153,14 @@ final class EditorCollisionSync {
             }
             if (!rotation.isSimilar(orientation, 1e-5f)) {
                 body.setPhysicsRotation(orientation);
+            }
+            // Authored transforms drive offline and static bodies. Consume
+            // Minie's pending world pose on a detached target. Feeding it back
+            // through a rotated, nonuniformly scaled parent changes the local
+            // offset on every drag. Leave simulated poses to their controls.
+            if (!local && spatial.getParent() != null
+                    && (body.getPhysicsSpace() == null || body.isStatic())) {
+                body.getMotionState().applyTransform(poseSink);
             }
         } else if (control instanceof GhostControl ghost) {
             boolean local = ghost.isApplyPhysicsLocal();

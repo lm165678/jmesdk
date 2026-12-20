@@ -1127,12 +1127,12 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                 toolsNode.updateLogicalState(tpf);
                 if (fakap != null) {
                     fakap.updateFake(tpf);
-                    editorCollisionSync.updateControls(() -> fakap.updateExternalLogicalState(rootNode, tpf));
+                    updateSceneControls(() -> fakap.updateExternalLogicalState(rootNode, tpf));
                     fakap.updateExternalLogicalState(guiNode, tpf);
                     fakap.updateExternalGeometricState(rootNode);
                     fakap.updateExternalGeometricState(guiNode);
                 } else {
-                    editorCollisionSync.updateControls(() -> rootNode.updateLogicalState(tpf));
+                    updateSceneControls(() -> rootNode.updateLogicalState(tpf));
                     guiNode.updateLogicalState(tpf);
                     rootNode.updateGeometricState();
                     guiNode.updateGeometricState();
@@ -1674,6 +1674,13 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         if (pbrSky != null) {
             pbrSky.removeFromParent();
         }
+    }
+
+    // Composer drags run in AppState.update, after the pre-physics flush.
+    // Publish those edits before a child control can replay its old world pose.
+    void updateSceneControls(Runnable update) {
+        flushEditorCollision();
+        editorCollisionSync.updateControls(update);
     }
 
     /** Synchronizes pending editor transforms on the render thread before exporting the scene. */
