@@ -1,3 +1,29 @@
+## 2026-12-20 Scene-wide instancing and static Batch
+
+Engine dev_feature_opt_sdfgi c6dacae3b9b6 pairs with SDK master a38b6b00ba39.
+Tools / Instance on a single regular node scans its descendants by parent
+and draw signature. A geometry scopes the search to matching geometry
+siblings. Multi-select stays explicit. Matching whole subtrees take precedence.
+One clustered configuration and one undo cover all groups. Singletons stay put.
+Manual invalid selections are rejected before mutation. Automatic scans skip
+ineligible branches. No cross-parent flattening. Scene trees show the original
+source children under the new group and hide generated draw packets.
+Batch now moves static rigid bodies onto transform-only nodes next to one
+merged mesh. Move the group to move both. Dynamic and kinematic bodies still
+require Instance. This supersedes the earlier blanket Batch control rejection.
+
+Isolated tests passed for mixed signatures, single geometry, root and branch
+scope, multi-part source hierarchies, undo/redo and ClusteredInstanceNode
+settings. TestScene1 root grouped all three Gold bodies in both modes, kept
+the scene loadable and restored the original objects on undo. TestInstance1
+on disk had only the sky and lighting. A reproduction using three default
+PBR boxes and SDK primitive static shapes verified 36 merged triangles,
+three independent colliders with original positions, J3O reload and undo/redo.
+InstanceSceneEditSmoke, InstanceEditingSmoke with native Bullet, generated
+glTF InstanceImportSmoke and Vulkan/OpenGL InstanceViewerSmoke passed.
+No full SDK build, live NetBeans menu walkthrough or installation. User owns
+the SDK build. Transform property layout remains a mockup pending review.
+
 ## 2026-12-20 Import Model preview and instance editing
 
 Engine dev_feature_opt_sdfgi c6dacae3b9b6 pairs with SDK master 766d15bda55b.
