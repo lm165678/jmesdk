@@ -59,7 +59,7 @@ public final class SdfGiSettingsSmoke {
         fields.load(SDFGISettings.fromProperties(properties));
         check(fields.snapshot().isCachedBounces() && fields.snapshot().getBounceCount() == 1, "Bounce defaults");
         check(!fields.snapshot().isEnabled() && !fields.snapshot().isHalfResolution()
-                && fields.snapshot().isFarField() && fields.snapshot().isSurfaceCards()
+                && fields.snapshot().isFarField() && !fields.snapshot().isSurfaceCards()
                 && fields.snapshot().isGpuDistanceField() && fields.snapshot().isVoxelOcclusion()
                 && !fields.snapshot().isSharedVoxelization()
                 && fields.snapshot().getMinCellSize() == 0.5f && fields.snapshot().getGpuGridSize() == 128
@@ -78,7 +78,7 @@ public final class SdfGiSettingsSmoke {
             }
             if (component instanceof JCheckBox enabled) {
                 options.put(enabled.getName(), enabled);
-                if ("surfaceCards".equals(enabled.getName()) || "half".equals(enabled.getName())
+                if ("half".equals(enabled.getName())
                         || "sdfShadows".equals(enabled.getName())) {
                     enabled.doClick();
                 }

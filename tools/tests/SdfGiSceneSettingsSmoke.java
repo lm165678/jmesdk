@@ -56,6 +56,7 @@ public final class SdfGiSceneSettingsSmoke {
         project.setBaseProbeSpacing(3f);
         fields.setProjectDefaults(project);
         fields.load(new Properties(), true);
+        check(!((JCheckBox) component(fields, "sdfgi.surfaceCards")).isSelected(), "Near cards should default off");
         Properties projectKeys = new Properties();
         project.writeTo(projectKeys);
         for (String property : projectKeys.stringPropertyNames()) {
