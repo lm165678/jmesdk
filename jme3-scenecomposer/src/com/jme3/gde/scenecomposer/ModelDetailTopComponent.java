@@ -345,8 +345,12 @@ public final class ModelDetailTopComponent extends TopComponent {
      * allows inspection only. Baking commits through the supplied scene editor.
      */
     public static void showSelection(Spatial spatial, SceneEditorController controller) {
+        showSelection(spatial, controller, java.util.List.of());
+    }
+
+    static void showSelection(Spatial spatial, SceneEditorController controller, java.util.List<Spatial> selection) {
         if (!SwingUtilities.isEventDispatchThread()) {
-            SwingUtilities.invokeLater(() -> showSelection(spatial, controller));
+            SwingUtilities.invokeLater(() -> showSelection(spatial, controller, selection));
             return;
         }
         if (instance == null) {
@@ -356,7 +360,7 @@ public final class ModelDetailTopComponent extends TopComponent {
         ModelDetailTopComponent panel = instance;
         panel.embedInProperties();
         panel.enableModelInputs(false);
-        if (panel.contexts != null && panel.selected != spatial) {
+        if (panel.contexts != null && panel.selected != spatial && !panel.instanceList.displays(spatial)) {
             panel.instanceList.showOwner(null, null, null);
             panel.showContext("none");
         }
@@ -423,7 +427,12 @@ public final class ModelDetailTopComponent extends TopComponent {
                     panel.physics.showSelection(count > 0 ? spatial : null, controller);
                     if (panel.contexts != null) {
                         if (instances) {
-                            panel.instanceList.showOwner(request, (com.jme3.scene.instancing.InstancedNode) candidate, item);
+                            var target = (com.jme3.scene.instancing.InstancedNode) candidate;
+                            if (item != null && selection.contains(item)) {
+                                panel.instanceList.showItems(request, target, selection);
+                            } else {
+                                panel.instanceList.showOwner(request, target, item);
+                            }
                             panel.showContext("instances");
                         } else if (gi) {
                             if (panel.giTarget != spatial) {

@@ -1718,7 +1718,8 @@ private void jToggleSelectGeomActionPerformed(java.awt.event.ActionEvent evt) {/
     }
 
     private void selectSpatial(Spatial selection) {
-        ModelDetailTopComponent.showSelection(selection, editorController);
+        ModelDetailTopComponent.showSelection(selection, editorController,
+                toolController == null ? java.util.List.of() : toolController.getSelectedSpatials());
         if (editorController != null) {
             editorController.setSelectedSpat(selection);
         }

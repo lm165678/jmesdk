@@ -150,10 +150,23 @@ public final class InstanceSceneAction extends AbstractAction {
                     node.refresh(true);
                 }
             }
-            var nodes = selected.stream().map(root::getChild).filter(java.util.Objects::nonNull)
-                    .toArray(AbstractSceneExplorerNode[]::new);
-            SceneViewerTopComponent.findInstance().setActivatedNodes(nodes);
-            SceneExplorerTopComponent.findInstance().setSelectedNode(nodes);
+            select(scene, selected);
         });
+    }
+
+    /** EDT only. Selection alone must not rebuild the tree, dirty the scene or add an undo step. */
+    static void select(SceneRequest scene, List<Spatial> selected) {
+        if (!active(scene)) {
+            return;
+        }
+        var nodes = selected.stream().map(scene.getJmeNode()::getChild)
+                .toArray(AbstractSceneExplorerNode[]::new);
+        for (var node : nodes) {
+            if (node == null) {
+                return;
+            }
+        }
+        SceneViewerTopComponent.findInstance().setActivatedNodes(nodes);
+        SceneExplorerTopComponent.findInstance().setSelectedNode(nodes);
     }
 }

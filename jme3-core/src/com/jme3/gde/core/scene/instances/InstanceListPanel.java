@@ -17,18 +17,19 @@ import java.awt.GridLayout;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import javax.swing.*;
 import javax.swing.table.AbstractTableModel;
 
 /**
  * EDT inspector backed by scene-owned snapshots. Values are local to the group.
- * 第一步：在属性面板 Instance List 选择一行，双击修改位置、欧拉角（度）或缩放。
+ * 第一步：在 Instance List 单击一行，3DViewer 同步高亮并移动操作轴。Ctrl 多选，双击数值编辑变换。
  * 第二步：Add 复制该行，Delete 键或按钮删除选中行。最后一个模板仅在本次会话保留。
  * 第三步：ClusteredInstanceNode 可修改叶容量、CPU 剔除后点击 Rebuild Tree。引擎在下一次使用树时重建。
  */
 public final class InstanceListPanel extends JPanel {
-    private record Row(Spatial source, String name, float[] values) {
+    record Row(Spatial source, String name, float[] values) {
         static Row snapshot(Spatial source) {
             Transform transform = source.getLocalTransform();
             Vector3f t = transform.getTranslation();
@@ -51,6 +52,7 @@ public final class InstanceListPanel extends JPanel {
     private SceneRequest scene;
     private InstancedNode owner;
     private int revision;
+    private boolean updatingRows;
 
     private final javax.swing.event.ChangeListener edits = event -> EventQueue.invokeLater(() -> {
         if (isShowing() && !table.isEditing()) {
@@ -65,6 +67,10 @@ public final class InstanceListPanel extends JPanel {
     }
 
     public InstanceListPanel() {
+        this(InstanceSceneAction::select);
+    }
+
+    InstanceListPanel(BiConsumer<SceneRequest, List<Spatial>> select) {
         super(new BorderLayout(4, 4));
         JPanel actions = new JPanel(new BorderLayout(4, 0));
         JPanel buttons = new JPanel(new GridLayout(1, 2, 4, 0));
@@ -75,6 +81,19 @@ public final class InstanceListPanel extends JPanel {
         add(actions, BorderLayout.NORTH);
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        table.getSelectionModel().addListSelectionListener(event -> {
+            if (updatingRows || event.getValueIsAdjusting()) {
+                return;
+            }
+            var selection = selectedSources();
+            int ticket = ++revision;
+            // Finish the table gesture before Properties receives the new activated nodes.
+            EventQueue.invokeLater(() -> {
+                if (ticket == revision) {
+                    select.accept(scene, selection);
+                }
+            });
+        });
         table.putClientProperty("terminateEditOnFocusLost", true);
         table.getColumnModel().getColumn(0).setPreferredWidth(130);
         table.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "removeInstances");
@@ -130,11 +149,30 @@ public final class InstanceListPanel extends JPanel {
         super.removeNotify();
     }
 
+    private List<Spatial> selectedSources() {
+        var selected = new java.util.ArrayList<Spatial>();
+        int lead = table.getSelectionModel().getLeadSelectionIndex();
+        for (int index : table.getSelectedRows()) {
+            Spatial source = rows.get(index).source();
+            if (index == lead) {
+                selected.add(0, source);
+            } else {
+                selected.add(source);
+            }
+        }
+        return List.copyOf(selected);
+    }
+
+    /** EDT only. Keep the table and its active editor mounted when switching rows. */
+    public boolean displays(Spatial spatial) {
+        return spatial != null && (spatial == owner || rows.stream().anyMatch(row -> row.source() == spatial));
+    }
+
     private void removeSelected() {
         if (table.isEditing() || table.getSelectedRowCount() == 0) {
             return;
         }
-        var sources = java.util.Arrays.stream(table.getSelectedRows()).mapToObj(i -> rows.get(i).source()).toList();
+        var sources = selectedSources();
         InstancedNode target = owner;
         submit(changed -> InstanceItems.remove(target, sources, changed));
     }
@@ -150,6 +188,11 @@ public final class InstanceListPanel extends JPanel {
 
     /** EDT only. Passing null clears all references when the scene closes. */
     public void showOwner(SceneRequest request, InstancedNode target, Spatial selected) {
+        showItems(request, target, selected == null ? List.of() : List.of(selected));
+    }
+
+    /** EDT only. The first item is the active transform pivot. An empty list preserves surviving rows on refresh. */
+    public void showItems(SceneRequest request, InstancedNode target, List<Spatial> selected) {
         int ticket = ++revision;
         boolean reset = target != owner || request != scene;
         scene = request;
@@ -158,8 +201,7 @@ public final class InstanceListPanel extends JPanel {
             if (table.isEditing()) {
                 table.getCellEditor().cancelCellEditing();
             }
-            rows = List.of();
-            ((Model) table.getModel()).fireTableDataChanged();
+            replaceRows(List.of(), List.of());
             tree.setVisible(false);
             addButton.setEnabled(false);
             deleteButton.setEnabled(false);
@@ -167,8 +209,7 @@ public final class InstanceListPanel extends JPanel {
         if (target == null) {
             return;
         }
-        var previous = java.util.Arrays.stream(table.getSelectedRows())
-                .mapToObj(i -> rows.get(i).source()).collect(java.util.stream.Collectors.toSet());
+        var selection = selected.isEmpty() ? selectedSources() : List.copyOf(selected);
         SceneApplication.getApplication().enqueue(() -> {
             var snapshot = InstanceItems.children(target).stream().map(Row::snapshot).toList();
             boolean template = InstanceItems.hasTemplate(target);
@@ -178,7 +219,10 @@ public final class InstanceListPanel extends JPanel {
                 if (ticket != revision || SceneApplication.getApplication().getCurrentSceneRequest() != request) {
                     return;
                 }
-                rows = snapshot;
+                if (table.isEditing()) {
+                    return;
+                }
+                replaceRows(snapshot, selection);
                 label.setText(text("instanceList") + " (" + rows.size() + ")");
                 addButton.setEnabled(!rows.isEmpty() || template);
                 deleteButton.setEnabled(!rows.isEmpty());
@@ -187,19 +231,36 @@ public final class InstanceListPanel extends JPanel {
                     capacity.setValue(leaf);
                     cpu.setSelected(culling);
                 }
-                ((Model) table.getModel()).fireTableDataChanged();
-                for (int i = 0; i < rows.size(); i++) {
-                    Spatial source = rows.get(i).source();
-                    if (source == selected || selected == null && previous.contains(source)) {
-                        table.addRowSelectionInterval(i, i);
-                        if (source == selected) {
-                            table.scrollRectToVisible(table.getCellRect(i, 0, true));
-                        }
-                    }
-                }
             });
             return null;
         });
+    }
+
+    void replaceRows(List<Row> snapshot, List<Spatial> selection) {
+        updatingRows = true;
+        try {
+            rows = snapshot;
+            ((Model) table.getModel()).fireTableDataChanged();
+            if (selection.isEmpty()) {
+                return;
+            }
+            var wanted = new java.util.HashSet<>(selection);
+            int lead = -1;
+            for (int i = 0; i < rows.size(); i++) {
+                Spatial source = rows.get(i).source();
+                if (source == selection.get(0)) {
+                    lead = i;
+                } else if (wanted.contains(source)) {
+                    table.addRowSelectionInterval(i, i);
+                }
+            }
+            if (lead >= 0) {
+                table.addRowSelectionInterval(lead, lead);
+                table.scrollRectToVisible(table.getCellRect(lead, 0, true));
+            }
+        } finally {
+            updatingRows = false;
+        }
     }
 
     private final class Model extends AbstractTableModel {
