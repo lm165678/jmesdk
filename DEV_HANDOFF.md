@@ -1,3 +1,24 @@
+## 2026-12-21 RayFlux mesh admission and managed shadow LOD
+
+SDK master 51fe56c13fa1 (includes 900fb6f090ee and 242a14e8fe2f) with
+engine dev_feature_opt_sdfgi 6d17aa671f1d. Local implementations. The
+user owns SDK builds. No IDE startup, packaging or TestGame file changes.
+
+Project and scene panels expose RayFlux automatic LOD (limit triangles),
+Near triangle budget, and RayFlux LOD Bias. The switch defaults on with
+Prioritize. Turning it off processes all eligible geometry in GPU batches.
+Bias remains active in either mode and defaults to 0. Large snapshots cost
+memory and time. CPU near and far fields require explicit settings. In
+particular a missing sdfgi.farField key now defaults false. A nonzero light
+Shadow LOD bias affects all cascades. At zero, instanced shadows use the
+light camera and ordinary meshes keep the existing level unless Shadow
+camera LOD for ordinary meshes is checked. No change to exposure settings.
+
+Isolated JDK 25 compilation including JmeLight and headless SdfGiSettingsSmoke
+and SdfGiSceneSettingsSmoke passed. Engine DEV_HANDOFF.md records offscreen
+forest, TestSDFGI, TestSDFGI2 and TestScene5 results including unresolved FPS
+variance. Interactive verification awaits the user's SDK build.
+
 ## 2026-12-21 Expose the existing HDR exposure filter enable state
 
 SDK master 99febb91c867 with engine dev_feature_opt_sdfgi 8a7c2e0957aa.
