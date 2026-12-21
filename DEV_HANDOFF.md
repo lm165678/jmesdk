@@ -1,3 +1,20 @@
+## 2026-12-22 Material editor render-state labels
+
+SDK 6abf44710 with engine 7244679fa. In the J3M editor, Additional
+RenderState now preserves the measured widths of the built-in names.
+A 32767 px preferred spacer and zero-width label minima left checkbox
+names only 3 px wide at a 1320 px panel width in the 125% FlatLaf check.
+The spacer now expands from 8 px and checkbox rows follow their controls'
+height. Selection and text labels no longer request a fixed 100 px.
+Material values and rendering are unchanged.
+
+Isolated MaterialUiSmoke passed with all eight state rows after filtering
+and resizing to 1320, 320 and 560 px. Headless FlatDarkLaf widget renders
+at 125% and 200% showed full names at all three widths. At 320 px and
+200% the value fields have little room and may abbreviate their contents.
+No SDK build, installation or launch. Check the docked tab in the next
+user-built SDK. Engine and VulkanDrv untouched.
+
 ## 2026-12-22 Keep VT pages resident when rotating the editor sun
 
 SDK base 40d540553, engine 7244679fa. Only the SDK VT preview and its
