@@ -1,3 +1,23 @@
+## 2026-12-21 Expose the existing HDR exposure filter enable state
+
+SDK master 99febb91c867 with engine dev_feature_opt_sdfgi 8a7c2e0957aa.
+The user owns the SDK build. No SDK build, launch, packaging or installation.
+No changes to the existing filter, FPP chain, defaults, options or scene files.
+
+Scene Composer Post processing > Exposure > Enable reflects the existing
+Exposure key. Missing means enabled as in EditorPostProcessing.create().
+Explicit zero bypasses the filter. Automatic exposure chooses metering
+versus compensation only when enabled. Changing modes preserves values.
+Keep Global HDR / FPP on and Legacy reference off for the HDR chain.
+
+Targeted JDK 25 compilation and isolated headless HistogramFilmPanelSmoke
+passed. Loaded 21 TestGame Scenes/*.j3o files read-only and replayed the
+exposure flags into an isolated panel. 17 had an enabled saved filter,
+3 had no filter and only GreenwayForest explicitly set Exposure=0.
+Enable and save that scene manually if desired. In an engine-only VT and
+RayFlux replay the dark frame became readable with automatic Legacy metering
+at 0 EV. See the paired engine handoff for details and remaining GI issues.
+
 ## 2026-12-20 Foliage receivers, material tools and legacy sky settings
 
 Paired engine dev_feature_opt_sdfgi 10e6ead3759d and SDK master 1fd6c0becac2.
