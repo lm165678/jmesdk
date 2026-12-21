@@ -62,7 +62,21 @@ public final class HistogramFilmPanelSmoke {
                 }
                 Method apply = panel.getClass().getDeclaredMethod("applySettings", java.util.Map.class);
                 apply.setAccessible(true);
+                JCheckBox exposure = (JCheckBox) inputs.get("Exposure");
+                apply.invoke(panel, java.util.Map.of("Exposure", 0d, "AutomaticExposure", 1d));
+                if (exposure.isSelected() || !exposure.isEnabled() || inputs.get("AutomaticExposure").isEnabled()
+                        || inputs.get("ExposureCompensation").isEnabled() || inputs.get("ExposureMin").isEnabled()) {
+                    throw new AssertionError("A saved exposure bypass must be visible and reversible");
+                }
+                apply.invoke(panel, java.util.Map.of("Exposure", 1d, "AutomaticExposure", 0d));
+                if (!inputs.get("ExposureCompensation").isEnabled() || inputs.get("HistogramExposure").isEnabled()) {
+                    throw new AssertionError("Manual exposure must retain EV compensation");
+                }
                 apply.invoke(panel, java.util.Map.of("FXAA", 1d));
+                if (!exposure.isSelected() || !inputs.get("ExposureMin").isEnabled()
+                        || exposure.getToolTipText().contains("PostExposure")) {
+                    throw new AssertionError("Default exposure must remain enabled for old scenes");
+                }
                 JComboBox<?> upscaling = (JComboBox<?>) inputs.get("Upscaling");
                 if (upscaling.getSelectedIndex() != 0 || !shaderOutput.isSelected()) {
                     throw new AssertionError("Old scenes must default to no upscaling and shader output");

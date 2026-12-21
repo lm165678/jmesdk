@@ -15,11 +15,14 @@ import javax.swing.*;
  * 第四步：使用 TAA 或 FSR2 时，在 Post processing 设置 Opaque velocity pass。
  * 默认 GBufferPass，选择 Separate Pass 单独绘制不透明物体速度，切回可恢复。
  * 保存 J3O 会记住两种时间重建方式共用的选择。
+ * 第一步：在 Exposure 中启用滤镜。旧场景缺少此项时默认开启。
+ * 第二步：选择自动测光或关闭自动测光后手动调整 EV。关闭滤镜会保留测光设置。
  */
 final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.core.scene.SceneListener {
     private final java.util.Map<String, JComponent> inputs = new java.util.LinkedHashMap<>();
     private final java.util.Map<String, Double> defaults = new java.util.LinkedHashMap<>();
     private boolean refreshing;
+    private final JButton resetExposure = new JButton(EditorMessages.text("PostResetExposure"));
     private final JCheckBox virtualTextures = new JCheckBox();
     private final Timer vtStats = new Timer(750, event -> {
         if (virtualTextures.isSelected()) {
@@ -95,6 +98,7 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         number(upscaling, "UpscalingScale", 2d / 3d, .25, 1, .01);
         number(upscaling, "UpscalingSharpness", .2, 0, 1, .05);
         JPanel exposure = section(stack, "Exposure");
+        toggle(exposure, "Exposure", true);
         toggle(exposure, "AutomaticExposure", true);
         toggle(exposure, "HistogramExposure", false);
         number(exposure, "MinBrightness", .03, .00001, 65504, .01);
@@ -104,7 +108,6 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         number(exposure, "LowPercent", .1, 0, .98, .01);
         number(exposure, "HighPercent", .9, .01, 1, .01);
         number(exposure, "TransitionDistance", 1.5, .1, 10, .1);
-        JButton resetExposure = new JButton(EditorMessages.text("PostResetExposure"));
         resetExposure.addActionListener(event -> send("ResetExposure", 1));
         row(exposure, "ResetExposure", resetExposure);
         number(exposure, "ExposureCompensation", 0, -16, 16, 0.25);
@@ -233,7 +236,7 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         defaults.put(key, initial ? 1d : 0d);
         input.addActionListener(event -> send(key, input.isSelected() ? 1 : 0));
         row(rows, key, input);
-        if (java.util.Set.of("Bloom", "ToneMap", "FXAA", "ScreenSpaceShadow", "SSGI", "SSAO", "Fog", "DepthOfField").contains(key)) {
+        if (java.util.Set.of("Exposure", "Bloom", "ToneMap", "FXAA", "ScreenSpaceShadow", "SSGI", "SSAO", "Fog", "DepthOfField").contains(key)) {
             ((JLabel) rows.getComponent(rows.getComponentCount() - 2)).setText(EditorMessages.text("PostEffectEnabled"));
         }
     }
@@ -286,14 +289,24 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         ((java.awt.CardLayout) aaCards.getLayout()).show(aaCards, Integer.toString(legacy || temporalUpscaling ? 0 : aaMode));
         aaCards.revalidate();
         aaCards.repaint();
-        boolean exposure = ((JCheckBox) inputs.get("HistogramExposure")).isSelected();
+        boolean exposure = ((JCheckBox) inputs.get("Exposure")).isSelected();
+        boolean automatic = exposure && ((JCheckBox) inputs.get("AutomaticExposure")).isSelected();
+        boolean histogram = ((JCheckBox) inputs.get("HistogramExposure")).isSelected();
+        inputs.get("AutomaticExposure").setEnabled(exposure);
+        inputs.get("ExposureCompensation").setEnabled(exposure);
+        inputs.get("HistogramExposure").setEnabled(automatic);
+        inputs.get("ExposureSpeedUp").setEnabled(automatic);
+        inputs.get("ExposureSpeedDown").setEnabled(automatic);
+        resetExposure.setEnabled(automatic);
         boolean film = ((JCheckBox) inputs.get("FilmLutTonemap")).isSelected();
         for (var entry : inputs.entrySet()) {
             String key = entry.getKey();
             if (java.util.Set.of("MinBrightness", "MaxBrightness", "HistogramMin", "HistogramMax", "TransitionDistance").contains(key)) {
-                entry.getValue().setEnabled(exposure);
+                entry.getValue().setEnabled(automatic && histogram);
             } else if (key.equals("ExposureMin") || key.equals("ExposureMax")) {
-                entry.getValue().setEnabled(!exposure);
+                entry.getValue().setEnabled(automatic && !histogram);
+            } else if (key.equals("LowPercent") || key.equals("HighPercent")) {
+                entry.getValue().setEnabled(automatic);
             } else if (key.equals("FilmicCurve") || key.equals("WhitePoint")) {
                 entry.getValue().setEnabled(!film);
             } else if (key.equals("FilmLutTonemap")) {
