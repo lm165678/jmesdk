@@ -107,6 +107,8 @@ public final class SdfGiSceneFields extends JPanel {
         row("gpuTargetMs", "gpuTargetMs");
         row("halfResolution", "half");
         row("gpuDistanceField", "gpuDistanceField");
+        row("nearBudgetPolicy", "nearBudgetPolicy");
+        row("voxelLodBias", "voxelLodBias");
         row("surfaceCards", "surfaceCards");
         row("voxelOcclusion", "voxelOcclusion");
         row("sharedVoxelization", "sharedVoxelization");
@@ -185,6 +187,8 @@ public final class SdfGiSceneFields extends JPanel {
             SdfGiFields.TraceMode mode = new SdfGiFields.TraceMode();
             mode.addActionListener(event -> showSettings(mode.software()));
             value = mode;
+        } else if ("nearBudgetPolicy".equals(property)) {
+            value = SdfGiFields.policyChoice();
         } else if ("gpuGridSize".equals(property) || "visibilityGridSize".equals(property)) {
             JComboBox<String> choice = SdfGiFields.gridSizeChoice();
             choice.addActionListener(event -> updateGridOptions());

@@ -63,7 +63,7 @@ public final class SdfGiSettingsSmoke {
         fields.load(SDFGISettings.fromProperties(properties));
         check(fields.snapshot().isCachedBounces() && fields.snapshot().getBounceCount() == 1, "Bounce defaults");
         check(!fields.snapshot().isEnabled() && !fields.snapshot().isHalfResolution()
-                && fields.snapshot().isFarField() && !fields.snapshot().isSurfaceCards()
+                && !fields.snapshot().isFarField() && !fields.snapshot().isSurfaceCards()
                 && fields.snapshot().isGpuDistanceField() && fields.snapshot().isVoxelOcclusion()
                 && !fields.snapshot().isSharedVoxelization()
                 && fields.snapshot().getMinCellSize() == 0.5f && fields.snapshot().getGpuGridSize() == 128
@@ -86,7 +86,7 @@ public final class SdfGiSettingsSmoke {
                     check(enabled.isSelected(), "Unified sky should default on");
                     enabled.doClick();
                 }
-                if ("half".equals(enabled.getName())
+                if ("farField".equals(enabled.getName()) || "half".equals(enabled.getName())
                         || "sdfShadows".equals(enabled.getName())) {
                     enabled.doClick();
                 }
@@ -97,6 +97,11 @@ public final class SdfGiSettingsSmoke {
                     check(!mode.software() && !mode.getItemAt(1).contains("SDF"), "Mode label");
                     mode.setSelectedIndex(1);
                     check(fields.snapshot().isEnabled(), "Software mode");
+                    continue;
+                }
+                if ("nearBudgetPolicy".equals(choice.getName())) {
+                    check("Prioritize".equals(choice.getSelectedItem()), "Default budget policy");
+                    choice.setSelectedItem("ReduceLod");
                     continue;
                 }
                 if ("visibilityGridSize".equals(choice.getName())) {
@@ -131,6 +136,7 @@ public final class SdfGiSettingsSmoke {
                     case "hysteresis" -> "0.6";
                     case "worldIndex" -> "GI/City,2.j3o";
                     case "streamMiB" -> "192";
+                    case "voxelLodBias" -> "2";
                     case "gpuTargetMs" -> "1.25";
                     default -> throw new AssertionError(field.getName());
                 });
@@ -159,6 +165,8 @@ public final class SdfGiSettingsSmoke {
         }
         check(fields.snapshot().getIntensity() == 3.5f, "Edited value did not reload");
         SDFGISettings active = fields.snapshot();
+        check(active.getVoxelLodBias() == 2 && active.getNearBudgetPolicy() == SDFGISettings.NearBudgetPolicy.ReduceLod,
+                "Voxel LOD settings");
         check(active.isGpuDistanceField() && !active.isSurfaceCards() && active.isFarField()
                 && active.isAsyncFarField() && active.isVoxelOcclusion() && active.isSdfShadows(),
                 "Field sources or occlusion did not reload");

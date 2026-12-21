@@ -49,6 +49,8 @@ final class SdfGiFields extends JPanel {
     private final TraceMode mode = field("enabled", 0, 0, new TraceMode());
     private final JCheckBox halfResolution = option("half", 2, 11);
     private final JCheckBox gpuDistanceField = option("gpuDistanceField", 0, 8);
+    private final JComboBox<String> nearBudgetPolicy = field("nearBudgetPolicy", 0, 21, policyChoice());
+    private final JTextField voxelLodBias = field("voxelLodBias", 2, 21);
     private final JCheckBox surfaceCards = option("surfaceCards", 2, 8);
     private final JCheckBox farField = option("farField", 0, 9);
     private final JCheckBox asyncFarField = option("asyncFarField", 2, 9);
@@ -282,6 +284,8 @@ final class SdfGiFields extends JPanel {
             }
         }
         surfaceCards.setEnabled(mode.isEnabled() && gpuDistanceField.isSelected());
+        nearBudgetPolicy.setEnabled(mode.isEnabled() && (gpuDistanceField.isSelected() || voxelOcclusion.isSelected()));
+        voxelLodBias.setEnabled(nearBudgetPolicy.isEnabled());
         sharedVoxelization.setEnabled(mode.isEnabled() && !linked && gpuDistanceField.isSelected()
                 && voxelOcclusion.isSelected() && "64".equals(visibilityGridSize.getSelectedItem())
                 && cubic(yScale.getText()));
@@ -320,6 +324,11 @@ final class SdfGiFields extends JPanel {
         }
         revalidate();
         repaint();
+    }
+
+    static JComboBox<String> policyChoice() {
+        return new JComboBox<>(java.util.Arrays.stream(SDFGISettings.NearBudgetPolicy.values())
+                .map(Enum::name).toArray(String[]::new));
     }
 
     static JComboBox<String> gridSizeChoice() {
@@ -362,6 +371,8 @@ final class SdfGiFields extends JPanel {
             halfResolution.setSelected(settings.isHalfResolution());
             gpuDistanceField.setSelected(settings.isGpuDistanceField());
             surfaceCards.setSelected(settings.isSurfaceCards());
+            nearBudgetPolicy.setSelectedItem(settings.getNearBudgetPolicy().name());
+            voxelLodBias.setText(Integer.toString(settings.getVoxelLodBias()));
             farField.setSelected(settings.isFarField());
             asyncFarField.setSelected(settings.isAsyncFarField());
             voxelOcclusion.setSelected(settings.isVoxelOcclusion());
@@ -424,6 +435,8 @@ final class SdfGiFields extends JPanel {
         settings.setHalfResolution(halfResolution.isSelected());
         settings.setGpuDistanceField(gpuDistanceField.isSelected());
         settings.setSurfaceCards(surfaceCards.isSelected());
+        settings.setNearBudgetPolicy(SDFGISettings.NearBudgetPolicy.valueOf((String) nearBudgetPolicy.getSelectedItem()));
+        read(voxelLodBias, value -> settings.setVoxelLodBias(Integer.parseInt(value)));
         settings.setFarField(farField.isSelected());
         settings.setAsyncFarField(asyncFarField.isSelected());
         settings.setVoxelOcclusion(voxelOcclusion.isSelected());
