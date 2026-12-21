@@ -180,6 +180,12 @@ public final class SdfGiSettingsSmoke {
         fields.load(fields.snapshot());
         link.doClick();
         check(fields.snapshot().getBaseProbeSpacing() == 1.25f, "Manual project interval lost");
+        JCheckBox autoLod = options.get("automaticVoxelLod");
+        check(autoLod.isSelected(), "Automatic voxel LOD defaults on");
+        autoLod.doClick();
+        check(!fields.snapshot().isAutomaticVoxelLod() && fields.snapshot().getVoxelLodBias() == 2,
+                "Unlimited mode preserves manual LOD bias");
+        autoLod.doClick();
         JCheckBox shared = options.get("sharedVoxelization");
         check(shared.isEnabled(), "Sharing is unavailable for mesh surfaces");
         shared.doClick();

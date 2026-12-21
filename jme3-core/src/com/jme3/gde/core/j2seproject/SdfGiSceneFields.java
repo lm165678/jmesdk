@@ -107,6 +107,7 @@ public final class SdfGiSceneFields extends JPanel {
         row("gpuTargetMs", "gpuTargetMs");
         row("halfResolution", "half");
         row("gpuDistanceField", "gpuDistanceField");
+        row("automaticVoxelLod", "automaticVoxelLod");
         row("nearBudgetPolicy", "nearBudgetPolicy");
         row("voxelLodBias", "voxelLodBias");
         row("surfaceCards", "surfaceCards");
@@ -236,6 +237,8 @@ public final class SdfGiSceneFields extends JPanel {
 
     private void updateGridOptions() {
         boolean gpu = checked("gpuDistanceField");
+        Row budget = rows.get("sdfgi.nearBudgetPolicy");
+        budget.value.setEnabled(editable && budget.override.isSelected() && checked("automaticVoxelLod"));
         boolean fine = "128".equals(rows.get("sdfgi.visibilityGridSize").readValue());
         boolean linked = checked("linkProbeSpacing");
         Row spacing = rows.get("sdfgi.baseProbeSpacing");

@@ -49,6 +49,7 @@ final class SdfGiFields extends JPanel {
     private final TraceMode mode = field("enabled", 0, 0, new TraceMode());
     private final JCheckBox halfResolution = option("half", 2, 11);
     private final JCheckBox gpuDistanceField = option("gpuDistanceField", 0, 8);
+    private final JCheckBox automaticVoxelLod = option("automaticVoxelLod", 0, 22);
     private final JComboBox<String> nearBudgetPolicy = field("nearBudgetPolicy", 0, 21, policyChoice());
     private final JTextField voxelLodBias = field("voxelLodBias", 2, 21);
     private final JCheckBox surfaceCards = option("surfaceCards", 2, 8);
@@ -138,6 +139,7 @@ final class SdfGiFields extends JPanel {
         });
         gpuGridSize.addActionListener(event -> updateOptions());
         visibilityGridSize.addActionListener(event -> updateOptions());
+        automaticVoxelLod.addActionListener(event -> updateOptions());
         gpuDistanceField.addActionListener(event -> updateOptions());
         voxelOcclusion.addActionListener(event -> updateOptions());
         sharedVoxelization.addActionListener(event -> updateOptions());
@@ -284,8 +286,9 @@ final class SdfGiFields extends JPanel {
             }
         }
         surfaceCards.setEnabled(mode.isEnabled() && gpuDistanceField.isSelected());
-        nearBudgetPolicy.setEnabled(mode.isEnabled() && (gpuDistanceField.isSelected() || voxelOcclusion.isSelected()));
-        voxelLodBias.setEnabled(nearBudgetPolicy.isEnabled());
+        automaticVoxelLod.setEnabled(mode.isEnabled() && (gpuDistanceField.isSelected() || voxelOcclusion.isSelected()));
+        nearBudgetPolicy.setEnabled(automaticVoxelLod.isEnabled() && automaticVoxelLod.isSelected());
+        voxelLodBias.setEnabled(automaticVoxelLod.isEnabled());
         sharedVoxelization.setEnabled(mode.isEnabled() && !linked && gpuDistanceField.isSelected()
                 && voxelOcclusion.isSelected() && "64".equals(visibilityGridSize.getSelectedItem())
                 && cubic(yScale.getText()));
@@ -371,6 +374,7 @@ final class SdfGiFields extends JPanel {
             halfResolution.setSelected(settings.isHalfResolution());
             gpuDistanceField.setSelected(settings.isGpuDistanceField());
             surfaceCards.setSelected(settings.isSurfaceCards());
+            automaticVoxelLod.setSelected(settings.isAutomaticVoxelLod());
             nearBudgetPolicy.setSelectedItem(settings.getNearBudgetPolicy().name());
             voxelLodBias.setText(Integer.toString(settings.getVoxelLodBias()));
             farField.setSelected(settings.isFarField());
@@ -435,6 +439,7 @@ final class SdfGiFields extends JPanel {
         settings.setHalfResolution(halfResolution.isSelected());
         settings.setGpuDistanceField(gpuDistanceField.isSelected());
         settings.setSurfaceCards(surfaceCards.isSelected());
+        settings.setAutomaticVoxelLod(automaticVoxelLod.isSelected());
         settings.setNearBudgetPolicy(SDFGISettings.NearBudgetPolicy.valueOf((String) nearBudgetPolicy.getSelectedItem()));
         read(voxelLodBias, value -> settings.setVoxelLodBias(Integer.parseInt(value)));
         settings.setFarField(farField.isSelected());
