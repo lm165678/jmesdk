@@ -153,9 +153,14 @@ public class JmeLight extends AbstractSceneExplorerNode {
             shadows.put(makeEmbedProperty(settings, type, int.class, "getFilterRadius", "setFilterRadius", "PCF radius (0 / 1 / 2)"));
             shadows.put(makeEmbedProperty(settings, type, float.class, "getDepthBias", "setDepthBias", "Depth bias"));
             shadows.put(makeEmbedProperty(settings, type, float.class, "getNormalBias", "setNormalBias", "Normal bias"));
+            var meshLod = makeEmbedProperty(settings, type, boolean.class, "isMeshCameraLod", "setMeshCameraLod",
+                    "Shadow camera LOD for ordinary meshes");
+            meshLod.setShortDescription("At zero bias, opt ordinary meshes into shadow camera LOD. "
+                    + "Instances always use shadow camera LOD. Nonzero bias applies to both.");
+            shadows.put(meshLod);
             var lodBias = makeEmbedProperty(settings, type, float.class, "getLodBias", "setLodBias", "Shadow LOD bias");
             lodBias.setShortDescription("All cascades and faces of this light, -8 to 8. "
-                    + "0 uses shadow camera size, +1 halves the effective size for coarser LOD, -1 doubles it for finer detail.");
+                    + "0 preserves ordinary mesh LOD unless opted in, +1 halves the effective size for coarser LOD, -1 doubles it for finer detail.");
             shadows.put(lodBias);
             if (obj instanceof com.jme3.light.DirectionalLight) {
                 shadows.put(makeEmbedProperty(settings, type, int.class, "getCascadeCount", "setCascadeCount", "Cascades (1-4)"));
