@@ -119,6 +119,73 @@ public final class ExternalAssetImportSmoke {
         check(header.getInt(12) == height && header.getInt(16) == width, "Unexpected DDS dimensions: " + path);
     }
 
+    private static void verifyPublication(Path work) throws Exception {
+        Path root = Files.createDirectory(work.resolve("publish-assets"));
+        Path stage = Files.createDirectory(work.resolve(".jme-import-test"));
+        Path model = Path.of("model.j3o");
+        Path texture = Path.of("texture.dds");
+        Path unchanged = Path.of("existing.dds");
+        Files.writeString(stage.resolve(unchanged), "existing");
+        Files.writeString(root.resolve(unchanged), "existing");
+        Files.writeString(stage.resolve(texture), "texture");
+        Files.writeString(stage.resolve(model), "model");
+        var outputs = new LinkedHashSet<>(List.of(unchanged, texture, model));
+        var field = ExternalAssetImport.class.getDeclaredField("WRITING");
+        field.setAccessible(true);
+        var writing = (Map<?, ?>) field.get(null);
+
+        if (java.io.File.separatorChar == '\\') {
+            // Block the second move after the texture succeeds. Keep the original output intact.
+            try (var lock = java.nio.channels.FileChannel.open(stage.resolve(model),
+                    StandardOpenOption.READ, com.sun.nio.file.ExtendedOpenOption.NOSHARE_DELETE)) {
+                try {
+                    ExternalAssetImport.publish(stage, root, outputs);
+                    throw new AssertionError("Published a locked model");
+                } catch (FileSystemException expected) {
+                    check(Files.notExists(root.resolve(texture)) && Files.notExists(stage.resolve(texture)),
+                            "First move did not run or did not roll back");
+                    check(!writing.containsKey(root.resolve(model)) && !writing.containsKey(root.resolve(texture)),
+                            "Failed publication left watcher suppression behind");
+                    check(Files.readString(root.resolve(unchanged)).equals("existing"), "Rolled back existing file");
+                }
+            }
+            Files.writeString(stage.resolve(texture), "texture");
+        }
+
+        try (var watch = root.getFileSystem().newWatchService()) {
+            root.register(watch, StandardWatchEventKinds.ENTRY_CREATE);
+            if (java.io.File.separatorChar == '\\') {
+                var task = new java.util.concurrent.FutureTask<Void>(() -> {
+                    ExternalAssetImport.publish(stage, root, outputs);
+                    return null;
+                });
+                Thread worker = new Thread(task, "import lock test");
+                try (var lock = java.nio.channels.FileChannel.open(stage.resolve(model),
+                        StandardOpenOption.READ, com.sun.nio.file.ExtendedOpenOption.NOSHARE_DELETE)) {
+                    worker.start();
+                    long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+                    while (!task.isDone() && System.nanoTime() < deadline
+                            && worker.getState() != Thread.State.TIMED_WAITING) {
+                        Thread.sleep(5);
+                    }
+                    check(writing.containsKey(root.resolve(model)) && !task.isDone(), "Expected a sharing retry");
+                }
+                task.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            } else {
+                ExternalAssetImport.publish(stage, root, outputs);
+            }
+            check(Files.readString(root.resolve(model)).equals("model"), "Model missing after publication");
+            check(Files.readString(root.resolve(texture)).equals("texture"), "Texture missing after publication");
+            check(Files.notExists(stage.resolve(model)), "Model was copied instead of moved");
+            var key = watch.poll(3, java.util.concurrent.TimeUnit.SECONDS);
+            check(key != null, "Missing creation event");
+            for (var event : key.pollEvents()) {
+                check(outputs.contains(event.context()), "Temporary file exposed to watcher: " + event.context());
+            }
+        }
+        System.out.println("EXTERNAL_ASSET_PUBLICATION_PASS");
+    }
+
     private static void verifyInternalCopy(Path root, Path input, ProjectAssetManager manager) throws Exception {
         Files.copy(input, root.resolve("original.png"));
         FileUtil.refreshFor(root.toFile());
@@ -197,6 +264,7 @@ public final class ExternalAssetImportSmoke {
                 System.out.println("INTERNAL_ASSET_COPY_PASS");
                 System.exit(0);
             }
+            verifyPublication(Files.createDirectory(work.resolve("publication")));
             Method run = ExternalAssetImport.class.getDeclaredMethod("run", ProjectAssetManager.class,
                     org.openide.filesystems.FileObject.class, List.class, boolean.class);
             run.setAccessible(true);

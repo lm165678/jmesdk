@@ -29,6 +29,8 @@ import org.openide.util.datatransfer.PasteType;
  * Shared external drop/paste importer. A single worker serializes dialogs and I/O.
  * Sources are staged outside Assets; conversion failure/cancel leaves originals intact.
  * Cancel discards the staged batch before any project outputs are published.
+ * Completed files move directly from the sibling staging directory into Assets.
+ * Windows sharing violations get a short, bounded retry on the import worker.
  * Existing output files are never overwritten. Models precede unrelated images so
  * model dependencies do not also receive standalone texture dialogs.
  * <pre>
@@ -47,7 +49,8 @@ public final class ExternalAssetImport {
     private static final RequestProcessor WATCH_CLEANUP = new RequestProcessor("External asset watch cleanup", 2, true);
     private static final RequestProcessor WATCH_REGISTRATION = new RequestProcessor("External asset watch registration", 2, true);
     private static final Set<ProjectAssetManager> PENDING_WATCHES = java.util.concurrent.ConcurrentHashMap.newKeySet();
-    private static final Set<Path> WRITING = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    // A delayed refresh from an earlier batch must not release a newer batch's suppression.
+    private static final Map<Path, Object> WRITING = new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<String, Watch> WATCHES = new HashMap<>();
 
     private static boolean trackingProjects;
@@ -481,7 +484,7 @@ public final class ExternalAssetImport {
                     part.startsWith(".") || part.equals("dds") || part.endsWith(".textures"))) {
                 return;
             }
-            if (!WRITING.contains(path)) {
+            if (!WRITING.containsKey(path)) {
                 synchronized (pending) {
                     if (closed) {
                         return;
@@ -1120,42 +1123,81 @@ public final class ExternalAssetImport {
         return resources;
     }
 
-    private static void publish(Path stage, Path root, Set<Path> outputs) throws IOException {
+    static void publish(Path stage, Path root, Set<Path> outputs) throws IOException {
+        Object batch = new Object();
+        Map<Path, Path> pending = new LinkedHashMap<>();
         List<Path> created = new ArrayList<>();
         for (Path relative : outputs) {
             Path destination = root.resolve(relative).normalize();
-            if (!destination.startsWith(root) || !Files.isRegularFile(stage.resolve(relative))) {
+            Path source = stage.resolve(relative).normalize();
+            if (!destination.startsWith(root) || !source.startsWith(stage)
+                    || !Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) {
                 throw new IOException("Invalid output: " + relative);
             }
-            if (Files.exists(destination) && Files.mismatch(stage.resolve(relative), destination) != -1) {
+            if (Files.notExists(destination, LinkOption.NOFOLLOW_LINKS)) {
+                pending.put(destination, source);
+            } else if (Files.mismatch(source, destination) != -1) {
                 throw new IOException("Destination already exists (nothing overwritten): " + destination);
             }
         }
         try {
-            for (Path relative : outputs) {
-                Path destination = root.resolve(relative).normalize();
-                if (!Files.exists(destination)) {
-                    WRITING.add(destination);
-                    Files.createDirectories(destination.getParent());
-                    Path temporary = Files.createTempFile(destination.getParent(), ".import-", ".tmp");
-                    try {
-                        Files.copy(stage.resolve(relative), temporary, StandardCopyOption.REPLACE_EXISTING);
-                        Files.move(temporary, destination);
-                        created.add(destination);
-                    } finally {
-                        Files.deleteIfExists(temporary);
-                    }
+            for (var entry : pending.entrySet()) {
+                Path destination = entry.getKey();
+                Files.createDirectories(destination.getParent());
+                // NetBeans MIME detection can lock any temporary file created under Assets.
+                // Move only finished outputs. Consumed inputs for the later mismatch check stay staged.
+                WRITING.put(destination, batch);
+                try {
+                    withSharingRetry(() -> Files.move(entry.getValue(), destination));
+                    created.add(destination);
+                } catch (IOException | RuntimeException failure) {
+                    WRITING.remove(destination, batch);
+                    throw failure;
                 }
             }
             FileUtil.refreshFor(root.toFile());
-        } catch (IOException failure) {
-            for (Path path : created) {
-                Files.deleteIfExists(path);
+        } catch (IOException | RuntimeException failure) {
+            for (Path path : created.reversed()) {
+                try {
+                    withSharingRetry(() -> Files.deleteIfExists(path));
+                } catch (IOException | RuntimeException rollbackFailure) {
+                    failure.addSuppressed(rollbackFailure);
+                } finally {
+                    WRITING.remove(path, batch);
+                }
             }
             throw failure;
-        } finally {
-            // Retain suppression until the filesystem refresh has dispatched its events.
-            WORK.post(() -> WRITING.removeAll(created), 5000);
+        }
+        // Retain suppression until the filesystem refresh has dispatched its events.
+        WORK.post(() -> created.forEach(path -> WRITING.remove(path, batch)), 5000);
+    }
+
+    @FunctionalInterface
+    private interface FileOperation {
+        void run() throws IOException;
+    }
+
+    private static void withSharingRetry(FileOperation operation) throws IOException {
+        // Windows reports sharing violations as a generic FileSystemException with localized text.
+        // Five backoffs total 1550 ms. Never retry a collision or a missing source.
+        for (int delay = 50; ; delay *= 2) {
+            try {
+                operation.run();
+                return;
+            } catch (FileSystemException failure) {
+                if (File.separatorChar != '\\' || delay > 800
+                        || (failure.getClass() != FileSystemException.class && !(failure instanceof AccessDeniedException))) {
+                    throw failure;
+                }
+                try {
+                    Thread.sleep(delay);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    InterruptedIOException cancelled = new InterruptedIOException("Import interrupted during file retry");
+                    cancelled.initCause(failure);
+                    throw cancelled;
+                }
+            }
         }
     }
 }

@@ -1,3 +1,26 @@
+## 2026-12-22 External import publication on Windows
+
+SDK master based on cc5424eab (implementation 51fe56c13fa1) with engine
+6d17aa671f1d (handoff 6ae521bf3). SDK-only change. No SDK build, launch,
+deployment or changes to TestGame. The user builds the SDK.
+
+The Bistro log showed a sharing violation moving a temporary file under
+Assets to Bistro.j3o during NetBeans MIME probes. The lock owner is unknown.
+ExternalAssetImport now moves completed files from the existing sibling
+staging directory without creating temporary files inside Assets. Windows
+move and rollback operations retry transient sharing or access failures up
+to five times (1.55 seconds total backoff per file). Existing different
+files still abort publication. Failed moves and rollback clear their watch
+markers immediately. Successful moves retain five seconds of suppression.
+
+JDK 25 isolated tools/verify-external-asset-import.ps1 passed on Windows
+(EXTERNAL_ASSET_PUBLICATION_PASS and EXTERNAL_ASSET_IMPORT_PASS dialogs=13).
+Covered a real deny-delete handle, retry, rollback, marker cleanup, existing
+files, cancellation, clipboard and disk import, and a small J3O reload.
+The check excludes jBullet and source archives and isolates its classes.
+The full Bistro import was stopped at the user's request and the isolated
+model copy removed. Bistro validation in the rebuilt SDK remains with the user.
+
 ## 2026-12-21 RayFlux mesh admission and managed shadow LOD
 
 SDK master 51fe56c13fa1 (includes 900fb6f090ee and 242a14e8fe2f) with

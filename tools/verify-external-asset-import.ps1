@@ -9,10 +9,14 @@ if (!$jdk) { $jdk = 'C:/Users/JohnKkk/.gradle/jdks/eclipse_adoptium-25-amd64-win
 Push-Location $root
 try {
     $output = 'build/asset-import-check'
-    $bundleOutput = Join-Path $output 'com/jme3/gde/core/util'
+    $classes = "$output/classes"
+    $bundleOutput = Join-Path $classes 'com/jme3/gde/core/util'
     New-Item -ItemType Directory -Force $bundleOutput | Out-Null
     Copy-Item 'jme3-core/src/com/jme3/gde/core/util/Bundle.properties' $bundleOutput
-    $classpath = (Get-ChildItem build/cluster,netbeans -Filter *.jar -Recurse | ForEach-Object { $_.FullName.Replace('\','/') }) -join ';'
+    # ModelCollisionPreparation uses Minie. The SDK also ships jBullet and source archives for projects.
+    $classpath = (Get-ChildItem build/cluster,netbeans -Filter *.jar -Recurse |
+        Where-Object { $_.Name -notmatch '-(sources|javadoc)\.jar$|jbullet|jme3-bullet' } |
+        ForEach-Object { $_.FullName.Replace('\','/') }) -join ';'
     $engine = '../jmonkeyengine'
     if (!(Test-Path $engine)) { $engine = '../JMESources' }
     $sources = @(
@@ -34,11 +38,11 @@ try {
         "$engine/jme3-core/src/main/java/com/jme3/scene/control/LodControl.java",
         'tools/tests/ExternalAssetImportSmoke.java'
     )
-    @('-encoding','UTF-8','-proc:none','-cp',('"'+$classpath+'"'),'-d',$output) + $sources | Set-Content "$output/compile.args"
+    @('-encoding','UTF-8','-proc:none','-cp',('"'+$classpath+'"'),'-d',$classes) + $sources | Set-Content "$output/compile.args"
     & "$jdk/bin/javac.exe" "@$output/compile.args"
     if ($LASTEXITCODE -ne 0) { throw 'Source compilation failed' }
     @('-ea','-Djava.awt.headless=true','--add-opens=java.base/java.net=ALL-UNNAMED','--enable-native-access=ALL-UNNAMED',
-        '-cp',('"'+$output+';'+$classpath+'"'),'com.jme3.gde.core.assets.ExternalAssetImportSmoke',$output) | Set-Content "$output/run.args"
+        '-cp',('"'+$classes+';'+$classpath+'"'),'com.jme3.gde.core.assets.ExternalAssetImportSmoke',$output) | Set-Content "$output/run.args"
     $testOptions = @()
     if ($ClipboardOnly) {
         $testOptions += '--clipboard-only'
