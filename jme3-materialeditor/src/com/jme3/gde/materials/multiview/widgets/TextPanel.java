@@ -40,7 +40,6 @@ public class TextPanel extends MaterialPropertyWidget {
         jToolBar1.setAlignmentY(0.5F);
 
         jLabel1.setText(org.openide.util.NbBundle.getMessage(TextPanel.class, "TextPanel.jLabel1.text")); // NOI18N
-        jLabel1.setPreferredSize(new java.awt.Dimension(100, 16));
         jToolBar1.add(jLabel1);
 
         jPanel1.setOpaque(false);

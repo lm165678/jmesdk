@@ -843,9 +843,9 @@ public final class MaterialEditorTopComponent extends CloneableTopComponent impl
         optionRows.addAll(valueList);
         optionRows.addAll(otherList);
         updateStates();
+        // Only parameter names may shrink. Keep built-in render states at their full text width.
         optionRows.forEach(MaterialEditorTopComponent::allowLabelShrink);
         textureRows.forEach(MaterialEditorTopComponent::allowLabelShrink);
-        stateRows.forEach(MaterialEditorTopComponent::allowLabelShrink);
         filterProperties();
         setDisplayName(materialFile.getName() + " - " + materialFile.getMaterialPath());
         EditableMaterialFile prop = materialFile;

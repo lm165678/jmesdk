@@ -52,7 +52,7 @@ public class SelectionPanel extends MaterialPropertyWidget {
 
         jToolBar1 = new javax.swing.JToolBar();
         jLabel1 = new javax.swing.JLabel();
-        filler1 = new javax.swing.Box.Filler(new java.awt.Dimension(0, 0), new java.awt.Dimension(0, 0), new java.awt.Dimension(32767, 0));
+        filler1 = new javax.swing.Box.Filler(new java.awt.Dimension(0, 0), new java.awt.Dimension(10, 0), new java.awt.Dimension(32767, 0));
         jComboBox1 = new javax.swing.JComboBox();
 
         jToolBar1.setRollover(true);
@@ -61,7 +61,6 @@ public class SelectionPanel extends MaterialPropertyWidget {
         jToolBar1.setPreferredSize(new java.awt.Dimension(385, 32));
 
         jLabel1.setText(org.openide.util.NbBundle.getMessage(SelectionPanel.class, "SelectionPanel.jLabel1.text")); // NOI18N
-        jLabel1.setPreferredSize(new java.awt.Dimension(100, 16));
         jToolBar1.add(jLabel1);
         jToolBar1.add(filler1);
 

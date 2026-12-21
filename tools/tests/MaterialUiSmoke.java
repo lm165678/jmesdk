@@ -41,18 +41,18 @@ public class MaterialUiSmoke {
             throw new AssertionError(message);
         }
     }
-    private static void verifySearch(MaterialEditorTopComponent editor, JTabbedPane tabs) throws Exception {
+    private static JPanel verifySearch(MaterialEditorTopComponent editor, JTabbedPane tabs) throws Exception {
         var material = new EditableMaterialFile(null, null) {
             @Override
             public String getMaterialPath() {
                 return "Materials/Tree.j3m";
             }
         };
+        material.readText("");
         material.setName("Tree");
         material.getParameterMap().put("WindStrength", new MaterialProperty("Float", "WindStrength", "0.25"));
         material.getParameterMap().put("UseInstancing", new MaterialProperty("Boolean", "UseInstancing", "true"));
         material.getParameterMap().put("BaseColor", new MaterialProperty("Color", "BaseColor", "1 1 1 1"));
-        material.getStateMap().put("DepthWrite", new MaterialProperty("OnOff", "DepthWrite", "On"));
         Field file = editor.getClass().getDeclaredField("materialFile");
         file.setAccessible(true);
         file.set(editor, material);
@@ -68,23 +68,51 @@ public class MaterialUiSmoke {
         tabs.setSelectedIndex(1);
         check(textures.getComponent(0) instanceof JLabel empty && empty.getText().contains("No matching"),
                 "per-tab empty state");
-        search.setText("color");
+        search.setText("basecolor");
         check(textures.getComponent(0) instanceof ColorPanel, "color editor");
         tabs.setSelectedIndex(2);
-        check(states.getComponent(0) instanceof JLabel && search.getText().equals("color"), "shared query");
+        check(states.getComponent(0) instanceof JLabel && search.getText().equals("basecolor"), "shared query");
         search.setText("depth");
-        check(states.getComponentCount() == 1 && states.getComponent(0) instanceof OnOffPanel, "state editor");
+        check(states.getComponentCount() == 2 && states.getComponent(0) instanceof OnOffPanel, "state editor");
         search.setText("");
         check(options.getComponentCount() == 2 && options.getComponent(1) == strength
-                && states.getComponentCount() == 2, "clear restores existing controls");
+                && states.getComponentCount() == 8, "clear restores existing controls");
         search.setText("wind");
         call(editor, "updateProperties");
         check(options.getComponentCount() == 1 && options.getComponent(0) instanceof FloatPanel
                 && material.getParameterMap().get("WindStrength").getValue().equals("0.25"), "refresh while filtered");
+        search.setText("");
+        return states;
+    }
+
+    private static void verifyStateLabels(JPanel states) {
+        check(states.getComponentCount() == 8, "all render states visible");
+        for (Component row : states.getComponents()) {
+            JToolBar bar = (JToolBar) ((JPanel) row).getComponent(0);
+            JLabel label = (JLabel) bar.getComponent(0);
+            label.setFont(label.getFont().deriveFont(16f));
+        }
+        for (int width : new int[]{1320, 320, 560}) {
+            states.setSize(width, states.getPreferredSize().height);
+            layout(states);
+            for (Component row : states.getComponents()) {
+                JToolBar bar = (JToolBar) ((JPanel) row).getComponent(0);
+                JLabel label = (JLabel) bar.getComponent(0);
+                Component input = bar.getComponent(bar.getComponentCount() - 1);
+                String name = ((MaterialPropertyWidget) row).getProperty().getName();
+                int required = label.getFontMetrics(label.getFont()).stringWidth(label.getText());
+                check(label.getText().startsWith(name) && label.getWidth() >= required,
+                        name + " clipped at " + width + " px");
+                check(input.getX() > label.getX() + label.getWidth()
+                        && input.getWidth() >= input.getMinimumSize().width
+                        && input.getX() + input.getWidth() <= width, name + " input overlap or overflow");
+            }
+        }
     }
 
     public static void main(String[] args) throws Exception {
         System.setProperty("org.openide.util.Lookup", TestLookup.class.getName());
+        JPanel[] states = new JPanel[1];
         SwingUtilities.invokeAndWait(() -> {
             try {
                 MaterialEditorTopComponent editor = new MaterialEditorTopComponent();
@@ -113,7 +141,7 @@ public class MaterialUiSmoke {
                     g.dispose();
                     javax.imageio.ImageIO.write(image, "png", new java.io.File(args[0] + "/layout-" + width + ".png"));
                 }
-                verifySearch(editor, tabs);
+                states[0] = verifySearch(editor, tabs);
                 MaterialPreviewWidget widget = (MaterialPreviewWidget) field(editor, "materialPreviewWidget1");
                 check(((JToggleButton) field(widget, "togglePbrEnvButton")).isSelected(), "environment default on");
                 check(((JToggleButton) field(widget, "cubeButton")).getIcon().getIconWidth() == 18, "small icon");
@@ -131,6 +159,8 @@ public class MaterialUiSmoke {
                 throw new RuntimeException(e);
             }
         });
+        // Property widgets post their label text to the EDT during initialization.
+        SwingUtilities.invokeAndWait(() -> verifyStateLabels(states[0]));
         // Exercise request-local light isolation without starting the shared SDK application.
         com.jme3.asset.AssetManager assets = com.jme3.system.JmeSystem.newAssetManager(
                 com.jme3.system.JmeSystem.getPlatformAssetConfigURL());
