@@ -5,6 +5,7 @@ import com.jme3.environment.gi.ProbeLightmapControl;
 import com.jme3.material.MatParam;
 import com.jme3.material.MatParamTexture;
 import com.jme3.material.Material;
+import com.jme3.material.MaterialParams;
 import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
@@ -27,6 +28,8 @@ import java.util.logging.Logger;
 /**
  * Render-thread owner. IO and shader discovery use detached geometry and materials only.
  * Keep the session's bindings across uninterrupted Lit and VT Pages frames.
+ * Only materials eligible for VT discovery invalidate page bindings on parameter
+ * edits. Animating a non-VT sky or light leaves the resident pages in place.
  * Editor commands must call beforeSceneTask() before reading or editing the
  * scene. Parked sessions keep their page pools, but expose the source materials.
  * The ordinary preview survives missing packs. Return to Lit, disable preview
@@ -62,7 +65,11 @@ final class VirtualTexturePreview implements AutoCloseable {
             case RENDERING -> {
                 if (spatial instanceof Geometry geometry) {
                     Binding binding = bindings.get(geometry);
-                    if (binding != null && geometry.getMaterial() != expected(binding)) {
+                    if (binding == null) {
+                        if (supportsPages(geometry.getMaterial())) {
+                            structureChanged = true;
+                        }
+                    } else if (geometry.getMaterial() != expected(binding)) {
                         checkBindings = true;
                     }
                 }
@@ -132,6 +139,12 @@ final class VirtualTexturePreview implements AutoCloseable {
         return status;
     }
 
+    // Match VirtualTextures.scan before taking a snapshot. Unrelated uniforms
+    // such as a linked sky's SunDirection can change on every render frame.
+    private static boolean supportsPages(Material material) {
+        return material != null && material.getMaterialDef().getMaterialParam(MaterialParams.VT_TABLE) != null;
+    }
+
     private void prepare(Spatial root, Path directory, AssetManager assets) {
         scene = root;
         status = "Loading VT pages";
@@ -140,7 +153,7 @@ final class VirtualTexturePreview implements AutoCloseable {
         Map<Geometry, Geometry> owners = new IdentityHashMap<>();
         root.addSceneChangeListener(changes);
         root.depthFirstTraversal(spatial -> {
-            if (spatial instanceof Geometry geometry && geometry.getMaterial() != null) {
+            if (spatial instanceof Geometry geometry && supportsPages(geometry.getMaterial())) {
                 Material original = geometry.getMaterial();
                 Geometry proxy = new Geometry();
                 proxy.setMaterial(copies.computeIfAbsent(original, Material::clone));

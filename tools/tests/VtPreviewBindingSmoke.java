@@ -8,8 +8,10 @@ import com.jme3.export.binary.BinaryImporter;
 import com.jme3.material.Material;
 import com.jme3.material.MaterialParams;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.SceneChangeListener;
+import com.jme3.scene.Spatial;
 import com.jme3.scene.shape.Box;
 import com.jme3.system.AppSettings;
 import java.io.ByteArrayOutputStream;
@@ -23,7 +25,7 @@ import java.util.concurrent.TimeUnit;
  * first argument and optionally "vulkan" as the second. Needs desktop GL 4.3
  * or Vulkan, the SDK core classes and the engine's virtual texturing module.
  * 第一步：用已生成页包的 DDS 运行本例，等待 VT 就绪。
- * 第二步：自动检查稳定帧、视图切换、J3O 回读、编辑和异常退出。
+ * 第二步：自动检查转动太阳时的材质绑定、视图切换、J3O 回读、编辑和异常退出。
  */
 public final class VtPreviewBindingSmoke extends SimpleApplication {
     private static final String PAGE_DEBUG = "VtPageDebug";
@@ -32,6 +34,7 @@ public final class VtPreviewBindingSmoke extends SimpleApplication {
     private final ColorRGBA color = new ColorRGBA(.7f, .4f, .2f, 1f);
     private Path dds;
     private Geometry surface;
+    private Geometry sky;
     private Material original;
     private Material variant;
     private int frames;
@@ -78,6 +81,10 @@ public final class VtPreviewBindingSmoke extends SimpleApplication {
         original.setColor("BaseColor", color);
         surface.setMaterial(original);
         rootNode.attachChild(surface);
+        sky = new Geometry("sky", new Box(1, 1, 1));
+        sky.setMaterial(new Material(assetManager, "Common/MatDefs/Sky/Sky.j3md"));
+        sky.setCullHint(Spatial.CullHint.Always);
+        rootNode.attachChild(sky);
         surface.addSceneChangeListener((spatial, change) -> {
             if (change == SceneChangeListener.Change.RENDERING) {
                 changes++;
@@ -91,9 +98,12 @@ public final class VtPreviewBindingSmoke extends SimpleApplication {
             return;
         }
         preview.setPageOverlay(frames < 60);
-        preview.render(surface, dds.getParent(), assetManager, viewPort, super::update);
+        if (frames < 120) {
+            sky.getMaterial().setVector3("SunDirection", new Vector3f(frames * .01f, 1f, 0f).normalizeLocal());
+        }
+        preview.render(rootNode, dds.getParent(), assetManager, viewPort, super::update);
         Material shown = surface.getMaterial();
-        if ((frames == 0 || frames == 120) && shown == original) {
+        if ((frames == 0 || frames == 120 || frames == 121) && shown == original) {
             return;
         }
         if (shown == original || preview.sourceMaterial(shown) != original
@@ -101,7 +111,7 @@ public final class VtPreviewBindingSmoke extends SimpleApplication {
                 || (shown.getParam(PAGE_DEBUG) != null) != (frames < 60)) {
             throw new AssertionError("Invalid preview binding at " + frames);
         }
-        if (frames == 0 || frames == 120) {
+        if (frames == 0 || frames == 120 || frames == 121) {
             variant = shown;
         } else if (shown != variant || (frames != 30 && frames != 90 && changes != 0)) {
             throw new AssertionError("Unexpected material replacement at " + frames);
@@ -118,11 +128,18 @@ public final class VtPreviewBindingSmoke extends SimpleApplication {
         } else if (frames == 120) {
             preview.beforeSceneTask();
             original.setFloat("Roughness", .37f);
-            preview.render(surface, dds.getParent(), assetManager, viewPort, () -> { });
+            preview.render(rootNode, dds.getParent(), assetManager, viewPort, () -> { });
             if (surface.getMaterial() != original || preview.hasScene()) {
                 throw new AssertionError("Stale VT binding after editing the original");
             }
         } else if (frames == 121) {
+            preview.beforeSceneTask();
+            sky.setMaterial(original);
+            preview.render(rootNode, dds.getParent(), assetManager, viewPort, () -> { });
+            if (preview.hasScene()) {
+                throw new AssertionError("Missed replacement of a non-VT material with a VT material");
+            }
+        } else if (frames == 122) {
             checkFailure();
             finished.complete(null);
         }
@@ -150,7 +167,7 @@ public final class VtPreviewBindingSmoke extends SimpleApplication {
     private void checkFailure() {
         RuntimeException expected = new IllegalStateException("Simulated draw failure");
         try {
-            preview.render(surface, dds.getParent(), assetManager, viewPort, () -> {
+            preview.render(rootNode, dds.getParent(), assetManager, viewPort, () -> {
                 throw expected;
             });
             throw new AssertionError("Draw failure swallowed");

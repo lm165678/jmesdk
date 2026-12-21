@@ -1,3 +1,61 @@
+## 2026-12-22 Keep VT pages resident when rotating the editor sun
+
+SDK base 40d540553, engine 7244679fa. Only the SDK VT preview and its
+regression test changed. No SDK build, deployment or launch. The user
+builds the SDK. No changes to game assets, VulkanDrv or RayFlux.
+
+VirtualTexturePreview used to snapshot the sky even though the engine's
+VirtualTextures.scan ignores materials without VtTable. Updating the linked
+sun changed Sky.j3md SunDirection. The next validation dropped the live
+session and rejected subsequent snapshots while the sun was moving.
+Snapshot only materials that declare the page table. A render change that
+replaces an untracked material with a VT-capable one invalidates discovery.
+Keep beforeSceneTask for edits and saves. Parking still exposes original
+materials temporarily and retains the page pool.
+
+VtPreviewBindingSmoke passed isolated native OpenGL 4.3 and Vulkan runs
+with an animated sky, Lit/VT Pages toggles, J3O round-trip, real material
+edit, replacement and draw failure cleanup. A separate OpenGL AWT panel
+host also passed. In the video camera reproduction (TestSDFGI2, Vulkan
+Forward, 1649 x 735, RayFlux on, SSGI off), 189 of 250 frames had no VT
+bindings before the fix and zero after it with simulated editor commands.
+With only the light moving the corresponding counts were 172 and zero.
+The fixed preview retained 103 bindings even while turning. Native OpenGL
+Forward and Vulkan TiledDeferredGPU also retained all 103 in this check.
+
+The Vulkan offscreen matrix covered Forward, Deferred, TiledDeferredCPU
+and TiledDeferredGPU at 1386 x 614 with RayFlux on, SSGI off, VT on/off.
+With light rotation alone, the preview kept all 103 bindings in TestSDFGI2
+and all 683 in TestScene5 over each 350-frame window. Before the change
+there were 299-320 and 292-305 frames without bindings respectively.
+TestScene5 has no page packs in the project. Its VT test used separate
+packs generated from 24 verified DDS copies. TestSDFGI.j3o has no mapped
+textures. Its ordinary fallback was checked separately from a diagnostic
+copy with four materials using a white DDS, which kept all four bindings.
+Five readbacks per path and scene were compared. VT off bypassed both
+preview implementations, but only 9/60 image pairs were bit-identical.
+Mean absolute RGB differences per image were at most 0.219 on the 0-255
+scale. No claim of pixel equality or desktop presentation throughput.
+
+Initial independent FPS runs overlapped other desktop and SDK activity.
+After SDK shutdown, in-process old/new/new/old trials with TestSDFGI2,
+RayFlux on and VT enabled showed 0.950 vs 0.949 ms static GPU medians
+for TiledDeferredCPU and 0.941 vs 0.942 for TiledDeferredGPU (means
+of two medians). Each trial measured 300 fixed-view and 300 turning
+frames. The old path fell back to ordinary textures during rotation.
+Local diagnostic reports and raw logs are under the engine's ignored
+build/forest_work/matrix directory. They are not SDK build inputs.
+
+With the SDK closed and RayFlux and SSGI disabled, TestSDFGI2 and the
+ship both kept 36.12 MiB VT page pools. No bindings dropped in any of
+the 24 fixed-version rotation windows (includes the white DDS fixture).
+The TestSDFGI2 stationary follow-up measured 4,000 frames per version
+per path after warmup. FPS changes in the path order above were +9.2%,
+-2.1%, -4.0%, +2.9%. GPU medians differed by at most 0.005 ms. The
+earlier TiledDeferredGPU slowdown did not reproduce. This does not
+isolate model import as a cause. Both variants emitted direct-buffer
+cleanup warnings during isolated runs. No memory lifetime claim.
+
 ## 2026-12-22 External import publication on Windows
 
 SDK master based on cc5424eab (implementation 51fe56c13fa1) with engine
