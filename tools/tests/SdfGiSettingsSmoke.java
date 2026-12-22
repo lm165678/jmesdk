@@ -198,7 +198,13 @@ public final class SdfGiSettingsSmoke {
         check(fields.snapshot().isShaderVoxelization() && !shared.isEnabled(), "Shader sharing conflict");
         fields.load(new SDFGISettings(fields.snapshot()));
         check(shader.isSelected(), "Lost shader preference");
+        JCheckBox triangle = options.get("triangleColor");
+        check(triangle.isEnabled() && !triangle.isSelected(), "Default should use fragment colors");
+        triangle.doClick();
+        check(fields.snapshot().isTriangleColor(), "Missing centroid preference");
+        fields.load(new SDFGISettings(fields.snapshot()));
         shader.doClick();
+        check(!triangle.isEnabled() && triangle.isSelected(), "CPU mode lost centroid preference");
         check(shared.isEnabled(), "Sharing is unavailable for mesh surfaces");
         shared.doClick();
         check(!pitch.isEnabled() && !grid.isEnabled(), "Shared grids must keep their fixed layout");

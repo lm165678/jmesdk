@@ -164,9 +164,16 @@ public final class SdfGiSceneSettingsSmoke {
         JCheckBox shader = (JCheckBox) component(fields, "sdfgi.shaderVoxelization");
         JCheckBox overrideShader = (JCheckBox) component(fields, "override.sdfgi.shaderVoxelization");
         check(shader.isSelected() && !shader.isEnabled(), "Inherit project GPU sampling");
+        JCheckBox triangle = (JCheckBox) component(fields, "sdfgi.triangleColor");
+        JCheckBox overrideTriangle = (JCheckBox) component(fields, "override.sdfgi.triangleColor");
+        overrideTriangle.doClick();
+        triangle.doClick();
+        check("true".equals(fields.snapshot().getProperty("sdfgi.triangleColor")), "Centroid override lost");
         overrideShader.doClick();
         shader.doClick();
         check("false".equals(fields.snapshot().getProperty("sdfgi.shaderVoxelization")), "CPU override lost");
+        check(!triangle.isEnabled() && triangle.isSelected(), "CPU mode lost scene centroid preference");
+        overrideTriangle.doClick();
         overrideShader.doClick();
         check(shader.isSelected() && !fields.snapshot().containsKey("sdfgi.shaderVoxelization"), "Restore inheritance");
         project.setShaderVoxelization(false);

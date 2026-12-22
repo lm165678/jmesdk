@@ -1,3 +1,21 @@
+## 2026-12-22 RayFlux per-triangle color option
+
+SDK change in this commit on 40d424104, paired with engine 48ec3104f.
+After rebuilding against the matching core, plugins and terrain, open
+Project Properties > Render > RayFlux. Enable GPU near field and GPU
+material voxelization. Leave One color per triangle unchecked for
+per-fragment material colors and cutouts. Check it for GPU centroid
+sampling with terrain layer blending and solid static triangles. Apply
+between frames. The scene RayFlux panel can override sdfgi.triangleColor.
+Clear the override to inherit project settings again. CPU sampling ignores
+the saved choice. The new key defaults to false. Existing CPU opt-outs
+are preserved. The SDK defaults to GPU sampling for absent project keys.
+
+Isolated settings, scene overrides, render property and OpenGL/Vulkan AWT
+preview tests passed. SDK build, packaging, installation and launch are
+reserved for the user. See engine DEV_HANDOFF.md for the visual replay
+and the limits of the offscreen performance results.
+
 ## 2026-12-22 RayFlux GPU material voxelization switch
 
 SDK implementation in this commit on 45cd800f2. Requires engine 2ee1d54f8.

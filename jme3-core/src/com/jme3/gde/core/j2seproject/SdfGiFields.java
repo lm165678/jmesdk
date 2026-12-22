@@ -54,6 +54,7 @@ final class SdfGiFields extends JPanel {
     private final JCheckBox gpuDistanceField = option("gpuDistanceField", 0, 8);
     private final JCheckBox automaticVoxelLod = option("automaticVoxelLod", 0, 22);
     private final JCheckBox shaderVoxelization = option("shaderVoxelization", 2, 22);
+    private final JCheckBox triangleColor = option("triangleColor", 0, 23);
     private final JComboBox<String> nearBudgetPolicy = field("nearBudgetPolicy", 0, 21, policyChoice());
     private final JTextField voxelLodBias = field("voxelLodBias", 2, 21);
     private final JCheckBox surfaceCards = option("surfaceCards", 2, 8);
@@ -305,6 +306,7 @@ final class SdfGiFields extends JPanel {
         nearBudgetPolicy.setEnabled(automaticVoxelLod.isEnabled() && automaticVoxelLod.isSelected());
         voxelLodBias.setEnabled(automaticVoxelLod.isEnabled());
         shaderVoxelization.setEnabled(mode.isEnabled() && gpuDistanceField.isSelected());
+        triangleColor.setEnabled(shaderVoxelization.isEnabled() && shaderVoxelization.isSelected());
         sharedVoxelization.setEnabled(mode.isEnabled() && !linked && gpuDistanceField.isSelected()
                 && !shaderVoxelization.isSelected()
                 && voxelOcclusion.isSelected() && "64".equals(visibilityGridSize.getSelectedItem())
@@ -399,6 +401,7 @@ final class SdfGiFields extends JPanel {
             voxelOcclusion.setSelected(settings.isVoxelOcclusion());
             sharedVoxelization.setSelected(settings.isSharedVoxelization());
             shaderVoxelization.setSelected(settings.isShaderVoxelization());
+            triangleColor.setSelected(settings.isTriangleColor());
             sdfShadows.setSelected(settings.isSdfShadows());
             halfJumpFlood.setSelected(settings.isHalfJumpFlood());
             visibilityGridSize.setSelectedItem(String.valueOf(settings.getVisibilityGridSize()));
@@ -465,6 +468,7 @@ final class SdfGiFields extends JPanel {
         settings.setVoxelOcclusion(voxelOcclusion.isSelected());
         settings.setSharedVoxelization(sharedVoxelization.isSelected());
         settings.setShaderVoxelization(shaderVoxelization.isSelected());
+        settings.setTriangleColor(triangleColor.isSelected());
         settings.setSdfShadows(sdfShadows.isSelected());
         read(spacing, value -> settings.setBaseProbeSpacing(Float.parseFloat(value)));
         read(minCellSize, value -> settings.setMinCellSize(Float.parseFloat(value)));
