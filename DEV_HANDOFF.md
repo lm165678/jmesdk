@@ -1,3 +1,17 @@
+## 2026-12-23 RayFlux incremental transform settings
+
+SDK 54371b158 pairs with engine 058eeda26. Project Render and scene RayFlux
+overrides expose Incremental transform updates (sdfgi.incrementalTransforms).
+Missing values default to true. The setting applies to GPU near field with
+GPU material voxelization and One color per triangle. Disable it to restore
+full snapshot updates. It does not change the sampler or turn on async compute.
+Changes to membership, unsupported transforms or geometry can still rebuild.
+
+Isolated javac and headless SdfGiSettingsSmoke, SdfGiSceneSettingsSmoke and
+RenderPropertiesSmoke passed. No SDK build, install, launch or live UI test.
+Use matching engine libraries and resources for the TestForest terrain motion
+changes documented in the engine handoff. The user handles SDK builds.
+
 ## 2026-12-23 Render project option for a second Vulkan queue
 
 SDK implementation 398cf6339 pairs with engine 5d2385fb1. Render → Async
