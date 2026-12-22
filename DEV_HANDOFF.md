@@ -1,3 +1,10 @@
+## 2026-12-23 SDK build number 3046 and engine pairing
+
+SDK implementation d352c2b44 includes the RayFlux material, triangle color
+and open boundary settings. Pair it with engine implementation 166dcb18d
+(353dbc142 adds roadmap notes only). The build number reflects the local
+nbproject settings. No SDK build or launch was performed for this sync.
+
 ## 2026-12-23 RayFlux open distance field boundary
 
 SDK change on f338bd0ef requires engine 759919b42. The user builds the SDK.
