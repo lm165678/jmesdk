@@ -28,6 +28,16 @@ public final class SdkNativeLibraries {
         if (configured || System.getProperty(NativeLibraryLoader.CUSTOM_EXTRACTION_FOLDER_PROPERTY) != null) {
             return;
         }
+        File directory = findDirectory();
+        if (directory != null) {
+            NativeLibraryLoader.setCustomExtractionFolder(directory.getAbsolutePath());
+            NativeLibraryLoader.setExtractNativeLibraries(false);
+            configured = true;
+        }
+    }
+
+    // Game launches share the editor's platform selection without changing the editor JVM.
+    static File findDirectory() {
         String relative;
         switch (JmeSystem.getPlatform()) {
             case Windows64:
@@ -49,17 +59,14 @@ public final class SdkNativeLibraries {
                 relative = "osx/arm64/libbulletjme-arm64.dylib";
                 break;
             default:
-                return;
+                return null;
         }
         String override = System.getProperty("jme.sdk.nativeDirectory");
         File library = override == null
                 ? InstalledFileLocator.getDefault().locate("native-libs/" + relative,
                         "com.jme3.gde.core.baselibs", false)
                 : new File(override, relative);
-        if (library != null && library.isFile()) {
-            NativeLibraryLoader.setCustomExtractionFolder(library.getParentFile().getAbsolutePath());
-            NativeLibraryLoader.setExtractNativeLibraries(false);
-            configured = true;
-        }
+        return library != null && library.isFile() && library.canRead()
+                ? library.getAbsoluteFile().getParentFile() : null;
     }
 }

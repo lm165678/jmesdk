@@ -1,3 +1,23 @@
+## 2026-12-22 Native library settings for SDK game launches
+
+SDK changes against f8fb84cc3, engine 7244679fa. GameNativeStartupExtender
+uses NetBeans Run and Debug startup arguments for JME J2SE Ant projects
+using SDK desktop libraries. It reuses SdkNativeLibraries directory lookup.
+The child JVM gets com.jme3.ExtractNativeLibraries=false and the platform
+directory in com.jme3.NativeLibraryExtractionFolder. Nothing is written to
+project properties or releases. Explicit project overrides, mismatched
+libraries or JDK architecture, and missing binaries leave loading unchanged.
+Gradle and external launches retain their own configuration.
+
+Windows x86_64, JDK 25. Targeted javac with the NetBeans startup annotation
+processor generated the module layer. tools/tests/GameNativeStartupSmoke.java
+used that layer, BasicGameTemplate and the existing testuserdir properties.
+Run, Debug, exclusions and the Minie child JVM's JmeSystem.initialize passed.
+An isolated call to the local ProjectRunnerImpl.computeProperties also
+preserved -Xmx1g and included both flags for quick run and debug. No SDK
+build or launch. After the user rebuilds, verify Run Project, Run File and
+Debug in the IDE with an SDK Minie project. Other platforms remain untested.
+
 ## 2026-12-22 Asset Browser thumbnail resource lifetime
 
 SDK 91a051502 with engine 7244679fa. This resolves the retained Bistro
