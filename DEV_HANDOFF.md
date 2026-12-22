@@ -1,3 +1,36 @@
+## 2026-12-22 Asset Browser thumbnail resource lifetime
+
+SDK 91a051502 with engine 7244679fa. This resolves the retained Bistro
+thumbnail resources reported in the previous entry. The private offscreen
+device stays alive. Each capture owns its render manager and tracks GPU
+bindings through warmup and readback. Cleanup runs on the context thread
+on completion, failure and shutdown. Keep this scope private to thumbnails.
+The private J3O loader also avoids retaining the last importer object graph.
+No forced GC, resolution reduction, viewer or engine changes.
+
+Targeted compilation and isolated Windows tests passed. Run
+tools/tests/ThumbnailLifetimeSmoke.java with an Assets directory followed
+by relative J3O/J3M paths on the SDK module classpath. On JDK 27, open
+java.base/java.nio, java.base/sun.nio.ch and java.base/jdk.internal.ref
+to ALL-UNNAMED for the direct buffer allocator. The latter two removed
+the buffer destruction warnings seen in the first TestInstance1 run.
+
+- Vulkan on RTX 5080. Three uncached renders each of Bistro, a generated
+  PBR material, SheenChair, TestInstance1 and TestScene1. Identical pixels
+  across repetitions. Bistro matched the original cached thumbnail hash.
+  Adapter maps returned to their initial sizes after every job and a
+  forced abort before readback. Only the device default target remained.
+- Windows process dedicated GPU memory started at 12.7 MiB. Three Bistro
+  jobs sampled peaks of 1292.9, 1381.2 and 1422.9 MiB and settled at 13.5,
+  15.5 and 16.0 MiB. JVM direct memory can still be high until collection.
+  A separate post-GC diagnostic fell from about 1419 MiB to 10 MiB.
+- Native OpenGL/AWT AssetThumbnailModelSmoke passed for four models,
+  including preview comparison, cache reuse and cancellation.
+
+No SDK build, installation or full SDK launch. The tests used the converted
+Bistro asset. Cold GLTF import followed immediately by opening in 3DViewer
+remains to be measured in the editor. No claim about total import time.
+
 ## 2026-12-22 SDK settings and preview checks
 
 Engine 7244679fa with SDK 42c22ced2 (RayFlux preset), 2b21b7a7a
