@@ -225,7 +225,12 @@ public final class SdfGiSettingsSmoke {
         }
         restore.doClick();
         Properties defaults = new Properties();
-        new SDFGISettings().writeTo(defaults);
+        SDFGISettings preset = new SDFGISettings();
+        preset.setEnabled(true);
+        preset.setBaseProbeSpacing(4f);
+        preset.setAsyncFarField(false);
+        preset.writeTo(defaults);
+        check(fields.snapshot().getMaxDistance() == 256f, "Software preset coverage");
         Properties restored = new Properties();
         fields.snapshot().writeTo(restored);
         check(defaults.equals(restored), "Restore left edited values behind");

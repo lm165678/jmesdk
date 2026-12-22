@@ -9,6 +9,7 @@ import java.awt.Insets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JOptionPane;
@@ -23,7 +24,8 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * Compact EDT inspector for sparse J3O overrides. A checked row owns its
  * value even if it happens to equal the current project default.
  * <pre>
- * 第一步：在 WorldSetting → RayFlux 继承项目计算模式或勾选覆盖并选择软件光追。左列勾选探针间距，右侧填入 0.5。
+ * 第一步：在 WorldSetting → RayFlux 选择软件光追预设，或逐项覆盖项目参数。
+ * 预设固定软件光追的覆盖范围、网格和照明选项，其他值与项目相同时继续继承。此时还未修改场景。
  * 悬停在左列可查看参数作用和继承规则，右列也会显示参数说明。
  * 需要更细的距离场时，单独勾选 Finest cell size 并填 0.0625。GPU 近场可将 GPU grid size 设为 128。
  * 可见度与距离场分辨率可独立覆盖。距离按钮只覆盖探针间距和格长，其他值仍可继承。
@@ -34,8 +36,16 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * </pre>
  */
 public final class SdfGiSceneFields extends JPanel {
+    private static final Set<String> PRESET_OVERRIDES = Set.of(
+            "sdfgi.enabled", "sdfgi.baseProbeSpacing", "sdfgi.minCellSize", "sdfgi.gpuGridSize",
+            "sdfgi.probeCascades", "sdfgi.halfJumpFlood", "sdfgi.visibilityGridSize", "sdfgi.halfVisibility",
+            "sdfgi.useOcclusion", "sdfgi.readSkyLight", "sdfgi.unifiedSkySH", "sdfgi.cachedBounces",
+            "sdfgi.bounceCount", "sdfgi.bounceFeedback", "sdfgi.intensity", "sdfgi.gpuDistanceField",
+            "sdfgi.automaticVoxelLod", "sdfgi.voxelLodBias", "sdfgi.surfaceCards", "sdfgi.voxelOcclusion",
+            "sdfgi.asyncFarField");
     private final Properties project = new Properties();
     private final Map<String, Row> rows = new LinkedHashMap<>();
+    private final JButton preset = new JButton(message("Render.sdfgi.preset"));
     private final JButton first = SdfGiFields.distanceButton(false);
     private final JButton last = SdfGiFields.distanceButton(true);
     private boolean editable;
@@ -120,6 +130,12 @@ public final class SdfGiSceneFields extends JPanel {
         row("streamMiB", "streamMiB");
         add(first, cell(0, rows.size() + 1));
         add(last, cell(1, rows.size() + 1));
+        preset.setName("softwarePreset");
+        preset.setToolTipText(message("Render.sdfgi.preset.tip"));
+        GridBagConstraints placement = cell(0, rows.size() + 2);
+        placement.gridwidth = 2;
+        add(preset, placement);
+        preset.addActionListener(event -> loadSoftwarePreset());
         showSettings(false);
         first.addActionListener(event -> editDistance(false));
         last.addActionListener(event -> editDistance(true));
@@ -144,6 +160,15 @@ public final class SdfGiSceneFields extends JPanel {
         JTextField pitch = (JTextField) rows.get("sdfgi.minCellSize").value;
         pitch.getDocument().addDocumentListener(listener);
         load(new Properties(), false);
+    }
+
+    private void loadSoftwarePreset() {
+        Properties values = new Properties();
+        SdfGiFields.softwarePreset().writeTo(values);
+        // Also override conflicting project values, e.g. linked spacing or CPU far field.
+        values.entrySet().removeIf(entry -> !PRESET_OVERRIDES.contains(entry.getKey())
+                && entry.getValue().equals(project.get(entry.getKey())));
+        load(values, editable);
     }
 
     private void editDistance(boolean outer) {
@@ -281,6 +306,7 @@ public final class SdfGiSceneFields extends JPanel {
     /** Replace the scene selection. Empty properties inherit every project field. */
     public void load(Properties overrides, boolean allowEditing) {
         editable = allowEditing;
+        preset.setEnabled(editable);
         rows.forEach((key, row) -> {
             boolean local = overrides.containsKey(key);
             row.override.setEnabled(editable);

@@ -22,7 +22,8 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * Project settings, owned by the EDT. Use the engine's validation and serialization
  * so a game and the editor apply the same limits, even when the editor has no scene.
  * <pre>
- * 第一步：在项目属性 → Render → RayFlux 将计算模式设为软件光追，展开下方参数。
+ * 第一步：在项目属性 → Render → RayFlux 使用软件光追预设。已有项目可点 Restore defaults 载入。
+ * 默认 GI 水平范围 256，三级级联，探针间距 4，最小格长 0.5，关闭远景和异步更新。
  * 第二步：调整探针间距和级联数，用每帧探针数、每探针射线数和最大步数控制追踪量。
  * 将鼠标停在名称或值上可查看作用、范围和生效条件。
  * 例如间距为 1 时，将 Finest cell size 设为 0.125，GPU grid size 选 128，开启 GPU near field。
@@ -147,9 +148,18 @@ final class SdfGiFields extends JPanel {
         readSkyLight.addActionListener(event -> updateOptions());
         unifiedSkySH.addActionListener(event -> updateOptions());
         defaults.addActionListener(event -> {
-            load(new SDFGISettings());
+            load(softwarePreset());
             validate.run();
         });
+    }
+
+    // Editor preset only. Keep project loading and game-side fallback semantics separate.
+    static SDFGISettings softwarePreset() {
+        SDFGISettings settings = new SDFGISettings();
+        settings.setEnabled(true);
+        settings.setAsyncFarField(false);
+        settings.setMaxDistance(256f);
+        return settings;
     }
 
     private static GridBagConstraints constraints(int x, int y) {

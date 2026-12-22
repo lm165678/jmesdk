@@ -109,6 +109,14 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
             return new Settings(root, ProjectAssetProperties.properties(root.resolve(ProjectRenderSettings.ASSET)));
         }
 
+        boolean hasRayFluxSettings() {
+            return values.stringPropertyNames().stream().anyMatch(key -> key.startsWith("sdfgi."));
+        }
+
+        SDFGISettings rayFluxSettings() {
+            return hasRayFluxSettings() ? SDFGISettings.fromProperties(values) : SdfGiFields.softwarePreset();
+        }
+
         Settings changes(Properties edited) {
             Properties changed = new Properties();
             changed.putAll(edited);
@@ -257,10 +265,13 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
                             modes.setSelectedItem(depth == null ? ProjectRenderSettings.AUTO : depth.name());
                             hint.setText(message("Render.hint"));
                         } else {
-                            sdfgi.load(SDFGISettings.fromProperties(loaded.values()));
+                            sdfgi.load(loaded.rayFluxSettings());
                             hint.setText(message("Render.sdfgi.hint"));
                         }
-                        saved = new Settings(loaded.assets(), snapshot());
+                        // The first Apply must write the preset, including the sky flag.
+                        // A sparse file with only sdfgi.enabled uses legacy sky integration.
+                        saved = sdfgi != null && !loaded.hasRayFluxSettings()
+                                ? loaded : new Settings(loaded.assets(), snapshot());
                         hint.setCaretPosition(0);
                     } catch (InterruptedException interrupted) {
                         Thread.currentThread().interrupt();

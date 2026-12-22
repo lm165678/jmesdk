@@ -10,6 +10,7 @@ import com.jme3.scene.plugins.sdf.SDFGISettings;
 import java.awt.Component;
 import java.io.ByteArrayOutputStream;
 import java.util.Properties;
+import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JTextField;
@@ -57,6 +58,20 @@ public final class SdfGiSceneSettingsSmoke {
         fields.setProjectDefaults(project);
         fields.load(new Properties(), true);
         check(!((JCheckBox) component(fields, "sdfgi.surfaceCards")).isSelected(), "Near cards should default off");
+        JButton preset = (JButton) component(fields, "softwarePreset");
+        preset.doClick();
+        Properties template = fields.snapshot();
+        check("0".equals(template.getProperty("sdfgi.voxelLodBias"))
+                && "false".equals(template.getProperty("sdfgi.asyncFarField"))
+                && !template.containsKey("sdfgi.worldIndex"), "Wrong template override mask");
+        SDFGISettings selected = project.withOverrides(template);
+        check(selected.isEnabled() && selected.isGpuDistanceField() && selected.getBaseProbeSpacing() == 4f
+                && selected.getMaxDistance() == 256f && selected.getMinCellSize() == .5f
+                && selected.getGpuGridSize() == 128 && selected.getVisibilityGridSize() == 128
+                && selected.isHalfJumpFlood() && selected.isHalfVisibility() && selected.isCachedBounces()
+                && !selected.isAsyncFarField() && !selected.isSurfaceCards(), "Software preset");
+        fields.load(new Properties(), true);
+        check(fields.snapshot().isEmpty(), "Preset cannot be cleared");
         Properties projectKeys = new Properties();
         project.writeTo(projectKeys);
         for (String property : projectKeys.stringPropertyNames()) {
@@ -176,7 +191,7 @@ public final class SdfGiSceneSettingsSmoke {
         Properties all = new Properties();
         project.writeTo(all);
         fields.load(all, false);
-        check(!local.isEnabled() && !spacing.isEnabled() && all.equals(fields.snapshot()),
+        check(!preset.isEnabled() && !local.isEnabled() && !spacing.isEnabled() && all.equals(fields.snapshot()),
                 "Read-only or complete field round trip");
     }
 

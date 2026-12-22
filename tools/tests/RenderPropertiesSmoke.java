@@ -35,9 +35,18 @@ public final class RenderPropertiesSmoke {
             Properties initial = new Properties();
             initial.setProperty("custom", "unrelated");
             initial.setProperty(ProjectRenderSettings.DEPTH_PRE_PASS, ProjectRenderSettings.AUTO);
+            Settings fresh = new Settings(root, initial);
+            Properties preset = new Properties();
+            fresh.rayFluxSettings().writeTo(preset);
+            Settings.merge(file, fresh.changes(preset).values());
+            SDFGISettings first = SDFGISettings.fromProperties(ProjectAssetProperties.properties(file));
+            check(first.isEnabled() && first.getMaxDistance() == 256f && first.getMinCellSize() == .5f
+                    && first.isUnifiedSkySH() && !first.isAsyncFarField(), "First Apply lost preset");
             new SDFGISettings().writeTo(initial);
             Settings.merge(file, initial);
             Settings saved = new Settings(root, initial);
+            check(!saved.rayFluxSettings().isEnabled() && saved.rayFluxSettings().getBaseProbeSpacing() == 2f,
+                    "Existing project defaults replaced");
             check(saved.changes(initial) == null, "Untouched page would overwrite changes");
 
             Properties depth = new Properties();
