@@ -1,6 +1,6 @@
 ## 2026-12-22 RayFlux continuous distance previews
 
-SDK working tree against 27a94e07 with engine 7244679fa. The viewer's
+SDK 5eb33d9dae9a with engine 7244679fa. The viewer's
 NearSurface.j3md now declares PagedSurface, its PAGED_SURFACE define and
 the OuterSurfaces storage buffer used by SdfGiTrace. Mesh hits bind the
 boolean even for a single batch. Missing it caused a PostFrame exception
