@@ -279,7 +279,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         if (assets != null) {
             java.util.concurrent.CompletableFuture.runAsync(() -> {
                 var mode = ProjectRenderSettings.loadDepthMode(assets);
-                var sdfgi = SDFGISettings.load(assets);
+                var sdfgi = SDFGISettings.load(assets, true);
                 enqueuePreviewTask(() -> {
                     if (currentSceneRequest == request && version == renderSettingsVersion) {
                         viewPort.setProjectDepthPrePassMode(mode);

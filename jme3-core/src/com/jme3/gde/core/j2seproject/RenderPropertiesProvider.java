@@ -114,7 +114,14 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
         }
 
         SDFGISettings rayFluxSettings() {
-            return hasRayFluxSettings() ? SDFGISettings.fromProperties(values) : SdfGiFields.softwarePreset();
+            if (!hasRayFluxSettings()) {
+                return SdfGiFields.softwarePreset();
+            }
+            SDFGISettings settings = SDFGISettings.fromProperties(values);
+            if (values.getProperty("sdfgi.shaderVoxelization") == null) {
+                settings.setShaderVoxelization(true);
+            }
+            return settings;
         }
 
         Settings changes(Properties edited) {

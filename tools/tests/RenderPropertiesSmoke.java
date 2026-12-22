@@ -36,6 +36,10 @@ public final class RenderPropertiesSmoke {
             initial.setProperty("custom", "unrelated");
             initial.setProperty(ProjectRenderSettings.DEPTH_PRE_PASS, ProjectRenderSettings.AUTO);
             Settings fresh = new Settings(root, initial);
+            check(fresh.rayFluxSettings().isShaderVoxelization(), "SDK preset must prefer material voxelization");
+            Properties legacy = new Properties();
+            legacy.setProperty("sdfgi.enabled", "true");
+            check(new Settings(root, legacy).rayFluxSettings().isShaderVoxelization(), "Missing SDK default");
             Properties preset = new Properties();
             fresh.rayFluxSettings().writeTo(preset);
             Settings.merge(file, fresh.changes(preset).values());
@@ -45,6 +49,7 @@ public final class RenderPropertiesSmoke {
             new SDFGISettings().writeTo(initial);
             Settings.merge(file, initial);
             Settings saved = new Settings(root, initial);
+            check(!saved.rayFluxSettings().isShaderVoxelization(), "Explicit CPU preference replaced");
             check(!saved.rayFluxSettings().isEnabled() && saved.rayFluxSettings().getBaseProbeSpacing() == 2f,
                     "Existing project defaults replaced");
             check(saved.changes(initial) == null, "Untouched page would overwrite changes");

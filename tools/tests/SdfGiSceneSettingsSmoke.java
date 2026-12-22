@@ -69,6 +69,7 @@ public final class SdfGiSceneSettingsSmoke {
                 && selected.getMaxDistance() == 256f && selected.getMinCellSize() == .5f
                 && selected.getGpuGridSize() == 128 && selected.getVisibilityGridSize() == 128
                 && selected.isHalfJumpFlood() && selected.isHalfVisibility() && selected.isCachedBounces()
+                && selected.isShaderVoxelization()
                 && !selected.isAsyncFarField() && !selected.isSurfaceCards(), "Software preset");
         fields.load(new Properties(), true);
         check(fields.snapshot().isEmpty(), "Preset cannot be cleared");
@@ -158,6 +159,17 @@ public final class SdfGiSceneSettingsSmoke {
         check(spacing.isEnabled() && "0,5".equals(spacing.getText()), "Restore manual interval");
         pitch.setText("0,0625");
         project.setGpuDistanceField(true);
+        project.setShaderVoxelization(true);
+        fields.setProjectDefaults(project);
+        JCheckBox shader = (JCheckBox) component(fields, "sdfgi.shaderVoxelization");
+        JCheckBox overrideShader = (JCheckBox) component(fields, "override.sdfgi.shaderVoxelization");
+        check(shader.isSelected() && !shader.isEnabled(), "Inherit project GPU sampling");
+        overrideShader.doClick();
+        shader.doClick();
+        check("false".equals(fields.snapshot().getProperty("sdfgi.shaderVoxelization")), "CPU override lost");
+        overrideShader.doClick();
+        check(shader.isSelected() && !fields.snapshot().containsKey("sdfgi.shaderVoxelization"), "Restore inheritance");
+        project.setShaderVoxelization(false);
         fields.setProjectDefaults(project);
         check(grid.isEnabled() && "64".equals(grid.getSelectedItem()), "Inherited GPU mode");
         grid.setSelectedItem("128");

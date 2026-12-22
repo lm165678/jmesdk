@@ -259,6 +259,10 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
                     var material = ((Geometry) root.getChild(0)).getMaterial();
                     material.setColor("Emissive", new ColorRGBA(1f, 0.5f, 0.25f, 1f));
                     material.setFloat("EmissiveIntensity", 2f);
+                    // An intermediate metallic factor distinguishes shader diffuse
+                    // from both the CPU base color and an empty voxel.
+                    material.setFloat("Metallic", 0.5f);
+                    project.setShaderVoxelization(true);
                     project.setSharedVoxelization(false);
                     project.setVoxelOcclusion(false);
                     preview.configure(project);
@@ -282,6 +286,8 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
                     root.getChild(0).setLocalTranslation(0, 0, 0);
                     ((Geometry) root.getChild(0)).getMaterial().clearParam("EmissiveMap");
                     ((Geometry) root.getChild(0)).getMaterial().clearParam("Emissive");
+                    ((Geometry) root.getChild(0)).getMaterial().setFloat("Metallic", 1f);
+                    project.setShaderVoxelization(false);
                     project.setSurfaceCards(true);
                     preview.configure(project);
                     preview.setMode(Mode.MESH_NORMAL);
@@ -392,7 +398,7 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
                 check((viewPort.getSdfGiLighting().features() & 1) == 0, "Inspection enabled voxel visibility");
                 checkNearField(128, 0.125f);
                 if (frame == 26) {
-                    checkCenter(179, 102, 51);
+                    checkCenter(89, 51, 26);
                 } else if (frame == 27) {
                     checkCenter(128, 128, 255);
                 } else if (frame == 28) {

@@ -42,7 +42,7 @@ public final class SdfGiSceneFields extends JPanel {
             "sdfgi.useOcclusion", "sdfgi.readSkyLight", "sdfgi.unifiedSkySH", "sdfgi.cachedBounces",
             "sdfgi.bounceCount", "sdfgi.bounceFeedback", "sdfgi.intensity", "sdfgi.gpuDistanceField",
             "sdfgi.automaticVoxelLod", "sdfgi.voxelLodBias", "sdfgi.surfaceCards", "sdfgi.voxelOcclusion",
-            "sdfgi.asyncFarField");
+            "sdfgi.shaderVoxelization", "sdfgi.asyncFarField");
     private final Properties project = new Properties();
     private final Map<String, Row> rows = new LinkedHashMap<>();
     private final JButton preset = new JButton(message("Render.sdfgi.preset"));
@@ -84,7 +84,7 @@ public final class SdfGiSceneFields extends JPanel {
     /** Reuses the project control labels, help and engine validation. */
     public SdfGiSceneFields() {
         super(new GridBagLayout());
-        new SDFGISettings().writeTo(project);
+        SDFGISettings.load(null, true).writeTo(project);
         add(new JLabel(message("Render.sdfgi.override")), cell(0, 0));
         add(new JLabel(message("Render.sdfgi.value")), cell(1, 0));
         row("enabled", "enabled");
@@ -123,6 +123,7 @@ public final class SdfGiSceneFields extends JPanel {
         row("surfaceCards", "surfaceCards");
         row("voxelOcclusion", "voxelOcclusion");
         row("sharedVoxelization", "sharedVoxelization");
+        row("shaderVoxelization", "shaderVoxelization");
         row("farField", "farField");
         row("asyncFarField", "asyncFarField");
         row("sdfShadows", "sdfShadows");
@@ -276,8 +277,11 @@ public final class SdfGiSceneFields extends JPanel {
         match.value.setEnabled(editable && match.override.isSelected()
                 && checked("readSkyLight") && checked("unifiedSkySH"));
         Row sharing = rows.get("sdfgi.sharedVoxelization");
-        sharing.value.setEnabled(editable && !linked && sharing.override.isSelected());
-        boolean shared = !linked && gpu && checked("voxelOcclusion") && checked("sharedVoxelization")
+        Row shader = rows.get("sdfgi.shaderVoxelization");
+        shader.value.setEnabled(editable && gpu && shader.override.isSelected());
+        boolean sampling = gpu && checked("shaderVoxelization");
+        sharing.value.setEnabled(editable && !linked && !sampling && sharing.override.isSelected());
+        boolean shared = !sampling && !linked && gpu && checked("voxelOcclusion") && checked("sharedVoxelization")
                 && !fine && SdfGiFields.cubic(rows.get("sdfgi.yScale").readValue());
         first.setEnabled(editable && !linked);
         last.setEnabled(editable && !linked);

@@ -27,12 +27,15 @@ public final class SdfGiSettingsSmoke {
         properties.setProperty(ProjectRenderSettings.DEPTH_PRE_PASS, DepthPrePassMode.MaskedOnly.name());
         properties.setProperty("custom", "unrelated");
         ProjectAssetProperties.publish(file, properties);
+        DesktopAssetManager assets = new DesktopAssetManager(false);
+        assets.registerLocator(root.toString(), FileLocator.class);
+        check(SDFGISettings.load(assets, true).isShaderVoxelization(), "SDK missing-key preference");
+        check(!SDFGISettings.load(assets).isShaderVoxelization(), "Application compatibility default");
         Properties updated = ProjectAssetProperties.properties(file);
         SwingUtilities.invokeAndWait(() -> edit(updated));
         ProjectAssetProperties.publish(file, updated);
-        DesktopAssetManager assets = new DesktopAssetManager(false);
-        assets.registerLocator(root.toString(), FileLocator.class);
         SDFGISettings settings = SDFGISettings.load(assets);
+        check(!SDFGISettings.load(assets, true).isShaderVoxelization(), "Saved CPU mode ignored by preview");
         check(settings.isEnabled() && settings.isHalfResolution() && settings.getMaxTraceSteps() == 73
                 && settings.isGpuDistanceField() && settings.isSurfaceCards()
                 && settings.isVoxelOcclusion() && settings.isSharedVoxelization()
@@ -187,6 +190,15 @@ public final class SdfGiSettingsSmoke {
                 "Unlimited mode preserves manual LOD bias");
         autoLod.doClick();
         JCheckBox shared = options.get("sharedVoxelization");
+        JCheckBox shader = options.get("shaderVoxelization");
+        check(shader.isEnabled(), "Missing material voxelization option");
+        if (!shader.isSelected()) {
+            shader.doClick();
+        }
+        check(fields.snapshot().isShaderVoxelization() && !shared.isEnabled(), "Shader sharing conflict");
+        fields.load(new SDFGISettings(fields.snapshot()));
+        check(shader.isSelected(), "Lost shader preference");
+        shader.doClick();
         check(shared.isEnabled(), "Sharing is unavailable for mesh surfaces");
         shared.doClick();
         check(!pitch.isEnabled() && !grid.isEnabled(), "Shared grids must keep their fixed layout");
@@ -227,6 +239,7 @@ public final class SdfGiSettingsSmoke {
         Properties defaults = new Properties();
         SDFGISettings preset = new SDFGISettings();
         preset.setEnabled(true);
+        preset.setShaderVoxelization(true);
         preset.setBaseProbeSpacing(4f);
         preset.setAsyncFarField(false);
         preset.writeTo(defaults);

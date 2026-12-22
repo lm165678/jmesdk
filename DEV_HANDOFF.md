@@ -1,3 +1,29 @@
+## 2026-12-22 RayFlux GPU material voxelization switch
+
+SDK implementation in this commit on 45cd800f2. Requires engine 2ee1d54f8.
+No SDK build, packaging, launch or installation. After rebuilding with
+the matching engine, open Project Properties > Render > RayFlux. With
+GPU near field enabled, toggle GPU material voxelization and Apply.
+The scene panel can override this flag locally. Clear its override to
+inherit again. Saving a scene preserves only selected overrides.
+
+SDK presets, legacy project pages and the preview default to GPU material
+voxelization when sdfgi.shaderVoxelization is absent. Reading a project
+does not rewrite it. A saved false restores CPU triangle sampling.
+The application loader defaults to CPU unless configured. Shared grids
+are unavailable with shader sampling, with the stored choice preserved.
+Missing techniques fall back per mesh. Card-only surfaces stay baked.
+This switch is separate from choosing CPU or GPU distance fields.
+
+Targeted JDK 25 javac and isolated SdfGiSettingsSmoke,
+SdfGiSceneSettingsSmoke and RenderPropertiesSmoke passed. Native
+SdfGiPreviewSmoke passed on OpenGL and Vulkan AWT with the existing
+cluster and updated sources. The fixture checks a half-metallic PBR
+box, its expected diffuse, normal and emission, switches back to the
+original material and verifies restored lighting. No full IDE visual
+acceptance or other operating system tested. Lemur, dual-GUI and Agent
+backlogs remain pending.
+
 ## 2026-12-22 RayFlux continuous distance previews
 
 SDK 5eb33d9dae9a with engine 7244679fa. The viewer's

@@ -92,7 +92,7 @@ public final class SdfGiPreview {
     private volatile boolean requested;
     private Spatial root;
     private final SwingPropertyChangeSupport changes = new SwingPropertyChangeSupport(this, true);
-    private volatile SDFGISettings project = new SDFGISettings();
+    private volatile SDFGISettings project = SDFGISettings.load(null, true);
     private WorldSettings world;
     private long revision;
     private SDFGISettings effective;
@@ -287,7 +287,7 @@ public final class SdfGiPreview {
         root = null;
         world = null;
         effective = null;
-        project = new SDFGISettings();
+        project = SDFGISettings.load(null, true);
         setMode(Mode.PROJECT);
         reset.set(false);
         status = "No open scene";

@@ -38,6 +38,8 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * 更新帧数和收敛帧数设为 0 恢复手动预算与历史权重。
  * 可选：勾选 Cached bounces，设 2 至 4 次反弹，后续命中从上一批探针读取。
  * 默认开启缓存，反弹次数为 1 时不分配后续缓存。
+ * 开启 GPU 近场后，SDK 默认勾选 GPU 材质体素化，保存后也对游戏生效。
+ * 取消勾选并应用可切回 CPU 采样，再勾选可恢复。共享体素化只在 CPU 采样时可用。
  * 同时勾选 GPU near field 和 Voxel visibility 后，可用 Shared voxelization 比较共享体素化效果。
  * 取消勾选后分别生成，缺少前置条件时保留选择。近景表面卡片可独立切换。
  * 需要自动调整更新量时设置 GPU target，填 0 恢复固定预算。
@@ -51,6 +53,7 @@ final class SdfGiFields extends JPanel {
     private final JCheckBox halfResolution = option("half", 2, 11);
     private final JCheckBox gpuDistanceField = option("gpuDistanceField", 0, 8);
     private final JCheckBox automaticVoxelLod = option("automaticVoxelLod", 0, 22);
+    private final JCheckBox shaderVoxelization = option("shaderVoxelization", 2, 22);
     private final JComboBox<String> nearBudgetPolicy = field("nearBudgetPolicy", 0, 21, policyChoice());
     private final JTextField voxelLodBias = field("voxelLodBias", 2, 21);
     private final JCheckBox surfaceCards = option("surfaceCards", 2, 8);
@@ -144,6 +147,7 @@ final class SdfGiFields extends JPanel {
         gpuDistanceField.addActionListener(event -> updateOptions());
         voxelOcclusion.addActionListener(event -> updateOptions());
         sharedVoxelization.addActionListener(event -> updateOptions());
+        shaderVoxelization.addActionListener(event -> updateOptions());
         farField.addActionListener(event -> updateOptions());
         readSkyLight.addActionListener(event -> updateOptions());
         unifiedSkySH.addActionListener(event -> updateOptions());
@@ -156,6 +160,7 @@ final class SdfGiFields extends JPanel {
     // Editor preset only. Keep project loading and game-side fallback semantics separate.
     static SDFGISettings softwarePreset() {
         SDFGISettings settings = new SDFGISettings();
+        settings.setShaderVoxelization(true);
         settings.setEnabled(true);
         settings.setAsyncFarField(false);
         settings.setMaxDistance(256f);
@@ -299,7 +304,9 @@ final class SdfGiFields extends JPanel {
         automaticVoxelLod.setEnabled(mode.isEnabled() && (gpuDistanceField.isSelected() || voxelOcclusion.isSelected()));
         nearBudgetPolicy.setEnabled(automaticVoxelLod.isEnabled() && automaticVoxelLod.isSelected());
         voxelLodBias.setEnabled(automaticVoxelLod.isEnabled());
+        shaderVoxelization.setEnabled(mode.isEnabled() && gpuDistanceField.isSelected());
         sharedVoxelization.setEnabled(mode.isEnabled() && !linked && gpuDistanceField.isSelected()
+                && !shaderVoxelization.isSelected()
                 && voxelOcclusion.isSelected() && "64".equals(visibilityGridSize.getSelectedItem())
                 && cubic(yScale.getText()));
         asyncFarField.setEnabled(mode.isEnabled() && farField.isSelected());
@@ -391,6 +398,7 @@ final class SdfGiFields extends JPanel {
             asyncFarField.setSelected(settings.isAsyncFarField());
             voxelOcclusion.setSelected(settings.isVoxelOcclusion());
             sharedVoxelization.setSelected(settings.isSharedVoxelization());
+            shaderVoxelization.setSelected(settings.isShaderVoxelization());
             sdfShadows.setSelected(settings.isSdfShadows());
             halfJumpFlood.setSelected(settings.isHalfJumpFlood());
             visibilityGridSize.setSelectedItem(String.valueOf(settings.getVisibilityGridSize()));
@@ -456,6 +464,7 @@ final class SdfGiFields extends JPanel {
         settings.setAsyncFarField(asyncFarField.isSelected());
         settings.setVoxelOcclusion(voxelOcclusion.isSelected());
         settings.setSharedVoxelization(sharedVoxelization.isSelected());
+        settings.setShaderVoxelization(shaderVoxelization.isSelected());
         settings.setSdfShadows(sdfShadows.isSelected());
         read(spacing, value -> settings.setBaseProbeSpacing(Float.parseFloat(value)));
         read(minCellSize, value -> settings.setMinCellSize(Float.parseFloat(value)));
