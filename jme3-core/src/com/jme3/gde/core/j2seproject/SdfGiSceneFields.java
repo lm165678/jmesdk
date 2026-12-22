@@ -43,7 +43,7 @@ public final class SdfGiSceneFields extends JPanel {
             "sdfgi.useOcclusion", "sdfgi.readSkyLight", "sdfgi.unifiedSkySH", "sdfgi.cachedBounces",
             "sdfgi.bounceCount", "sdfgi.bounceFeedback", "sdfgi.intensity", "sdfgi.gpuDistanceField",
             "sdfgi.automaticVoxelLod", "sdfgi.voxelLodBias", "sdfgi.surfaceCards", "sdfgi.voxelOcclusion",
-            "sdfgi.shaderVoxelization", "sdfgi.triangleColor", "sdfgi.asyncFarField");
+            "sdfgi.shaderVoxelization", "sdfgi.triangleColor", "sdfgi.incrementalTransforms", "sdfgi.asyncFarField");
     private final Properties project = new Properties();
     private final Map<String, Row> rows = new LinkedHashMap<>();
     private final JButton preset = new JButton(message("Render.sdfgi.preset"));
@@ -127,6 +127,7 @@ public final class SdfGiSceneFields extends JPanel {
         row("sharedVoxelization", "sharedVoxelization");
         row("shaderVoxelization", "shaderVoxelization");
         row("triangleColor", "triangleColor");
+        row("incrementalTransforms", "incrementalTransforms");
         row("farField", "farField");
         row("asyncFarField", "asyncFarField");
         row("sdfShadows", "sdfShadows");
@@ -285,6 +286,9 @@ public final class SdfGiSceneFields extends JPanel {
         boolean sampling = gpu && checked("shaderVoxelization");
         Row triangle = rows.get("sdfgi.triangleColor");
         triangle.value.setEnabled(editable && sampling && triangle.override.isSelected());
+        Row incremental = rows.get("sdfgi.incrementalTransforms");
+        incremental.value.setEnabled(editable && sampling && checked("triangleColor")
+                && incremental.override.isSelected());
         sharing.value.setEnabled(editable && !linked && !sampling && sharing.override.isSelected());
         boolean shared = !sampling && !linked && gpu && checked("voxelOcclusion") && checked("sharedVoxelization")
                 && !fine && SdfGiFields.cubic(rows.get("sdfgi.yScale").readValue());

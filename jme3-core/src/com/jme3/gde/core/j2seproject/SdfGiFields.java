@@ -56,6 +56,9 @@ final class SdfGiFields extends JPanel {
     private final JCheckBox automaticVoxelLod = option("automaticVoxelLod", 0, 22);
     private final JCheckBox shaderVoxelization = option("shaderVoxelization", 2, 22);
     private final JCheckBox triangleColor = option("triangleColor", 0, 23);
+    // 第一步：启用 GPU 近场、材质体素化和每三角形单色。第二步：勾选增量更新并应用。
+    // 第三步：取消勾选可恢复全量更新。场景覆盖也可取消左侧勾选，恢复项目设置。
+    private final JCheckBox incrementalTransforms = option("incrementalTransforms", 0, 24);
     private final JCheckBox openBoundary = option("openBoundary", 2, 23);
     private final JComboBox<String> nearBudgetPolicy = field("nearBudgetPolicy", 0, 21, policyChoice());
     private final JTextField voxelLodBias = field("voxelLodBias", 2, 21);
@@ -151,6 +154,7 @@ final class SdfGiFields extends JPanel {
         voxelOcclusion.addActionListener(event -> updateOptions());
         sharedVoxelization.addActionListener(event -> updateOptions());
         shaderVoxelization.addActionListener(event -> updateOptions());
+        triangleColor.addActionListener(event -> updateOptions());
         farField.addActionListener(event -> updateOptions());
         readSkyLight.addActionListener(event -> updateOptions());
         unifiedSkySH.addActionListener(event -> updateOptions());
@@ -309,6 +313,7 @@ final class SdfGiFields extends JPanel {
         voxelLodBias.setEnabled(automaticVoxelLod.isEnabled());
         shaderVoxelization.setEnabled(mode.isEnabled() && gpuDistanceField.isSelected());
         triangleColor.setEnabled(shaderVoxelization.isEnabled() && shaderVoxelization.isSelected());
+        incrementalTransforms.setEnabled(triangleColor.isEnabled() && triangleColor.isSelected());
         sharedVoxelization.setEnabled(mode.isEnabled() && !linked && gpuDistanceField.isSelected()
                 && !shaderVoxelization.isSelected()
                 && voxelOcclusion.isSelected() && "64".equals(visibilityGridSize.getSelectedItem())
@@ -405,6 +410,7 @@ final class SdfGiFields extends JPanel {
             sharedVoxelization.setSelected(settings.isSharedVoxelization());
             shaderVoxelization.setSelected(settings.isShaderVoxelization());
             triangleColor.setSelected(settings.isTriangleColor());
+            incrementalTransforms.setSelected(settings.isIncrementalTransforms());
             sdfShadows.setSelected(settings.isSdfShadows());
             halfJumpFlood.setSelected(settings.isHalfJumpFlood());
             visibilityGridSize.setSelectedItem(String.valueOf(settings.getVisibilityGridSize()));
@@ -474,6 +480,7 @@ final class SdfGiFields extends JPanel {
         settings.setSharedVoxelization(sharedVoxelization.isSelected());
         settings.setShaderVoxelization(shaderVoxelization.isSelected());
         settings.setTriangleColor(triangleColor.isSelected());
+        settings.setIncrementalTransforms(incrementalTransforms.isSelected());
         settings.setSdfShadows(sdfShadows.isSelected());
         read(spacing, value -> settings.setBaseProbeSpacing(Float.parseFloat(value)));
         read(minCellSize, value -> settings.setMinCellSize(Float.parseFloat(value)));

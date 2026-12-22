@@ -177,6 +177,14 @@ public final class SdfGiSceneSettingsSmoke {
         overrideTriangle.doClick();
         triangle.doClick();
         check("true".equals(fields.snapshot().getProperty("sdfgi.triangleColor")), "Centroid override lost");
+        JCheckBox incremental = (JCheckBox) component(fields, "sdfgi.incrementalTransforms");
+        JCheckBox overrideIncremental = (JCheckBox) component(fields, "override.sdfgi.incrementalTransforms");
+        overrideIncremental.doClick();
+        check(incremental.isEnabled() && incremental.isSelected(), "Incremental override default");
+        incremental.doClick();
+        check("false".equals(fields.snapshot().getProperty("sdfgi.incrementalTransforms")), "Lost incremental edit");
+        overrideIncremental.doClick();
+        check(!fields.snapshot().containsKey("sdfgi.incrementalTransforms"), "Restore incremental inheritance");
         overrideShader.doClick();
         shader.doClick();
         check("false".equals(fields.snapshot().getProperty("sdfgi.shaderVoxelization")), "CPU override lost");

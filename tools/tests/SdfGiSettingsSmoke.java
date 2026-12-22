@@ -208,8 +208,13 @@ public final class SdfGiSettingsSmoke {
         check(triangle.isEnabled() && !triangle.isSelected(), "Default should use fragment colors");
         triangle.doClick();
         check(fields.snapshot().isTriangleColor(), "Missing centroid preference");
+        JCheckBox incremental = options.get("incrementalTransforms");
+        check(incremental.isEnabled() && incremental.isSelected(), "Incremental default");
+        incremental.doClick();
         fields.load(new SDFGISettings(fields.snapshot()));
+        check(!fields.snapshot().isIncrementalTransforms(), "Lost incremental preference");
         shader.doClick();
+        check(!incremental.isEnabled() && !incremental.isSelected(), "CPU mode lost incremental preference");
         check(!triangle.isEnabled() && triangle.isSelected(), "CPU mode lost centroid preference");
         check(shared.isEnabled(), "Sharing is unavailable for mesh surfaces");
         shared.doClick();
