@@ -26,7 +26,8 @@ import org.openide.util.Lookup;
 /**
  * 第一步：打开场景，在 SceneComposer 展开 Volumetric Fog 并勾选 Enabled（默认关闭）。
  * 第二步：填写场景雾参数并点击 Apply。Density 为 0 时仍可在 Spawn 添加局部雾。
- * 第三步：保存 J3O。取消勾选立即恢复以前的渲染，重新勾选沿用已保存的雾参数。
+ * 第三步：选择散射颜色并确认，预览立即更新。取消不修改颜色，其他待编辑参数仍需 Apply。
+ * 第四步：保存 J3O。取消勾选立即恢复以前的渲染，重新勾选沿用已保存的雾参数。
  * Apply 和 Restore defaults 均可一次撤销。场景修改由预览渲染线程执行。
  */
 final class EditorVolumetricFogPanel extends JPanel implements SceneListener {
@@ -85,10 +86,18 @@ final class EditorVolumetricFogPanel extends JPanel implements SceneListener {
     private void chooseColor() {
         SceneRequest request = scene;
         Color chosen = JColorChooser.showDialog(this, "Volumetric fog scattering color", swatch(color));
-        if (chosen != null && request != null && request == scene) {
+        if (request == scene) {
+            acceptColor(chosen);
+        }
+    }
+
+    void acceptColor(Color chosen) {
+        if (scene != null && chosen != null && !chosen.equals(swatch(color))) {
             color = new ColorRGBA().setAsSrgb(chosen.getRed() / 255f, chosen.getGreen() / 255f,
                     chosen.getBlue() / 255f, 1f);
             colorPicker.setBackground(chosen);
+            ColorRGBA selected = color.clone();
+            submit(settings -> settings.withColor(selected), true);
         }
     }
 
@@ -118,6 +127,10 @@ final class EditorVolumetricFogPanel extends JPanel implements SceneListener {
     }
 
     private void submit(java.util.function.UnaryOperator<Settings> update) {
+        submit(update, false);
+    }
+
+    private void submit(java.util.function.UnaryOperator<Settings> update, boolean colorOnly) {
         SceneRequest request = scene;
         if (request == null) {
             return;
@@ -152,30 +165,35 @@ final class EditorVolumetricFogPanel extends JPanel implements SceneListener {
 
                     @Override
                     public void awtUndo() {
-                        changed(request, before);
+                        changed(request, before, colorOnly);
                     }
 
                     @Override
                     public void awtRedo() {
-                        changed(request, after);
+                        changed(request, after, colorOnly);
                     }
                 });
-                EventQueue.invokeLater(() -> changed(request, after));
+                EventQueue.invokeLater(() -> changed(request, after, colorOnly));
             } else {
-                EventQueue.invokeLater(() -> updateDisplayed(request, after));
+                EventQueue.invokeLater(() -> updateDisplayed(request, after, colorOnly));
             }
             return null;
         });
     }
 
-    private void changed(SceneRequest request, Settings settings) {
+    private void changed(SceneRequest request, Settings settings, boolean colorOnly) {
         request.getDataObject().setModified(true);
-        updateDisplayed(request, settings);
+        updateDisplayed(request, settings, colorOnly);
     }
 
-    private void updateDisplayed(SceneRequest request, Settings settings) {
+    private void updateDisplayed(SceneRequest request, Settings settings, boolean colorOnly) {
         if (scene == request && isDisplayable()) {
-            showSettings(settings, true);
+            if (colorOnly) {
+                // A color edit must not commit or discard text waiting for Apply.
+                showColor(settings);
+            } else {
+                showSettings(settings, true);
+            }
         }
     }
 
@@ -186,12 +204,16 @@ final class EditorVolumetricFogPanel extends JPanel implements SceneListener {
         height.setValue((double) settings.height());
         distance.setValue((double) settings.distance());
         anisotropy.setValue((double) settings.anisotropy());
-        color = settings.color().clone();
-        colorPicker.setBackground(swatch(color));
+        showColor(settings);
         for (var control : new java.awt.Component[]{enabled, density, falloff, height, distance, anisotropy,
                 colorPicker, apply, defaults}) {
             control.setEnabled(editable);
         }
+    }
+
+    private void showColor(Settings settings) {
+        color = settings.color().clone();
+        colorPicker.setBackground(swatch(color));
     }
 
     private static boolean isEditable(SceneRequest request) {
@@ -252,6 +274,10 @@ final class EditorVolumetricFogPanel extends JPanel implements SceneListener {
                     world.getVolumetricFogHeightFalloff(), world.getVolumetricFogBaseHeight(),
                     world.getVolumetricFogMaxDistance(), world.getVolumetricFogAnisotropy(),
                     world.getVolumetricFogColor().clone());
+        }
+
+        private Settings withColor(ColorRGBA value) {
+            return new Settings(enabled, density, falloff, height, distance, anisotropy, value);
         }
 
         private void write(WorldSettings world) {
