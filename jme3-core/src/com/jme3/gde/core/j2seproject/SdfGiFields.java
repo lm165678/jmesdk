@@ -45,6 +45,7 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * 需要自动调整更新量时设置 GPU target，填 0 恢复固定预算。
  * 大世界使用独立代理时，在 World index 填相对资源键并设定 CPU 预算。普通场景留空。
  * 第三步：Apply 后在 3DViewer 选择 Lit，打开 Visualize → RayFlux 查看。
+ * 室外可勾选“开放距离场边界”并应用。场外遮挡可能漏光，取消后恢复默认保守判定。
  * 第四步：选择关闭并应用可关闭功能。Restore defaults 只重置本组，应用后保存。
  * </pre>
  */
@@ -55,6 +56,7 @@ final class SdfGiFields extends JPanel {
     private final JCheckBox automaticVoxelLod = option("automaticVoxelLod", 0, 22);
     private final JCheckBox shaderVoxelization = option("shaderVoxelization", 2, 22);
     private final JCheckBox triangleColor = option("triangleColor", 0, 23);
+    private final JCheckBox openBoundary = option("openBoundary", 2, 23);
     private final JComboBox<String> nearBudgetPolicy = field("nearBudgetPolicy", 0, 21, policyChoice());
     private final JTextField voxelLodBias = field("voxelLodBias", 2, 21);
     private final JCheckBox surfaceCards = option("surfaceCards", 2, 8);
@@ -314,6 +316,7 @@ final class SdfGiFields extends JPanel {
         asyncFarField.setEnabled(mode.isEnabled() && farField.isSelected());
         unifiedSkySH.setEnabled(mode.isEnabled() && readSkyLight.isSelected());
         matchSkyIntensity.setEnabled(unifiedSkySH.isEnabled() && unifiedSkySH.isSelected());
+        openBoundary.setEnabled(mode.isEnabled());
         boolean shared = sharedVoxelization.isEnabled() && sharedVoxelization.isSelected();
         minCellSize.setEnabled(mode.isEnabled() && !shared);
         gpuGridSize.setEnabled(minCellSize.isEnabled() && gpuDistanceField.isSelected());
@@ -411,6 +414,7 @@ final class SdfGiFields extends JPanel {
             readSkyLight.setSelected(settings.isReadSkyLight());
             unifiedSkySH.setSelected(settings.isUnifiedSkySH());
             matchSkyIntensity.setSelected(settings.isMatchSkyIntensity());
+            openBoundary.setSelected(settings.isOpenBoundary());
             cachedBounces.setSelected(settings.isCachedBounces());
             bounceCount.setText(String.valueOf(settings.getBounceCount()));
             bounceFeedback.setText(String.valueOf(settings.getBounceFeedback()));
@@ -449,6 +453,7 @@ final class SdfGiFields extends JPanel {
         settings.setReadSkyLight(readSkyLight.isSelected());
         settings.setUnifiedSkySH(unifiedSkySH.isSelected());
         settings.setMatchSkyIntensity(matchSkyIntensity.isSelected());
+        settings.setOpenBoundary(openBoundary.isSelected());
         settings.setCachedBounces(cachedBounces.isSelected());
         read(bounceCount, value -> settings.setBounceCount(Integer.parseInt(value)));
         read(bounceFeedback, value -> settings.setBounceFeedback(Float.parseFloat(value)));

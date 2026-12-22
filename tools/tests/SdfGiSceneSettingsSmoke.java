@@ -164,6 +164,14 @@ public final class SdfGiSceneSettingsSmoke {
         JCheckBox shader = (JCheckBox) component(fields, "sdfgi.shaderVoxelization");
         JCheckBox overrideShader = (JCheckBox) component(fields, "override.sdfgi.shaderVoxelization");
         check(shader.isSelected() && !shader.isEnabled(), "Inherit project GPU sampling");
+        JCheckBox boundary = (JCheckBox) component(fields, "sdfgi.openBoundary");
+        JCheckBox overrideBoundary = (JCheckBox) component(fields, "override.sdfgi.openBoundary");
+        check(!boundary.isSelected() && !boundary.isEnabled(), "Inherit conservative boundary");
+        overrideBoundary.doClick();
+        boundary.doClick();
+        check("true".equals(fields.snapshot().getProperty("sdfgi.openBoundary")), "Open boundary override lost");
+        overrideBoundary.doClick();
+        check(!fields.snapshot().containsKey("sdfgi.openBoundary") && !boundary.isSelected(), "Restore inheritance");
         JCheckBox triangle = (JCheckBox) component(fields, "sdfgi.triangleColor");
         JCheckBox overrideTriangle = (JCheckBox) component(fields, "override.sdfgi.triangleColor");
         overrideTriangle.doClick();

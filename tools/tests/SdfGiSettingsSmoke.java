@@ -151,6 +151,12 @@ public final class SdfGiSettingsSmoke {
         check(fields.snapshot().isCachedBounces(), "Cached bounces lost on reload");
         check(!fields.snapshot().isUnifiedSkySH(), "Explicit separate sky lost on reload");
         JCheckBox match = options.get("matchSkyIntensity");
+        JCheckBox boundary = options.get("openBoundary");
+        check(!boundary.isSelected() && boundary.isEnabled(), "Conservative boundary by default");
+        boundary.doClick();
+        fields.load(fields.snapshot());
+        check(boundary.isSelected() && fields.snapshot().isOpenBoundary(), "Open boundary lost on reload");
+        boundary.doClick();
         JCheckBox unified = options.get("unifiedSkySH");
         boolean wasUnified = unified.isSelected();
         check(!match.isSelected() && match.isEnabled() == wasUnified, "Matching requires unified sky");

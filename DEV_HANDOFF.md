@@ -1,3 +1,17 @@
+## 2026-12-23 RayFlux open distance field boundary
+
+SDK change on f338bd0ef requires engine 759919b42. The user builds the SDK.
+In Render > RayFlux, Open distance field boundary defaults off. For a large
+outdoor scene, enable the corresponding scene override and its value, apply
+and save the J3O. Clear the override to inherit the project value. Out-of-field
+occluders can leak light. Existing scene and project settings remain unchanged
+until edited. The sky contribution still needs a usable environment light.
+
+Targeted javac and headless SdfGiSettingsSmoke and SdfGiSceneSettingsSmoke
+passed, including inheritance and J3O round-trip checks. The engine's isolated
+Vulkan runs confirmed open/closed switching with Jungle's original distant
+terrain. No SDK build, launch, packaging or live editor validation performed.
+
 ## 2026-12-22 RayFlux per-triangle color option
 
 SDK change in this commit on 40d424104, paired with engine 48ec3104f.
