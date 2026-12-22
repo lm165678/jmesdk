@@ -1,3 +1,23 @@
+## 2026-12-22 RayFlux continuous distance previews
+
+SDK working tree against 27a94e07 with engine 7244679fa. The viewer's
+NearSurface.j3md now declares PagedSurface, its PAGED_SURFACE define and
+the OuterSurfaces storage buffer used by SdfGiTrace. Mesh hits bind the
+boolean even for a single batch. Missing it caused a PostFrame exception
+in mesh albedo and could affect cascades and mixed card previews too.
+No engine, driver, project settings or baked asset changes are required.
+
+Reproduced the original exception in the standalone Vulkan AWT test.
+SdfGiPreviewSmoke now requests cards explicitly for the source-switch
+fixture. The meshless streaming case checks the unavailable GPU diagnostic
+then selects CPU/cards in the test to verify proxy lighting. This does
+not change viewer fallback behavior. Both OpenGL and Vulkan AWT runs
+passed with JDK 25 and the existing SDK cluster, loading SDK resources
+from source. The single-mesh test validates the paged declarations but
+does not render a multi-batch outer page. No SDK build or launch.
+After rebuilding the SDK, check Visualize > RayFlux in the original
+scene, then restore Use scene / project settings.
+
 ## 2026-12-22 Native library settings for SDK game launches
 
 SDK changes against f8fb84cc3, engine 7244679fa. GameNativeStartupExtender

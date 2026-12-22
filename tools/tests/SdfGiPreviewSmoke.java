@@ -130,6 +130,16 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
     private void prepareScene() {
         super.initialize();
         check(SDFGIAppState.isSupported(renderer), "Requires desktop compute and SDFGI receivers");
+        // The single-mesh fixture does not allocate the outer page. Check its binding too.
+        Material surface = new Material(assetManager, "com/jme3/gde/core/scene/processors/sdf/NearSurface.j3md");
+        surface.setBoolean("PagedSurface", true);
+        var definition = surface.getMaterialDef();
+        var outer = definition.getMaterialParam("OuterSurfaces");
+        check(outer != null && outer.getVarType() == com.jme3.shader.VarType.ShaderStorageBufferObject,
+                "Missing outer surface buffer");
+        var technique = definition.getTechniqueDefs("Default").get(0);
+        check("PAGED_SURFACE".equals(technique.getShaderParamDefine("PagedSurface")),
+                "Missing paged surface shader variant");
         viewPort.setRenderPath(RenderPath.Deferred);
         target = new FrameBuffer(1600, 900, 1);
         target.addColorTarget(FrameBuffer.FrameBufferTarget.newTarget(Image.Format.RGBA8));
@@ -158,6 +168,8 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
         // Start on the CPU path so switching to a shared GPU grid is still covered.
         project.setGpuDistanceField(false);
         project.setVoxelOcclusion(false);
+        // The reload and source-switch checks need an explicitly card-backed scene.
+        project.setSurfaceCards(true);
         project.setVisibilityGridSize(64);
         project.setGpuGridSize(64);
         project.setBaseProbeSpacing(1f);
@@ -421,9 +433,19 @@ public final class SdfGiPreviewSmoke extends LegacyApplication {
                 check(!restored.isGpuDistanceField() && restored.isSurfaceCards(), "CPU settings not restored");
             } else if (frame >= 37) {
                 check(frame < 100, "GI proxy never loaded. " + preview.getStatus());
-                if (viewPort.getSdfGiLighting() != null && preview.getStatus().contains("active=1")) {
-                    checkDebug(0);
-                    streamed = frame;
+                if (preview.getStatus().contains("active=1")) {
+                    // Streamed proxies contain baked data but no triangles to voxelize.
+                    // Verify the GPU diagnostic, then explicitly select the baked path.
+                    if (project.isGpuDistanceField()) {
+                        check(viewPort.getSdfGiLighting() == null && preview.getStatus().contains("no resident mesh"),
+                                "Unexpected meshless GPU preview: " + preview.getStatus());
+                        project.setGpuDistanceField(false);
+                        preview.configure(project);
+                    } else if (viewPort.getSdfGiLighting() != null) {
+                        checkDebug(0);
+                        check(preview.getStatus().contains("CPU/cards"), "Expected streamed baked surfaces");
+                        streamed = frame;
+                    }
                 }
             }
         } catch (Throwable error) {

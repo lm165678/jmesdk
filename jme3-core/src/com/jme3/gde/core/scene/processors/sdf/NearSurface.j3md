@@ -6,6 +6,8 @@ MaterialDef SDFGI continuous surface preview {
         Boolean MixedSurface
         Matrix4 Inverse
         Vector3 Eye
+        Boolean PagedSurface
+        ShaderStorageBufferObject OuterSurfaces
         ShaderStorageBufferObject SdfSurfaces
         Vector3 SurfaceOrigin
         Texture3D SdfField0
@@ -29,6 +31,7 @@ MaterialDef SDFGI continuous surface preview {
             SHOW_LEVELS : ShowLevels
             NEAR_ONLY : NearOnly
             MESH_SURFACE : MeshSurface
+            PAGED_SURFACE : PagedSurface
             MIXED_SURFACE : MixedSurface
         }
         RenderState {
