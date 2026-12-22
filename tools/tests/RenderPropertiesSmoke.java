@@ -62,6 +62,9 @@ public final class RenderPropertiesSmoke {
             updated.writeTo(gi);
             Settings depthChanges = saved.changes(depth);
             Settings giChanges = saved.changes(gi);
+            Properties async = new Properties();
+            async.setProperty(ProjectRenderSettings.VULKAN_ASYNC_COMPUTE, "true");
+            Settings.merge(file, saved.changes(async).values());
             check(giChanges.values().size() == 1, "Unedited SDFGI settings would be replaced");
             try (var pool = Executors.newFixedThreadPool(2)) {
                 var depthApply = pool.submit(() -> {
@@ -78,6 +81,11 @@ public final class RenderPropertiesSmoke {
             Properties result = ProjectAssetProperties.properties(file);
             check(ProjectRenderSettings.depthMode(result) == DepthPrePassMode.MaskedOnly, "Depth edit lost");
             check(SDFGISettings.fromProperties(result).isEnabled(), "SDFGI edit lost");
+            check("true".equals(result.getProperty(ProjectRenderSettings.VULKAN_ASYNC_COMPUTE)), "Queue edit lost");
+            async.setProperty(ProjectRenderSettings.VULKAN_ASYNC_COMPUTE, "false");
+            Settings.merge(file, new Settings(root, result).changes(async).values());
+            check("false".equals(ProjectAssetProperties.properties(file)
+                    .getProperty(ProjectRenderSettings.VULKAN_ASYNC_COMPUTE)), "Queue override not restored");
             check("unrelated".equals(result.getProperty("custom")), "Unrelated key lost");
         } finally {
             Files.deleteIfExists(file);
@@ -116,7 +124,8 @@ public final class RenderPropertiesSmoke {
         Category render = RenderPropertiesProvider.renderCategory();
         check(render.getName().equals("jmeRender"), "Root category changed");
         List<String> names = Arrays.stream(render.getSubcategories()).map(Category::getDisplayName).toList();
-        check(names.equals(List.of("PSO", "Vt", "DepthPrePass", "RayFlux")), "Unexpected pages " + names);
+        check(names.equals(List.of("PSO", "Vt", "DepthPrePass", "RayFlux", "Async Compute")),
+                "Unexpected pages " + names);
         var overview = (JScrollPane) provider.createComponent(render, Lookup.EMPTY);
         var text = (JTextArea) overview.getViewport().getView();
         check(!text.isEditable() && names.stream().allMatch(text.getText()::contains), "Incorrect overview");

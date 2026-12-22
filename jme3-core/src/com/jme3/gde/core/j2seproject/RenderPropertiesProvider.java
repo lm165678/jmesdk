@@ -16,6 +16,7 @@ import java.util.Properties;
 import java.util.function.BiFunction;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -34,13 +35,13 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
 
 /**
  * Project rendering pages share one top-level category, only for projects with assets.
- * The customizer creates a page on the EDT when selected. The two pages sharing
+ * The customizer creates a page on the EDT when selected. The pages sharing
  * Render/project.properties save their edits in the background.
  *
- * 第一步：打开项目属性 → Render，选择 PSO、Vt、DepthPrePass 或 RayFlux。
- * 第二步：在 DepthPrePass 或 RayFlux 点 Apply 只应用当前页，OK 保存各页修改。
- * 第三步：3DViewer 刷新当前项目，游戏下次启动时读取。深度预绘制选 Auto 恢复自动行为，
- * 选 Disabled 强制关闭 VT 建议的预绘制。RayFlux 默认关闭。
+ * 第一步：打开项目属性 → Render，选择 Async Compute，勾选 Vulkan 异步计算队列。
+ * 第二步：点 Apply 只保存当前页，OK 保存各页修改。取消勾选可恢复默认单队列。
+ * 第三步：重启游戏以重新创建设备。队列设置不更改正在运行的 3DViewer。
+ * DepthPrePass 和 RayFlux 会刷新预览。选 Auto 恢复自动深度预绘制，选 Disabled 强制关闭。
  */
 @ProjectCustomizer.CompositeCategoryProvider.Registration(
         projectType = "org-netbeans-modules-java-j2seproject", position = 150)
@@ -50,7 +51,8 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
         PSO("jmePso", "Pso", new PsoPropertiesPanelProvider()::createComponent),
         VT("jmeVT", "Vt", new VirtualTexturePropertiesProvider()::createComponent),
         DEPTH("jmeDepthPrePass", "Render.depth", Panel::new),
-        SDFGI("jmeSdfGi", "Render.sdfgi", Panel::new);
+        SDFGI("jmeSdfGi", "Render.sdfgi", Panel::new),
+        ASYNC("jmeAsyncCompute", "Render.async", Panel::new);
 
         private final String id;
         private final String key;
@@ -131,7 +133,7 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
             return changed.isEmpty() ? null : new Settings(assets, changed);
         }
 
-        // The pages can both have an Apply worker in flight. Merge into the latest
+        // Multiple pages can have an Apply worker in flight. Merge into the latest
         // file under one lock so neither replaces the other page's changes.
         static synchronized void merge(Path file, Properties changed) throws IOException {
             Files.createDirectories(file.getParent());
@@ -148,6 +150,9 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
             Path file = assets.resolve(ProjectRenderSettings.ASSET);
             merge(file, values);
             FileUtil.refreshFor(file.getParent().toFile(), file.toFile());
+            if (values.size() == 1 && values.containsKey(ProjectRenderSettings.VULKAN_ASYNC_COMPUTE)) {
+                return;
+            }
             SceneApplication app = SceneApplication.getExistingApplication();
             if (app != null) {
                 app.refreshRenderSettings(project);
@@ -157,6 +162,7 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
 
     private static final class Panel extends JPanel {
         private final JComboBox<String> modes;
+        private final JCheckBox asyncCompute;
         private final JButton apply = new JButton(message("Vt.apply"));
         private final JTextArea hint = new JTextArea(message("Pso.reading"), 5, 35);
         private final SdfGiFields sdfgi;
@@ -172,7 +178,12 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
             setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
             JPanel controls = new JPanel(new BorderLayout(8, 8));
             JPanel fields = new JPanel(new FlowLayout(FlowLayout.LEADING));
-            if (Page.DEPTH.id.equals(category.getName())) {
+            asyncCompute = Page.ASYNC.id.equals(category.getName()) ? new JCheckBox(message("Render.async")) : null;
+            if (asyncCompute != null) {
+                modes = null;
+                sdfgi = null;
+                fields.add(asyncCompute);
+            } else if (Page.DEPTH.id.equals(category.getName())) {
                 sdfgi = null;
                 modes = new JComboBox<>();
                 modes.addItem(ProjectRenderSettings.AUTO);
@@ -218,7 +229,10 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
 
         private Properties snapshot() {
             Properties values = new Properties();
-            if (sdfgi == null) {
+            if (asyncCompute != null) {
+                values.setProperty(ProjectRenderSettings.VULKAN_ASYNC_COMPUTE,
+                        Boolean.toString(asyncCompute.isSelected()));
+            } else if (sdfgi == null) {
                 values.setProperty(ProjectRenderSettings.DEPTH_PRE_PASS, (String) modes.getSelectedItem());
             } else {
                 sdfgi.snapshot().writeTo(values);
@@ -231,7 +245,9 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
         }
 
         private void setEditable(boolean editable) {
-            if (sdfgi == null) {
+            if (asyncCompute != null) {
+                asyncCompute.setEnabled(editable);
+            } else if (sdfgi == null) {
                 modes.setEnabled(editable);
             } else {
                 sdfgi.setEditable(editable);
@@ -267,7 +283,11 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
                 protected void done() {
                     try {
                         Settings loaded = get();
-                        if (sdfgi == null) {
+                        if (asyncCompute != null) {
+                            String value = loaded.values().getProperty(ProjectRenderSettings.VULKAN_ASYNC_COMPUTE, "");
+                            asyncCompute.setSelected(Boolean.parseBoolean(value.trim()));
+                            hint.setText(message("Render.async.hint"));
+                        } else if (sdfgi == null) {
                             DepthPrePassMode depth = ProjectRenderSettings.depthMode(loaded.values());
                             modes.setSelectedItem(depth == null ? ProjectRenderSettings.AUTO : depth.name());
                             hint.setText(message("Render.hint"));
