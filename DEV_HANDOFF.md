@@ -1,3 +1,23 @@
+## 2026-12-22 SDK settings and preview checks
+
+Engine 7244679fa with SDK 42c22ced2 (RayFlux preset), 2b21b7a7a
+(fog color) and d55e290d0 (existing build revision 3032). Project and
+scene panels can load the software tracing preset. Existing settings
+retain their loading path. Confirming a fog color updates the preview
+without applying other pending fields.
+
+Targeted compilation and isolated RenderPropertiesSmoke, SdfGiSettingsSmoke,
+SdfGiSceneSettingsSmoke and FogColorSmoke (OpenGL/AWT) passed. No full
+SDK build, installation or launch. Fog color was not retested on Vulkan.
+
+Open issue from isolated Vulkan Bistro thumbnail diagnostics. Two forced
+generations in one AssetThumbnails renderer left 274 then 548 imported
+images after preview close, cache clear and GC. Whole-GPU usage rose from
+2700 to 4101 then 5358 MiB and returned to 2690 MiB on renderer close.
+Another run still retained the resources after 30 idle jobs. Investigate
+thumbnail resource lifetime and direct memory separately. Full editor
+stutter attribution remains unverified. No fix applied.
+
 ## 2026-12-22 Material editor render-state labels
 
 SDK 6abf44710 with engine 7244679fa. In the J3M editor, Additional
