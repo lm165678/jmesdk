@@ -1,3 +1,18 @@
+## 2026-12-23 Render project option for a second Vulkan queue
+
+SDK implementation 398cf6339 pairs with engine 5d2385fb1. Render → Async
+Compute saves vulkan.asyncCompute to the project's Render/project.properties.
+Off by default. The game reads the classpath asset on next Vulkan startup.
+An explicit AppSettings override wins. Devices without a second compute
+queue retain single-queue operation. No live preview restart or RayFlux
+pass migration. This is independent of the CPU far-field worker option.
+
+Targeted javac and isolated headless RenderPropertiesSmoke passed in English
+and Chinese for category registration, overview and property merging with
+depth and GI edits. Engine offscreen checks included a JAR project setting
+and a forced override on RTX 5080. No SDK build, installation, launch or
+interactive UI test. The user owns the SDK build.
+
 ## 2026-12-23 SDK build number 3046 and engine pairing
 
 SDK implementation d352c2b44 includes the RayFlux material, triangle color
