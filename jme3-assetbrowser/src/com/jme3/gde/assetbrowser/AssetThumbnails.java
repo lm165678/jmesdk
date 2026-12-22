@@ -1,11 +1,13 @@
 package com.jme3.gde.assetbrowser;
 
 import com.jme3.asset.AssetInfo;
+import com.jme3.asset.AssetLoader;
 import com.jme3.audio.AudioKey;
 import com.jme3.audio.AudioBuffer;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.bounding.BoundingSphere;
 import com.jme3.export.binary.BinaryImporter;
+import com.jme3.export.binary.BinaryLoader;
 import com.jme3.gde.core.assets.ProjectAssetManager;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.DirectionalLight;
@@ -15,6 +17,7 @@ import com.jme3.math.Vector3f;
 import com.jme3.niftygui.NiftyJmeDisplay;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.renderer.Camera;
+import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
@@ -49,7 +52,8 @@ import org.openide.util.RequestProcessor;
 /**
  * Bounded, lazy thumbnails. Disk IO and private model preparation run on one
  * worker; GPU jobs run one at a time in a private offscreen context.
- * Private views/targets are disposed after readback;
+ * After readback the device stays alive, but each capture releases its own
+ * views, render targets, shader bindings, images and buffers;
  * scene contents, camera and material state are never reused or edited.
  * Each asset records its own dependency closure and persisted file fingerprint.
  * Texture/MTL/shader edits invalidate only that asset and its known dependants.
@@ -117,10 +121,7 @@ final class AssetThumbnails implements AutoCloseable {
             try {
                 Path cache = Path.of(System.getProperty("netbeans.user", System.getProperty("java.io.tmpdir")),
                         "var", "cache", "asset-thumbnails-" + version);
-                if (isolated == null || sourceManager != manager) {
-                    isolated = AssetDependencies.isolated(manager);
-                    sourceManager = manager;
-                }
+                prepareManager(manager);
                 String identity = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                         .digest(file.toURL().toString().getBytes(StandardCharsets.UTF_8)));
                 Path metadata = cache.resolve(identity + ".properties");
@@ -210,18 +211,30 @@ final class AssetThumbnails implements AutoCloseable {
         }
     }
 
+    // BinaryLoader pools importers per loading thread. Their object tables
+    // keep the last deserialized graph alive even after clearCache(). Delegate
+    // a complete load (including animation links) without retaining the pool.
+    public static final class ThumbnailBinaryLoader implements AssetLoader {
+        @Override
+        public Object load(AssetInfo info) throws IOException {
+            return new BinaryLoader().load(info);
+        }
+    }
+
+    private void prepareManager(ProjectAssetManager manager) {
+        if (isolated == null || sourceManager != manager) {
+            isolated = AssetDependencies.isolated(manager);
+            isolated.registerLoader(ThumbnailBinaryLoader.class, "j3o");
+            sourceManager = manager;
+        }
+    }
+
     private BufferedImage generateForRequest(ProjectAssetManager manager, FileObject file,
             String asset) throws Exception {
         if (AssetPreviewTextures.usesImageEditor(file)) {
             return fit(AssetPreviewTextures.read(null, file, asset));
         }
-        if (isolated == null || sourceManager != manager) {
-            isolated = new ProjectAssetManager(manager.getAssetFolder());
-            for (ClassLoader loader : manager.getClassLoaders()) {
-                isolated.addClassLoader(loader);
-            }
-            sourceManager = manager;
-        }
+        prepareManager(manager);
         try {
             return generate(isolated, file, asset);
         } finally {
@@ -248,17 +261,22 @@ final class AssetThumbnails implements AutoCloseable {
                 Spatial model = manager.loadModel(asset);
                 yield renderModel(AssetModelPreview.prepare(model));
             }
-            case MATERIAL, FILTER, GUI -> renderer().submit(
-                    () -> render(manager, file, asset)).get(60, TimeUnit.SECONDS);
+            case MATERIAL, FILTER, GUI -> {
+                ThumbnailRenderer app = renderer();
+                yield app.submit(() -> {
+                    try (ThumbnailCapture capture = new ThumbnailCapture(app)) {
+                        return render(manager, file, asset, capture.manager);
+                    }
+                }).get(60, TimeUnit.SECONDS);
+            }
             default -> source(file);
         };
     }
 
     private BufferedImage renderModel(AssetModelPreview.Prepared model) throws Exception {
         ThumbnailRenderer app = renderer();
-        AssetModelPreview preview = app.submit(() -> new AssetModelPreview(app.getRenderManager(),
-                model, SIZE, 1.4f)).get(60, TimeUnit.SECONDS);
         try {
+            AssetModelPreview preview = app.submit(() -> app.openModel(model, SIZE)).get(60, TimeUnit.SECONDS);
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
             while (!closed) {
                 ModelFrame frame = app.submit(() -> new ModelFrame(preview.render(.6435011f, .08f,
@@ -274,8 +292,9 @@ final class AssetThumbnails implements AutoCloseable {
             }
             throw new IOException("Preview cancelled");
         } finally {
+            // Queue cleanup even if model creation timed out on the worker.
             app.submit(() -> {
-                preview.close();
+                app.closeModel();
                 return null;
             }).get(60, TimeUnit.SECONDS);
         }
@@ -337,14 +356,13 @@ final class AssetThumbnails implements AutoCloseable {
         }
     }
 
-    private BufferedImage render(ProjectAssetManager manager, FileObject file, String asset) throws Exception {
+    private BufferedImage render(ProjectAssetManager manager, FileObject file, String asset,
+            RenderManager rm) throws Exception {
         if (closed) {
             throw new IOException("Preview cancelled");
         }
-        ThumbnailRenderer app = renderer();
-        var rm = app.getRenderManager();
         Camera previousCamera = rm.getCurrentCamera();
-        FrameBuffer previousBuffer = app.getRenderer().getCurrentFrameBuffer();
+        FrameBuffer previousBuffer = rm.getRenderer().getCurrentFrameBuffer();
         Camera camera = new Camera(SIZE, SIZE);
         camera.setFrustumPerspective(40, 1, 0.05f, 100);
         camera.setLocation(new Vector3f(3, 2, 4));
@@ -433,7 +451,7 @@ final class AssetThumbnails implements AutoCloseable {
             scene.updateGeometricState();
             rm.renderViewPort(view, 0);
             ByteBuffer pixels = BufferUtils.createByteBuffer(SIZE * SIZE * 4);
-            app.getRenderer().readFrameBufferWithFormat(buffer, pixels, Image.Format.RGBA8);
+            rm.getRenderer().readFrameBufferWithFormat(buffer, pixels, Image.Format.RGBA8);
             BufferedImage image = new BufferedImage(SIZE, SIZE, BufferedImage.TYPE_INT_ARGB);
             for (int y = 0; y < SIZE; y++) {
                 for (int x = 0; x < SIZE; x++) {
@@ -450,7 +468,7 @@ final class AssetThumbnails implements AutoCloseable {
                 view.clearScenes();
                 buffer.dispose();
             } finally {
-                app.getRenderer().setFrameBuffer(previousBuffer);
+                rm.getRenderer().setFrameBuffer(previousBuffer);
                 if (previousCamera != null) {
                     previousCamera.onViewPortChange();
                     rm.setCamera(previousCamera, false);

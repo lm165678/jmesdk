@@ -14,17 +14,50 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Lazy, private GL context for serialized thumbnail jobs. Loading and pose
+ * Lazy, private rendering context for serialized thumbnail jobs. Loading and pose
  * preparation stay on the thumbnail worker. This thread owns only GPU work.
  * 第一步：后台创建并 start，awaitReady 后再 enqueue 绘制任务。
  * 第二步：任务只使用私有资产，不共享编辑器中已上传的 GPU 对象。
- * 第三步：队列清空后等待下一批任务，保留 GL 上下文。close 唤醒线程并异步退出。
+ * 第三步：队列清空后等待下一批任务，保留设备，释放任务资源。close 唤醒线程并异步退出。
  */
 final class ThumbnailRenderer extends LegacyApplication implements AutoCloseable {
     private final CompletableFuture<Void> ready = new CompletableFuture<>();
     private final Set<CompletableFuture<?>> pending = ConcurrentHashMap.newKeySet();
     private final Semaphore workAvailable = new Semaphore(0);
     private volatile boolean closed;
+    private ThumbnailCapture capture;
+    private AssetModelPreview preview;
+
+    AssetModelPreview openModel(AssetModelPreview.Prepared model, int size) {
+        if (capture != null) {
+            throw new IllegalStateException("Model capture already active");
+        }
+        capture = new ThumbnailCapture(this);
+        preview = new AssetModelPreview(capture.manager, model, size, 1.4f);
+        return preview;
+    }
+
+    // Only called by the context thread. destroy() covers cancellation when
+    // close() has already rejected the worker's queued cleanup.
+    void closeModel() {
+        try (ThumbnailCapture current = capture) {
+            if (preview != null) {
+                preview.close();
+            }
+        } finally {
+            preview = null;
+            capture = null;
+        }
+    }
+
+    @Override
+    public void destroy() {
+        try {
+            closeModel();
+        } finally {
+            super.destroy();
+        }
+    }
 
     ThumbnailRenderer() {
         AppSettings settings = new AppSettings(true);
@@ -96,9 +129,10 @@ final class ThumbnailRenderer extends LegacyApplication implements AutoCloseable
         super.update();
         // Seed time uniforms and finish any pipelines used by manual capture
         // jobs. No application/default framebuffer viewport is rendered.
-        renderManager.render(timer.getTimePerFrame(), false);
-        // LegacyApplication does not render an application scene. Reclaim
-        // disposed thumbnail targets and GPU objects between queued jobs.
+        if (capture != null) {
+            capture.manager.render(timer.getTimePerFrame(), false);
+        }
+        // Submit pending retirements before the render thread goes idle.
         renderer.postFrame();
     }
 
