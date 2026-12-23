@@ -25,6 +25,8 @@ $sources = @(
     'jme3-core/src/com/jme3/gde/core/sceneviewer/ProbeDisplayMenu.java',
     'jme3-scenecomposer/src/com/jme3/gde/scenecomposer/gizmo/GiProbeGizmo.java',
     'jme3-scenecomposer/src/com/jme3/gde/scenecomposer/gizmo/GiProbeMarkers.java',
+    'jme3-core/src/com/jme3/gde/core/scene/VirtualTexturePreview.java',
+    'tools/tests/GiPreviewBindingSmoke.java',
     'tools/tests/ProbeDisplaySmoke.java'
 )
 $compileArgs = @('-proc:none', '-encoding', 'UTF-8', '-cp', ('"' + $classpath + '"'), '-d', ('"' + $classes + '"')) +

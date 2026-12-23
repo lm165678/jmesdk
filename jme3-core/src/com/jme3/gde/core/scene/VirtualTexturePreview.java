@@ -37,6 +37,16 @@ import java.util.logging.Logger;
  * alive even with the checkbox off. The game startup switch does not gate preview.
  */
 final class VirtualTexturePreview implements AutoCloseable {
+    private final java.util.function.Consumer<Material> restoreSource;
+
+    VirtualTexturePreview() {
+        this(material -> { });
+    }
+
+    VirtualTexturePreview(java.util.function.Consumer<Material> restoreSource) {
+        this.restoreSource = restoreSource;
+    }
+
     private static final class Binding {
         final Material original;
         Material preview;
@@ -155,6 +165,7 @@ final class VirtualTexturePreview implements AutoCloseable {
         root.depthFirstTraversal(spatial -> {
             if (spatial instanceof Geometry geometry && supportsPages(geometry.getMaterial())) {
                 Material original = geometry.getMaterial();
+                restoreSource.accept(original);
                 Geometry proxy = new Geometry();
                 proxy.setMaterial(copies.computeIfAbsent(original, Material::clone));
                 proxy.setQueueBucket(geometry.getQueueBucket());
@@ -199,14 +210,14 @@ final class VirtualTexturePreview implements AutoCloseable {
             }
             checkBindings = false;
         }
-        // GI temporarily binds parameters and restores them after drawing. A
-        // revision bump alone must not restart discovery on every editor frame.
+        // Compare source inputs, excluding any live editor GI atlas.
         for (var entry : copies.entrySet()) {
             Material live = entry.getKey();
             Material copy = entry.getValue();
             if (live.getContentRevision() == copy.getContentRevision()) {
                 continue;
             }
+            restoreSource.accept(live);
             if (live.isTransparent() != copy.isTransparent()
                     || live.isReceivesShadows() != copy.isReceivesShadows()
                     || !Objects.equals(live.getOpaqueMaskedOverride(), copy.getOpaqueMaskedOverride())

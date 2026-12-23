@@ -1,10 +1,12 @@
 package com.jme3.gde.core.scene;
 
+import com.jme3.asset.AssetManager;
 import com.jme3.environment.gi.*;
 import com.jme3.material.Material;
 import com.jme3.math.Vector3f;
 import com.jme3.post.WorldSettings;
 import com.jme3.renderer.Limits;
+import com.jme3.renderer.Renderer;
 import com.jme3.scene.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -13,11 +15,24 @@ import java.util.logging.*;
 /** Camera-driven editor preview using the engine page streamer. Embedded J3O
  * data is borrowed, never disposed or serialized with temporary bindings.
  * CPU source data already embedded in a scene remains resident; paging bounds
- * GPU preview residency, not the memory of the opened scene. Binding lifetime
- * is restricted to drawing so save/undo sees original materials.
+ * GPU preview residency, not the memory of the opened scene. Keep atlas bindings
+ * across frames and restore originals before scene tasks and VT discovery.
  */
 final class GiPreview implements AutoCloseable {
-    private final Set<com.jme3.environment.gi.ProbeLightmapControl> lightmaps =
+    private Spatial scene;
+    private boolean dirty;
+    private boolean bindingsDirty;
+    private volatile boolean hasBindings;
+    private final List<GiProbeVolume> volumes = new ArrayList<>();
+    private final Set<Material> receivers = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<Material> bound = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final SceneChangeListener changes = (spatial, change) -> {
+        switch (change) {
+            case ATTACHED, DETACHING, RENDERING -> dirty = true;
+            default -> { }
+        }
+    };
+    private final Set<ProbeLightmapControl> lightmaps =
             Collections.newSetFromMap(new IdentityHashMap<>());
     private record Source(String id, GiProbeData data, String asset,
             GiProbeStreamingData bricks, Vector3f offset) { }
@@ -75,136 +90,17 @@ final class GiPreview implements AutoCloseable {
                 previewWorld == null ? WorldSettings.DEFAULT_GI_SPECULAR_OCCLUSION_ROUGHNESS_END
                         : previewWorld.getGiSpecularOcclusionRoughnessEnd());
         if (root == null || !app.isGiPreviewEnabled()) {
-            close();
+            if (scene != null) {
+                close();
+            }
             status = "GI preview disabled";
             draw.run();
             return;
         }
-        List<Material> bound = new ArrayList<>();
         try {
-            WorldSettings.GiStreaming settings = previewWorld == null
-                    ? WorldSettings.GiStreaming.DEFAULTS : previewWorld.getGiStreaming();
-            boolean lightmapMipEnabled = previewWorld != null && previewWorld.isLightmapMipEnabled()
-                    && ProbeLightmapControl.supportsMipSampling(app.getRenderer());
-            int limit = settings.getAtlasMiB();
-            boolean[] hasBricks = {false};
-            if (!spatialBricks) {
-                root.depthFirstTraversal(spatial -> {
-                    if (spatial instanceof GiProbeVolume volume && volume.getStreamingData() != null) {
-                        hasBricks[0] = true;
-                    }
-                });
-            }
-            if (stream == null || residencyMode != settings.getMode() || atlasMiB != limit || (hasBricks[0] && !spatialBricks)) {
-                boolean useBricks = spatialBricks || hasBricks[0];
-                close();
-                io = Executors.newFixedThreadPool(2, runnable -> {
-                    Thread thread = new Thread(runnable, "SDK GI streaming IO");
-                    thread.setDaemon(true);
-                    return thread;
-                });
-                long gpu = (long) limit << 20;
-                stream = new GiProbeStreamer(io, Math.max(256L << 20, gpu * 4),
-                        app.getRenderer().getLimits().get(Limits.TextureSize), 200, app.getRenderer(),
-                        useBricks || limit != 64 ? gpu : 0);
-                atlasMiB = limit;
-                spatialBricks = useBricks;
-                stream.setUploadBudget(1L << 20, 2_000_000);
-                residencyMode = settings.getMode();
-                stream.setUnloadMultiplier(1.3);
-            }
-            stream.setPolicy(settings);
-            stream.setSingleProbeVisibility(previewWorld == null ? WorldSettings.DEFAULT_SINGLE_PROBE_VISIBILITY : previewWorld.isSingleProbeVisibility());
-            stream.setOctahedralProbeIrradiance(previewWorld == null ? WorldSettings.DEFAULT_OCTAHEDRAL_PROBE_IRRADIANCE : previewWorld.isOctahedralProbeIrradiance());
-            Set<GiProbeVolume> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-            Set<Material> materials = Collections.newSetFromMap(new IdentityHashMap<>());
-            Set<com.jme3.environment.gi.ProbeLightmapControl> seenLightmaps =
-                    Collections.newSetFromMap(new IdentityHashMap<>());
-            root.depthFirstTraversal(spatial -> {
-                var lightmap = spatial.getControl(com.jme3.environment.gi.ProbeLightmapControl.class);
-                if (lightmap != null) {
-                    seenLightmaps.add(lightmap);
-                    lightmap.updateResidency(request.getManager(), app.getCamera().getLocation(), true,
-                            lightmapMipEnabled);
-                }
-                if (spatial instanceof GiProbeVolume volume) {
-                    Source old = sources.get(volume);
-                    if (GiStreamingAssets.isWritingBricks(volume)) {
-                        if (old != null) {
-                            seen.add(volume);
-                        }
-                        return;
-                    }
-                    GiProbeData data = volume.getData();
-                    String external = volume.getStreamAsset();
-                    GiProbeStreamingData bricks = volume.getStreamingData();
-                    if (data == null && external == null && bricks == null) {
-                        return;
-                    }
-                    seen.add(volume);
-                    Vector3f offset = volume.getWorldTranslation();
-                    if (old == null || old.data() != data || old.bricks() != bricks
-                            || !Objects.equals(old.asset(), external) || !old.offset().equals(offset)) {
-                        if (old != null) {
-                            stream.unregister(old.id());
-                        }
-                        String id = "volume-" + nextId++;
-                        stream.registerVolume(id, volume, request.getManager());
-                        sources.put(volume, new Source(id, data, external, bricks, offset.clone()));
-                    }
-                    stream.setAppearance(sources.get(volume).id(), volume.getIntensity(), volume.getFadeDistance(), volume.isStabilizedBlending(), volume.isSmoothBlending(), volume.isWideProbeSampling(), volume.isCurvedReceiverCorrection());
-                    stream.setEnvironmentSpecularIntensity(sources.get(volume).id(), volume.getEnvironmentSpecularIntensity());
-                }
-                if (spatial instanceof Geometry geometry && geometry.getMaterial() != null) {
-                    materials.add(geometry.getMaterial());
-                }
-            });
-            lightmaps.removeIf(lightmap -> {
-                if (!seenLightmaps.contains(lightmap)) {
-                    lightmap.clearResidency();
-                    return true;
-                }
-                return false;
-            });
-            lightmaps.addAll(seenLightmaps);
-            boolean directional = previewWorld != null && previewWorld.isDirectionalLightmapEnabled();
-            if (directional || directionalLightmapsActive) {
-                for (var lightmap : lightmaps) {
-                    lightmap.updateDirectionalResidency(request.getManager(), directional);
-                }
-                directionalLightmapsActive = directional;
-            }
-            Iterator<Map.Entry<GiProbeVolume, Source>> iterator = sources.entrySet().iterator();
-            while (iterator.hasNext()) {
-                Map.Entry<GiProbeVolume, Source> entry = iterator.next();
-                if (!seen.contains(entry.getKey())) {
-                    stream.unregister(entry.getValue().id());
-                    iterator.remove();
-                }
-            }
-            stream.update(app.getCamera().getLocation(), 0, 0, 0);
-            for (Material material : materials) {
-                if (supportsGi(material)) {
-                    stream.addMaterial(material);
-                    bound.add(material);
-                }
-            }
-            String selection = residencyMode == WorldSettings.GiStreaming.Mode.Streaming
-                    ? stream.getRequestedFineProbeCount() + " requested fine probes, " : "";
-            status = "GI " + residencyMode + " " + stream.getPublishedCount() + " pages ready, "
-                    + selection
-                    + stream.getPendingCount() + " loads, "
-                    + stream.getAtlasBytes() / (1024 * 1024) + " MiB page pool";
-            if (!stream.getPageAdmissionFailures().isEmpty()) {
-                status += "; page capacity/width exceeded: " + stream.getPageAdmissionFailures();
-            }
-            if (!stream.getFailures().isEmpty()) {
-                status += "; load failed: " + stream.getFailures().keySet();
-                if (residencyMode == WorldSettings.GiStreaming.Mode.FullResolution) {
-                    status += " (using coarse data where available)";
-                }
-            }
+            update(root, previewWorld, request.getManager(), app.getRenderer(), app.getCamera().getLocation());
         } catch (RuntimeException error) {
+            closeStream();
             String message = "GI preview failed: " + error.getMessage();
             if (!message.equals(status)) {
                 Logger.getLogger(GiPreview.class.getName()).log(Level.WARNING, message, error);
@@ -213,13 +109,214 @@ final class GiPreview implements AutoCloseable {
         }
         try {
             draw.run();
-        } finally {
-            if (stream != null) {
-                for (Material material : bound) {
-                    stream.removeMaterial(material);
+        } catch (RuntimeException | Error failure) {
+            beforeSceneTask();
+            throw failure;
+        }
+    }
+
+    private void indexScene(Spatial root) {
+        if (root != scene) {
+            close();
+            scene = root;
+            scene.addSceneChangeListener(changes);
+            dirty = true;
+        }
+        if (!dirty) {
+            return;
+        }
+        volumes.clear();
+        receivers.clear();
+        Set<ProbeLightmapControl> current = Collections.newSetFromMap(new IdentityHashMap<>());
+        root.depthFirstTraversal(spatial -> {
+            if (spatial instanceof GiProbeVolume volume) {
+                volumes.add(volume);
+            }
+            var lightmap = spatial.getControl(ProbeLightmapControl.class);
+            if (lightmap != null) {
+                current.add(lightmap);
+            }
+        });
+        if (!volumes.isEmpty()) {
+            root.depthFirstTraversal(spatial -> {
+                if (spatial instanceof Geometry geometry && geometry.getMobility() != Mobility.Static
+                        && geometry.getMaterial() != null) {
+                    receivers.add(geometry.getMaterial());
                 }
+            });
+            receivers.removeIf(material -> !supportsGi(material));
+        }
+        dirty = false;
+        bindingsDirty = true;
+        for (var old : lightmaps) {
+            if (!current.contains(old)) {
+                old.clearResidency();
             }
         }
+        lightmaps.clear();
+        lightmaps.addAll(current);
+    }
+
+    // Render thread. Residency can change without a scene graph notification.
+    void update(Spatial root, WorldSettings previewWorld, AssetManager assets, Renderer renderer, Vector3f camera) {
+        indexScene(root);
+        if (!lightmaps.isEmpty()) {
+            boolean mip = previewWorld != null && previewWorld.isLightmapMipEnabled()
+                    && ProbeLightmapControl.supportsMipSampling(renderer);
+            boolean directional = previewWorld != null && previewWorld.isDirectionalLightmapEnabled();
+            for (var lightmap : lightmaps) {
+                lightmap.updateResidency(assets, camera, true, mip);
+                if (directional || directionalLightmapsActive) {
+                    lightmap.updateDirectionalResidency(assets, directional);
+                }
+            }
+            directionalLightmapsActive = directional;
+        }
+
+        boolean hasBricks = false;
+        boolean hasData = false;
+        for (var volume : volumes) {
+            if (GiStreamingAssets.isWritingBricks(volume)) {
+                hasData |= sources.containsKey(volume);
+            } else if (volume.getStreamingData() != null) {
+                hasBricks = true;
+                hasData = true;
+            } else {
+                hasData |= volume.getData() != null || volume.getStreamAsset() != null;
+            }
+        }
+        if (!hasData) {
+            if (stream != null) {
+                closeStream();
+            }
+            status = lightmaps.isEmpty() ? "GI: no baked data" : "GI: lightmaps only";
+            return;
+        }
+        WorldSettings.GiStreaming settings = previewWorld == null
+                ? WorldSettings.GiStreaming.DEFAULTS : previewWorld.getGiStreaming();
+        int limit = settings.getAtlasMiB();
+        if (stream == null || residencyMode != settings.getMode() || atlasMiB != limit || (hasBricks && !spatialBricks)) {
+            boolean useBricks = spatialBricks || hasBricks;
+            closeStream();
+            io = Executors.newFixedThreadPool(2, runnable -> {
+                Thread thread = new Thread(runnable, "SDK GI streaming IO");
+                thread.setDaemon(true);
+                return thread;
+            });
+            long gpu = (long) limit << 20;
+            stream = new GiProbeStreamer(io, Math.max(256L << 20, gpu * 4),
+                    renderer.getLimits().get(Limits.TextureSize), 200, renderer,
+                    useBricks || limit != 64 ? gpu : 0);
+            atlasMiB = limit;
+            spatialBricks = useBricks;
+            stream.setUploadBudget(1L << 20, 2_000_000);
+            residencyMode = settings.getMode();
+            stream.setUnloadMultiplier(1.3);
+        }
+        stream.setPolicy(settings);
+        stream.setSingleProbeVisibility(previewWorld == null
+                ? WorldSettings.DEFAULT_SINGLE_PROBE_VISIBILITY : previewWorld.isSingleProbeVisibility());
+        stream.setOctahedralProbeIrradiance(previewWorld == null
+                ? WorldSettings.DEFAULT_OCTAHEDRAL_PROBE_IRRADIANCE : previewWorld.isOctahedralProbeIrradiance());
+        Set<GiProbeVolume> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (GiProbeVolume volume : volumes) {
+            Source old = sources.get(volume);
+            if (GiStreamingAssets.isWritingBricks(volume)) {
+                if (old != null) {
+                    seen.add(volume);
+                }
+                continue;
+            }
+            GiProbeData data = volume.getData();
+            String external = volume.getStreamAsset();
+            GiProbeStreamingData bricks = volume.getStreamingData();
+            if (data == null && external == null && bricks == null) {
+                continue;
+            }
+            seen.add(volume);
+            Vector3f offset = volume.getWorldTranslation();
+            if (old == null || old.data() != data || old.bricks() != bricks
+                    || !Objects.equals(old.asset(), external) || !old.offset().equals(offset)) {
+                if (old != null) {
+                    stream.unregister(old.id());
+                }
+                String id = "volume-" + nextId++;
+                stream.registerVolume(id, volume, assets);
+                sources.put(volume, new Source(id, data, external, bricks, offset.clone()));
+            }
+            String id = sources.get(volume).id();
+            stream.setAppearance(id, volume.getIntensity(), volume.getFadeDistance(),
+                    volume.isStabilizedBlending(), volume.isSmoothBlending(), volume.isWideProbeSampling(),
+                    volume.isCurvedReceiverCorrection());
+            stream.setEnvironmentSpecularIntensity(id, volume.getEnvironmentSpecularIntensity());
+        }
+        Iterator<Map.Entry<GiProbeVolume, Source>> iterator = sources.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<GiProbeVolume, Source> entry = iterator.next();
+            if (!seen.contains(entry.getKey())) {
+                stream.unregister(entry.getValue().id());
+                iterator.remove();
+            }
+        }
+        stream.update(camera, 0, 0, 0);
+        int published = stream.getPublishedCount();
+        if (published == 0) {
+            beforeSceneTask();
+        } else if (bindingsDirty) {
+            bound.removeIf(material -> {
+                if (receivers.contains(material)) {
+                    return false;
+                }
+                stream.removeMaterial(material);
+                return true;
+            });
+            hasBindings = !receivers.isEmpty();
+            for (Material material : receivers) {
+                if (bound.add(material)) {
+                    stream.addMaterial(material);
+                }
+            }
+            bindingsDirty = false;
+        }
+        String selection = residencyMode == WorldSettings.GiStreaming.Mode.Streaming
+                ? stream.getRequestedFineProbeCount() + " requested fine probes, " : "";
+        status = "GI " + residencyMode + " " + published + " pages ready, "
+                + selection
+                + stream.getPendingCount() + " loads, "
+                + stream.getAtlasBytes() / (1024 * 1024) + " MiB page pool";
+        if (!stream.getPageAdmissionFailures().isEmpty()) {
+            status += "; page capacity/width exceeded: " + stream.getPageAdmissionFailures();
+        }
+        if (!stream.getFailures().isEmpty()) {
+            status += "; load failed: " + stream.getFailures().keySet();
+            if (residencyMode == WorldSettings.GiStreaming.Mode.FullResolution) {
+                status += " (using coarse data where available)";
+            }
+        }
+    }
+
+    boolean hasBindings() {
+        return hasBindings;
+    }
+
+    void restoreMaterial(Material material) {
+        if (bound.remove(material)) {
+            stream.removeMaterial(material);
+            bindingsDirty = true;
+            hasBindings = !bound.isEmpty();
+        }
+    }
+
+    void beforeSceneTask() {
+        if (bound.isEmpty()) {
+            return;
+        }
+        for (Material material : bound) {
+            stream.removeMaterial(material);
+        }
+        bound.clear();
+        bindingsDirty = true;
+        hasBindings = false;
     }
 
     private boolean supportsGi(Material material) {
@@ -234,9 +331,22 @@ final class GiPreview implements AutoCloseable {
 
     @Override
     public void close() {
-        lightmaps.forEach(com.jme3.environment.gi.ProbeLightmapControl::clearResidency);
+        if (scene != null) {
+            scene.removeSceneChangeListener(changes);
+            scene = null;
+        }
+        receivers.clear();
+        volumes.clear();
+        lightmaps.forEach(ProbeLightmapControl::clearResidency);
         lightmaps.clear();
         directionalLightmapsActive = false;
+        closeStream();
+        status = "";
+    }
+
+    private void closeStream() {
+        bindingsDirty = true;
+        bound.clear();
         if (stream != null) {
             stream.close();
             stream = null;
@@ -245,8 +355,8 @@ final class GiPreview implements AutoCloseable {
             io.shutdownNow();
             io = null;
         }
+        hasBindings = false;
         sources.clear();
         spatialBricks = false;
-        status = "";
     }
 }
