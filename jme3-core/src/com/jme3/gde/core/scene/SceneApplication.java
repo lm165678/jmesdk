@@ -204,7 +204,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
 
     private final GiPreview giPreview = new GiPreview();
     private final SdfGiPreview sdfGiPreview = new SdfGiPreview();
-    private final VirtualTexturePreview vtPreview = new VirtualTexturePreview();
+    private final VirtualTexturePreview vtPreview = new VirtualTexturePreview(giPreview::restoreMaterial);
     private volatile boolean vtPreviewEnabled;
     private boolean vtPageOverlay;
     private volatile boolean litPreview = true;
@@ -218,6 +218,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     @Override
     public <V> Future<V> enqueue(Callable<V> command) {
         return super.enqueue(() -> {
+            giPreview.beforeSceneTask();
             vtPreview.beforeSceneTask();
             return command.call();
         });
@@ -312,6 +313,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     public void setPreviewMaterialMode(boolean lit, boolean enabled) {
         litPreview = lit;
         if (!lit) {
+            giPreview.beforeSceneTask();
             vtPreview.suspend();
         }
         vtPageOverlay = enabled;
@@ -339,6 +341,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         if (!enabled) {
             enqueuePreviewTask(() -> {
                 if (!vtPageOverlay) {
+                    giPreview.beforeSceneTask();
                     vtPreview.close();
                 }
                 return null;
@@ -425,8 +428,9 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     }
 
     /**
-     * EDT-safe preview toggle. Parameters are restored after each rendered frame,
-     * so saving a scene preserves baked volume data without editor atlas bindings.
+     * EDT-safe preview toggle. The render thread keeps published probe bindings
+     * across frames and restores them before scene commands and saves. Without
+     * baked probes, only independent Lightmap residency needs updating.
      * <pre>
      * // 第一步：添加 GI Volume，设置 Coverage/Probe counts 并点击 Bake & Apply。
      * // 第二步：烘焙成功后自动预览；关闭辅助线不影响光照。
@@ -670,12 +674,12 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                 && request != null && request.getManager() != null;
         // A world save can capture different objects on successive updates.
         // Leave the original materials bound until the last snapshot is safe.
-        if (useVt && previewRoot instanceof WorldNode && request.getDataObject() instanceof AssetDataObject asset
+        if (previewRoot instanceof WorldNode && request.getDataObject() instanceof AssetDataObject asset
                 && WorldEditorSupport.pendingSave(asset) != null) {
+            giPreview.beforeSceneTask();
             vtPreview.suspend();
-            useVt = false;
-        }
-        if (useVt) {
+            renderPreviewLodFrame(tpf);
+        } else if (useVt) {
             var folder = request.getManager().getAssetFolder();
             var directory = folder == null ? null : org.openide.filesystems.FileUtil.toFile(folder);
             vtPreview.setPageOverlay(vtPageOverlay);
@@ -1051,8 +1055,8 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         if (pending != null) {
             pending.close();
         }
-        vtPreview.close();
         giPreview.close();
+        vtPreview.close();
         sdfGiPreview.close();
         resetPhysicsInThread();
         fakeApp.stopFakeApp();
@@ -1159,6 +1163,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                 }
                 previewProcessor.prepareFrame();
                 if (hidden) {
+                    giPreview.beforeSceneTask();
                     vtPreview.beforeSceneTask();
                     renderBackgroundPreviews(tpf);
                     getStateManager().postRender();
@@ -1413,8 +1418,8 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             clearScenePreviewEnvironment();
             renderSettingsVersion++;
             viewPort.setProjectDepthPrePassMode(null);
-            vtPreview.close();
             giPreview.close();
+            vtPreview.close();
             sdfGiPreview.close();
             sdfPreviewSelection = null;
             previewLodTarget = null;
@@ -1773,16 +1778,17 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
      * 第一步：在场景线程调用 prepareSceneForSave(asset)。
      * 第二步：在同一任务内导出原场景，下次绘制时自动恢复预览。
      *
-     * @throws IOException if a worker tries to save the live VT preview
+     * @throws IOException if a worker tries to save live preview bindings
      */
     public static void prepareSceneForSave(DataObject asset) throws IOException {
         SceneApplication app = application;
         SceneRequest request = app == null ? null : app.currentSceneRequest;
         if (request != null && asset != null && request.getDataObject() == asset
-                && app.vtPreview.hasScene()) {
+                && (app.vtPreview.hasScene() || app.giPreview.hasBindings())) {
             if (!app.isOgl()) {
-                throw new IOException("Save the scene on the editor render thread to restore VT materials.");
+                throw new IOException("Save the scene on the editor render thread to restore preview materials.");
             }
+            app.giPreview.beforeSceneTask();
             app.vtPreview.beforeSceneTask();
         }
         resetPhysicsBeforeSave(asset);

@@ -196,6 +196,7 @@ public final class ProbeDisplaySmoke implements SystemListener {
             Method publish = GiProbeVolume.class.getDeclaredMethod("publish", GiProbeData.class);
             publish.setAccessible(true);
             publish.invoke(volume, fine);
+            com.jme3.gde.core.scene.GiPreviewBindingSmoke.verify(context.getRenderer(), assets, volume);
             for (ProbeDisplayMode mode : ProbeDisplayMode.values()) {
                 require(GiProbeMarkers.build(volume, fine, List.of(), mode).positions().remaining() == 512 * 3,
                         "Single-layer bake changed");
