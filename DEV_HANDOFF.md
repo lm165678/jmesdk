@@ -1,3 +1,25 @@
+## 2026-12-23 Apply baked GI preview lifetime
+
+SDK bfdcf024b (base 2892d87e) with engine 82c7164d5. No engine source or
+project asset changes. GiPreview indexes volumes, Lightmap controls and
+dynamic receivers on scene changes. No baked source means no probe pool.
+Lightmaps update independently. Published pages keep their material bindings
+across draws. Scene commands, saves, hidden previews and VT source reads
+restore original parameters. Use enqueue for scene edits and copies. Keep
+enqueuePreviewTask limited to detached work and viewer settings. A multi-frame
+world save suspends preview bindings until the snapshot finishes.
+
+JDK 25 tools/verify-probe-display.ps1 passed isolated compilation, EDT and
+native AWT/OpenGL checks including GiPreviewBindingSmoke (60 stable updates,
+material replacement, mobility, VT source restoration, J3O round trip, volume
+removal and scene switch). The isolated harness logged native-directory and
+NetBeans warnings but reached the native pass markers. A read-only load of
+TestForest JungleFoliage.j3o ran 600 GiPreview updates without allocating a
+streamer or changing any of 287 material revisions. This measures preview
+logic only. The user builds the SDK. Recheck Vulkan 3DViewer FPS, VT plus
+baked probes and multi-frame save in the live editor. Engine follow-up is in
+RENDERING_QUALITY_ROADMAP.md under geometry Pass material binding changes.
+
 ## 2026-12-23 RayFlux incremental transform settings
 
 SDK 54371b158 pairs with engine 058eeda26. Project Render and scene RayFlux
