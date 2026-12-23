@@ -43,6 +43,7 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * 同时勾选 GPU near field 和 Voxel visibility 后，可用 Shared voxelization 比较共享体素化效果。
  * 取消勾选后分别生成，缺少前置条件时保留选择。近景表面卡片可独立切换。
  * 需要自动调整更新量时设置 GPU target，填 0 恢复固定预算。
+ * “快速 GI 重建”默认关闭，可独立于“半分辨率”启用。取消并应用可恢复原采样方式。
  * 大世界使用独立代理时，在 World index 填相对资源键并设定 CPU 预算。普通场景留空。
  * 第三步：Apply 后在 3DViewer 选择 Lit，打开 Visualize → RayFlux 查看。
  * 室外可勾选“开放距离场边界”并应用。场外遮挡可能漏光，取消后恢复默认保守判定。
@@ -52,6 +53,7 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
 final class SdfGiFields extends JPanel {
     private final TraceMode mode = field("enabled", 0, 0, new TraceMode());
     private final JCheckBox halfResolution = option("half", 2, 11);
+    private final JCheckBox fastReconstruction = option("fastReconstruction", 2, 24);
     private final JCheckBox gpuDistanceField = option("gpuDistanceField", 0, 8);
     private final JCheckBox automaticVoxelLod = option("automaticVoxelLod", 0, 22);
     private final JCheckBox shaderVoxelization = option("shaderVoxelization", 2, 22);
@@ -399,6 +401,7 @@ final class SdfGiFields extends JPanel {
         try {
             mode.setSoftware(settings.isEnabled());
             halfResolution.setSelected(settings.isHalfResolution());
+            fastReconstruction.setSelected(settings.isFastReconstruction());
             gpuDistanceField.setSelected(settings.isGpuDistanceField());
             surfaceCards.setSelected(settings.isSurfaceCards());
             automaticVoxelLod.setSelected(settings.isAutomaticVoxelLod());
@@ -469,6 +472,7 @@ final class SdfGiFields extends JPanel {
         read(convergenceFrames, value -> settings.setConvergenceFrames(Integer.parseInt(value)));
         settings.setEnabled(mode.software());
         settings.setHalfResolution(halfResolution.isSelected());
+        settings.setFastReconstruction(fastReconstruction.isSelected());
         settings.setGpuDistanceField(gpuDistanceField.isSelected());
         settings.setSurfaceCards(surfaceCards.isSelected());
         settings.setAutomaticVoxelLod(automaticVoxelLod.isSelected());

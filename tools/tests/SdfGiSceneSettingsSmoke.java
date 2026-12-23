@@ -165,6 +165,16 @@ public final class SdfGiSceneSettingsSmoke {
         JCheckBox overrideShader = (JCheckBox) component(fields, "override.sdfgi.shaderVoxelization");
         check(shader.isSelected() && !shader.isEnabled(), "Inherit project GPU sampling");
         JCheckBox boundary = (JCheckBox) component(fields, "sdfgi.openBoundary");
+        JCheckBox fast = (JCheckBox) component(fields, "sdfgi.fastReconstruction");
+        JCheckBox overrideFast = (JCheckBox) component(fields, "override.sdfgi.fastReconstruction");
+        check(!fast.isSelected() && !fast.isEnabled(), "Default reconstruction should be inherited");
+        overrideFast.doClick();
+        fast.doClick();
+        check("true".equals(fields.snapshot().getProperty("sdfgi.fastReconstruction")), "Fast reconstruction lost");
+        fast.doClick();
+        check("false".equals(fields.snapshot().getProperty("sdfgi.fastReconstruction")), "Explicit off lost");
+        overrideFast.doClick();
+        check(!fields.snapshot().containsKey("sdfgi.fastReconstruction"), "Restore project reconstruction");
         JCheckBox overrideBoundary = (JCheckBox) component(fields, "override.sdfgi.openBoundary");
         check(!boundary.isSelected() && !boundary.isEnabled(), "Inherit conservative boundary");
         overrideBoundary.doClick();

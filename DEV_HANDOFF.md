@@ -1,3 +1,17 @@
+## 2026-12-23 Optional fast deferred GI receiver
+
+Pair these SDK sources with engine 7a1567663 or a compatible later build.
+Project Render and the per-scene RayFlux inspector expose Fast GI reconstruction
+(`sdfgi.fastReconstruction`). Off by default, independent of Half resolution.
+For native resolution enable only the new option. In the scene inspector keep
+the override selected and clear the value to force off, or remove the override
+to inherit. Apply before saving the scene.
+
+Targeted javac and isolated headless SdfGiSettingsSmoke, SdfGiSceneSettingsSmoke
+and RenderPropertiesSmoke passed in English and Simplified Chinese. No SDK
+build, install or launch. The user builds the SDK with the matching engine.
+See the engine report in docs/RayFlux-Fast-Reconstruction.md.
+
 ## 2026-12-23 RayFlux incremental transform settings
 
 SDK 54371b158 pairs with engine 058eeda26. Project Render and scene RayFlux

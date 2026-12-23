@@ -209,6 +209,14 @@ public final class SdfGiSettingsSmoke {
         triangle.doClick();
         check(fields.snapshot().isTriangleColor(), "Missing centroid preference");
         JCheckBox incremental = options.get("incrementalTransforms");
+        JCheckBox fast = options.get("fastReconstruction");
+        boolean halfBefore = fields.snapshot().isHalfResolution();
+        check(!fast.isSelected(), "Unexpected fast GI default");
+        fast.doClick();
+        check(fields.snapshot().isFastReconstruction() && fields.snapshot().isHalfResolution() == halfBefore,
+                "Fast GI changed resolution");
+        fast.doClick();
+        check(!fields.snapshot().isFastReconstruction(), "Cannot restore original reconstruction");
         check(incremental.isEnabled() && incremental.isSelected(), "Incremental default");
         incremental.doClick();
         fields.load(new SDFGISettings(fields.snapshot()));

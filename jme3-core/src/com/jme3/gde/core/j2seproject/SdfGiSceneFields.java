@@ -118,6 +118,7 @@ public final class SdfGiSceneFields extends JPanel {
         row("hysteresis", "hysteresis");
         row("gpuTargetMs", "gpuTargetMs");
         row("halfResolution", "half");
+        row("fastReconstruction", "fastReconstruction");
         row("gpuDistanceField", "gpuDistanceField");
         row("automaticVoxelLod", "automaticVoxelLod");
         row("nearBudgetPolicy", "nearBudgetPolicy");
