@@ -364,7 +364,17 @@ public class JmeSpatial extends AbstractSceneExplorerNode {
         set.put(makeProperty(obj, CullHint.class, "getLocalCullHint", "setCullHint", "Local Cull Hint"));
         //set.put(makeProperty(obj, ShadowMode.class, "getShadowMode", "Shadow Mode"));
         set.put(makeProperty(obj, ShadowMode.class, "getLocalShadowMode", "setShadowMode", "Local Shadow Mode"));
+        // 第一步：在场景树选中物体或实例化节点，设置 Distance Cull，例如 32。
+        // 第二步：保存 J3O。设为 -1 恢复继承，设为 0 关闭本级距离限制。
+        var distanceCull = makeProperty(obj, float.class, "getLocalDistanceCull", "setDistanceCull", "Distance Cull");
+        distanceCull.setShortDescription("Maximum distance in world units. -1 inherits from the parent (default, "
+                + "off at the root), 0 disables the local limit. Set the distance on the instancing node for all instances.");
+        set.put(distanceCull);
         set.put(makeProperty(obj, com.jme3.scene.Mobility.class, "getLocalMobility", "setMobility", "Mobility"));
+        // 第一步：在场景树选择节点，设置 RayFlux Mode 并保存 J3O。
+        // 第二步：移动遮挡物选 Dynamic，只接收间接光选 Disabled，恢复继承选 Inherit。
+        set.put(makeProperty(obj, com.jme3.scene.RayFluxMode.class,
+                "getLocalRayFluxMode", "setRayFluxMode", "RayFlux Mode"));
         set.put(makeProperty(obj, LightList.class, "getWorldLightList", "World Light List"));
 
         set.put(makeProperty(obj, RenderQueue.Bucket.class, "getQueueBucket", "setQueueBucket", "Queue Bucket"));

@@ -1,3 +1,50 @@
+## 2026-12-25 Distance Cull in SceneExplorer
+
+SDK worktree on 94dd6cccc, engine worktree on baa516e67 with
+Spatial.getLocalDistanceCull and setDistanceCull. Select an object in
+SceneExplorer and edit Properties > Spatial > Distance Cull. The local
+value defaults to -1 (inherit, off at the root). Zero disables the
+inherited limit. Positive values are in world units. Configure the
+instancing node for all its instances. Save the J3O to persist changes.
+
+Isolated javac and headless JmeSpatial property-sheet checks passed for
+Node, Geometry, InstancedNode and ClusteredInstancedNode. Checked the
+read-only flag, inherited 200, zero, restored inheritance and 32 after
+a binary round trip. The test called the property binding directly.
+Interactive editing, dirty state and undo/redo still need a live check
+after the user's SDK build. No SDK build, install or launch performed.
+
+## 2026-12-25 RayFlux Mode
+
+SDK worktree on 94dd6cccc requires the matching engine worktree on
+baa516e67 with com.jme3.scene.RayFluxMode. SceneExplorer exposes the
+local policy beside Mobility using the standard editable Spatial property.
+Save the J3O to persist the choice. Inherit resolves to Static on ordinary
+meshes without an override. Particle emitters, skinned meshes and skeleton
+roots default to Disabled. Use Dynamic for moving rigid occluders.
+
+JmeSpatial passed isolated javac with the matching engine. Engine tests
+cover J3O inheritance and runtime membership. No SDK build, install or
+launch. Verify the property dropdown, undo and save/reopen interactively
+in the user's next SDK build.
+
+## 2026-12-24 GPU Scene LOD Threshold Scale
+
+Pair SDK worktree on a483bbe7d with engine worktree on baa516e67.
+Project Properties > Render > GPU Scene LOD writes the enabled flag and
+positive threshold multiplier to Render/project.properties. Off uses 1.
+SceneComposer > GPU Scene LOD > Override scale writes a WorldSettings
+override on Apply. Save the J3O to persist. Uncheck to inherit. Explicit
+1 keeps the original thresholds even if the project uses another value.
+The preview resets project scale when switching scenes and applies the
+async snapshot only to the current request. Base pixel lists still follow
+the engine's priority rule. No global project scale is baked into a J3O.
+
+Isolated javac and RenderPropertiesSmoke passed for en_US and zh_CN.
+Engine JUnit and single-batch Vulkan/OpenGL scale checks passed. No SDK
+build, install or launch. Verify interactive Apply and save/reopen in
+the user's next SDK build with the matching engine.
+
 ## 2026-12-24 3DViewer resize and Vulkan target retirement
 
 SDK fc833e0da (master, nbm.revision 3057) with engine baa516e67 (dev_optimize_rayflux).

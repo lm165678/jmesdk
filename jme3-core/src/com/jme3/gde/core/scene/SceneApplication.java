@@ -279,11 +279,11 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         var assets = request.getManager();
         if (assets != null) {
             java.util.concurrent.CompletableFuture.runAsync(() -> {
-                var mode = ProjectRenderSettings.loadDepthMode(assets);
+                var renderDefaults = ProjectRenderSettings.load(assets);
                 var sdfgi = SDFGISettings.load(assets, true);
                 enqueuePreviewTask(() -> {
                     if (currentSceneRequest == request && version == renderSettingsVersion) {
-                        viewPort.setProjectDepthPrePassMode(mode);
+                        ProjectRenderSettings.apply(viewPort, renderDefaults);
                         sdfGiPreview.configure(sdfgi);
                     }
                     return null;
@@ -1309,6 +1309,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                 assetManager = manager;
             }
             viewPort.setProjectDepthPrePassMode(null);
+            viewPort.setProjectGpuLodThresholdScale(1f);
             loadRenderSettings(request);
             Spatial model = request.getRootNode();
             sdfGiPreview.open(model);
@@ -1418,6 +1419,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             clearScenePreviewEnvironment();
             renderSettingsVersion++;
             viewPort.setProjectDepthPrePassMode(null);
+            viewPort.setProjectGpuLodThresholdScale(1f);
             giPreview.close();
             vtPreview.close();
             sdfGiPreview.close();

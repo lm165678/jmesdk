@@ -23,6 +23,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
+import javax.swing.JTextField;
 import javax.swing.SwingWorker;
 import org.netbeans.api.project.Project;
 import org.netbeans.spi.project.ui.support.ProjectCustomizer;
@@ -42,6 +43,8 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * 第二步：点 Apply 只保存当前页，OK 保存各页修改。取消勾选可恢复默认单队列。
  * 第三步：重启游戏以重新创建设备。队列设置不更改正在运行的 3DViewer。
  * DepthPrePass 和 RayFlux 会刷新预览。选 Auto 恢复自动深度预绘制，选 Disabled 强制关闭。
+ * 第一步：Render → GPU Scene LOD 勾选倍率，输入 1.25。第二步：应用后重启游戏。
+ * 第三步：取消勾选恢复默认 1，场景单独指定的倍率保持生效。
  */
 @ProjectCustomizer.CompositeCategoryProvider.Registration(
         projectType = "org-netbeans-modules-java-j2seproject", position = 150)
@@ -51,6 +54,7 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
         PSO("jmePso", "Pso", new PsoPropertiesPanelProvider()::createComponent),
         VT("jmeVT", "Vt", new VirtualTexturePropertiesProvider()::createComponent),
         DEPTH("jmeDepthPrePass", "Render.depth", Panel::new),
+        LOD("jmeGpuLod", "Render.lod", Panel::new),
         SDFGI("jmeSdfGi", "Render.sdfgi", Panel::new),
         ASYNC("jmeAsyncCompute", "Render.async", Panel::new);
 
@@ -163,6 +167,8 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
     private static final class Panel extends JPanel {
         private final JComboBox<String> modes;
         private final JCheckBox asyncCompute;
+        private final JCheckBox lodEnabled;
+        private final JTextField lodScale = new JTextField("1.0", 7);
         private final JButton apply = new JButton(message("Vt.apply"));
         private final JTextArea hint = new JTextArea(message("Pso.reading"), 5, 35);
         private final SdfGiFields sdfgi;
@@ -179,7 +185,33 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
             JPanel controls = new JPanel(new BorderLayout(8, 8));
             JPanel fields = new JPanel(new FlowLayout(FlowLayout.LEADING));
             asyncCompute = Page.ASYNC.id.equals(category.getName()) ? new JCheckBox(message("Render.async")) : null;
-            if (asyncCompute != null) {
+            lodEnabled = Page.LOD.id.equals(category.getName()) ? new JCheckBox(message("Render.lod")) : null;
+            if (lodEnabled != null) {
+                modes = null;
+                sdfgi = null;
+                fields.add(lodEnabled);
+                fields.add(lodScale);
+                lodEnabled.addActionListener(event -> {
+                    lodScale.setEnabled(lodEnabled.isSelected());
+                    validateFields();
+                });
+                lodScale.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+                    @Override
+                    public void insertUpdate(javax.swing.event.DocumentEvent event) {
+                        validateFields();
+                    }
+
+                    @Override
+                    public void removeUpdate(javax.swing.event.DocumentEvent event) {
+                        validateFields();
+                    }
+
+                    @Override
+                    public void changedUpdate(javax.swing.event.DocumentEvent event) {
+                        validateFields();
+                    }
+                });
+            } else if (asyncCompute != null) {
                 modes = null;
                 sdfgi = null;
                 fields.add(asyncCompute);
@@ -229,7 +261,21 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
 
         private Properties snapshot() {
             Properties values = new Properties();
-            if (asyncCompute != null) {
+            if (lodEnabled != null) {
+                values.setProperty(ProjectRenderSettings.GPU_LOD_SCALE_ENABLED, Boolean.toString(lodEnabled.isSelected()));
+                if (lodEnabled.isSelected()) {
+                    float scale;
+                    try {
+                        scale = Float.parseFloat(lodScale.getText().trim());
+                    } catch (NumberFormatException invalid) {
+                        throw new IllegalArgumentException(message("Render.lod.invalid"));
+                    }
+                    if (!Float.isFinite(scale) || scale <= 0f) {
+                        throw new IllegalArgumentException(message("Render.lod.invalid"));
+                    }
+                    values.setProperty(ProjectRenderSettings.GPU_LOD_SCALE, Float.toString(scale));
+                }
+            } else if (asyncCompute != null) {
                 values.setProperty(ProjectRenderSettings.VULKAN_ASYNC_COMPUTE,
                         Boolean.toString(asyncCompute.isSelected()));
             } else if (sdfgi == null) {
@@ -245,7 +291,10 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
         }
 
         private void setEditable(boolean editable) {
-            if (asyncCompute != null) {
+            if (lodEnabled != null) {
+                lodEnabled.setEnabled(editable);
+                lodScale.setEnabled(editable && lodEnabled.isSelected());
+            } else if (asyncCompute != null) {
                 asyncCompute.setEnabled(editable);
             } else if (sdfgi == null) {
                 modes.setEnabled(editable);
@@ -257,7 +306,7 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
         private void validateFields() {
             String error = null;
             try {
-                sdfgi.snapshot();
+                snapshot();
             } catch (IllegalArgumentException invalid) {
                 error = invalid.getMessage();
             }
@@ -283,7 +332,12 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
                 protected void done() {
                     try {
                         Settings loaded = get();
-                        if (asyncCompute != null) {
+                        if (lodEnabled != null) {
+                            String value = loaded.values().getProperty(ProjectRenderSettings.GPU_LOD_SCALE_ENABLED, "");
+                            lodEnabled.setSelected(Boolean.parseBoolean(value.trim()));
+                            lodScale.setText(Float.toString(ProjectRenderSettings.gpuLodThresholdScale(loaded.values())));
+                            hint.setText(message("Render.lod.hint"));
+                        } else if (asyncCompute != null) {
                             String value = loaded.values().getProperty(ProjectRenderSettings.VULKAN_ASYNC_COMPUTE, "");
                             asyncCompute.setSelected(Boolean.parseBoolean(value.trim()));
                             hint.setText(message("Render.async.hint"));

@@ -11,6 +11,7 @@ import java.awt.EventQueue;
 import java.util.Arrays;
 import java.util.StringJoiner;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -19,10 +20,14 @@ import javax.swing.JTextField;
 /**
  * 第一步：在 SceneComposer 的 GPU Scene LOD 填写由大到小的像素直径。
  * 第二步：点击 Apply 预览并保存 J3O。游戏挂载场景后自动读取阈值。
- * 第三步：点击 Use defaults 恢复 80、30、10、3，无需再次生成网格。
+ * 第三步：勾选 Override scale 并输入 1.25，可提前切换低模。取消勾选恢复继承。
+ * 第四步：点击 Use defaults 清除像素阈值和倍率覆盖，应用后保存 J3O。
  */
 final class EditorGpuLodPanel extends JPanel implements SceneListener {
     private final JTextField pixels = new JTextField(16);
+    private final JCheckBox override = new JCheckBox("Override scale");
+    private final JTextField scale = new JTextField(7);
+    private boolean inheritedPixels;
     private final JButton apply = new JButton("Apply");
     private final JButton defaults = new JButton("Use defaults");
     private SceneRequest scene;
@@ -30,14 +35,25 @@ final class EditorGpuLodPanel extends JPanel implements SceneListener {
     EditorGpuLodPanel() {
         add(new JLabel("Screen diameter (px)"));
         add(pixels);
+        add(override);
+        add(scale);
+        override.setToolTipText("Override the inherited LOD Threshold Scale for this scene only.");
+        scale.setToolTipText("1 uses original thresholds. 1.25 switches at 100 px instead of 80 px.");
         add(defaults);
         add(apply);
         pixels.setToolTipText("Up to seven positive, decreasing values. Separate them with commas.");
         InspectorColumns.install(this, "scene.gpuLod");
         apply.addActionListener(event -> applyText());
         pixels.addActionListener(event -> applyText());
-        defaults.addActionListener(event -> apply(new float[0]));
-        showSettings(new float[0], false);
+        override.addActionListener(event -> {
+            scale.setEnabled(override.isSelected());
+            if (override.isSelected() && scale.getText().isBlank()) {
+                scale.setText("1.0");
+            }
+        });
+        scale.addActionListener(event -> applyText());
+        defaults.addActionListener(event -> apply(new float[0], 0f));
+        showSettings(new float[0], 0f, false);
     }
 
     private void applyText() {
@@ -49,15 +65,20 @@ final class EditorGpuLodPanel extends JPanel implements SceneListener {
                 values[i] = Float.parseFloat(parts[i].trim());
             }
             GpuScenePipeline.validateLodThresholds(values);
-            apply(values);
+            float multiplier = override.isSelected() ? Float.parseFloat(scale.getText().trim()) : 0f;
+            if (override.isSelected() && (!Float.isFinite(multiplier) || multiplier <= 0f)) {
+                throw new IllegalArgumentException();
+            }
+            boolean unchanged = inheritedPixels && Arrays.equals(values, GpuScenePipeline.getDefaultWorldLodThresholds());
+            apply(unchanged ? new float[0] : values, multiplier);
         } catch (IllegalArgumentException invalid) {
             JOptionPane.showMessageDialog(this,
-                    "Enter up to seven positive pixel diameters in decreasing order (e.g. 80, 30, 10, 3).",
+                    "Use up to seven decreasing positive diameters and a finite scale greater than zero.",
                     "GPU Scene LOD", JOptionPane.WARNING_MESSAGE);
         }
     }
 
-    private void apply(float[] values) {
+    private void apply(float[] values, float multiplier) {
         SceneRequest request = scene;
         if (request == null) {
             return;
@@ -68,8 +89,8 @@ final class EditorGpuLodPanel extends JPanel implements SceneListener {
                 return null;
             }
             WorldSettings world = request.getRootNode().getControl(WorldSettings.class);
-            boolean changed = world == null ? values.length != 0
-                    : !Arrays.equals(values, world.getGpuLodThresholds());
+            boolean changed = world == null ? values.length != 0 || multiplier != 0f
+                    : !Arrays.equals(values, world.getGpuLodThresholds()) || world.getGpuLodThresholdScale() != multiplier;
             if (changed) {
                 if (world == null) {
                     world = new WorldSettings();
@@ -77,20 +98,30 @@ final class EditorGpuLodPanel extends JPanel implements SceneListener {
                     request.getRootNode().addControl(world);
                 }
                 world.setGpuLodThresholds(values);
+                if (multiplier == 0f) {
+                    world.clearGpuLodThresholdScale();
+                } else {
+                    world.setGpuLodThresholdScale(multiplier);
+                }
             }
             EventQueue.invokeLater(() -> {
                 if (changed) {
                     request.getDataObject().setModified(true);
                 }
                 if (scene == request) {
-                    showSettings(values, true);
+                    showSettings(values, multiplier, true);
                 }
             });
             return null;
         });
     }
 
-    private void showSettings(float[] values, boolean editable) {
+    private void showSettings(float[] values, float multiplier, boolean editable) {
+        inheritedPixels = values.length == 0;
+        override.setEnabled(editable);
+        override.setSelected(multiplier > 0f);
+        scale.setEnabled(editable && override.isSelected());
+        scale.setText(override.isSelected() ? Float.toString(multiplier) : "");
         StringJoiner text = new StringJoiner(", ");
         for (float value : values.length == 0 ? GpuScenePipeline.getDefaultWorldLodThresholds() : values) {
             String number = Float.toString(value);
@@ -109,10 +140,11 @@ final class EditorGpuLodPanel extends JPanel implements SceneListener {
             boolean editable = request != null && request.getRootNode() != null && request.getDataObject() != null;
             WorldSettings world = editable ? request.getRootNode().getControl(WorldSettings.class) : null;
             float[] values = world == null ? new float[0] : world.getGpuLodThresholds();
+            float multiplier = world == null ? 0f : world.getGpuLodThresholdScale();
             EventQueue.invokeLater(() -> {
                 if (isDisplayable() && request == app.getCurrentSceneRequest()) {
                     scene = editable ? request : null;
-                    showSettings(values, editable);
+                    showSettings(values, multiplier, editable);
                 }
             });
             return null;

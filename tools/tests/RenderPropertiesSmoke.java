@@ -87,6 +87,14 @@ public final class RenderPropertiesSmoke {
             check("false".equals(ProjectAssetProperties.properties(file)
                     .getProperty(ProjectRenderSettings.VULKAN_ASYNC_COMPUTE)), "Queue override not restored");
             check("unrelated".equals(result.getProperty("custom")), "Unrelated key lost");
+            Properties lod = new Properties();
+            lod.setProperty(ProjectRenderSettings.GPU_LOD_SCALE_ENABLED, "true");
+            lod.setProperty(ProjectRenderSettings.GPU_LOD_SCALE, "1.25");
+            Settings.merge(file, new Settings(root, result).changes(lod).values());
+            Properties merged = ProjectAssetProperties.properties(file);
+            check(ProjectRenderSettings.gpuLodThresholdScale(merged) == 1.25f, "Missing LOD multiplier");
+            check("false".equals(merged.getProperty(ProjectRenderSettings.VULKAN_ASYNC_COMPUTE)),
+                    "LOD edit overwrote the newer queue setting");
         } finally {
             Files.deleteIfExists(file);
             Files.deleteIfExists(file.getParent());
@@ -124,7 +132,7 @@ public final class RenderPropertiesSmoke {
         Category render = RenderPropertiesProvider.renderCategory();
         check(render.getName().equals("jmeRender"), "Root category changed");
         List<String> names = Arrays.stream(render.getSubcategories()).map(Category::getDisplayName).toList();
-        check(names.equals(List.of("PSO", "Vt", "DepthPrePass", "RayFlux", "Async Compute")),
+        check(names.equals(List.of("PSO", "Vt", "DepthPrePass", "GPU Scene LOD", "RayFlux", "Async Compute")),
                 "Unexpected pages " + names);
         var overview = (JScrollPane) provider.createComponent(render, Lookup.EMPTY);
         var text = (JTextArea) overview.getViewport().getView();
