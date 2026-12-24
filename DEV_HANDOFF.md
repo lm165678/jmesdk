@@ -1,3 +1,9 @@
+## 2026-12-24 RayFlux paired revisions
+
+Use SDK 0efda7a33 (master, nbm.revision 3055) with engine cf3d40f99
+(dev_optimize_rayflux). Keep the engine shaders and SDK settings in sync.
+No SDK build or launch at commit time.
+
 ## 2026-12-24 RayFlux manual limit correction
 
 Pair SDK worktree on 5742a2619 with engine worktree on 10c994ebe.
