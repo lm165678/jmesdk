@@ -1,3 +1,39 @@
+## 2026-12-24 3DViewer resize and Vulkan target retirement
+
+SDK fc833e0da (master, nbm.revision 3057) with engine baa516e67 (dev_optimize_rayflux).
+SDK only. The viewer layout coalesces live splitter drags for 120 ms on
+the EDT before changing native canvas bounds. First layout is immediate.
+Vulkan's legacy import table held disposed AWT and post-process targets.
+PreviewVulkanTargets observes explicit disposal and uses Renderer deletion
+on the rendering thread, framebuffers before images. The device owns GPU
+retirement. It does not evict by size or enumerate material textures.
+Temporary dependency on read-only reflection of VulkanLegacyAdapter.targets
+because no public enumeration exists. If inaccessible, the bridge logs a
+warning and resizing still coalesces. Remove the bridge when the backend
+handles disposal itself. OpenGL keeps its own object manager.
+
+Native standalone Windows AWT check with a PBR box, shader sRGB output,
+12 size changes (320x240 to 490x310 and back), 24 intermediate layouts
+per change. The same layout harness against the original compiled preview
+and patched preview gave these settled framebuffer / texture counts.
+
+| Backend and path | Original start to finish | Patched start to finish |
+| --- | --- | --- |
+| Vulkan Forward FXAA | 6/4 to 42/28 | 5/3 to 5/3 |
+| Vulkan TiledDeferredGPU TAA | 12/26 to 96/218 | 11/25 to 11/25 |
+| OpenGL Forward FXAA | 3/2 to 3/2 | 3/2 to 3/2 |
+| OpenGL TiledDeferredGPU TAA | 7/17 to 7/17 | 7/17 to 7/17 |
+
+For retest, compile the four changed preview sources plus tools/tests/
+ViewerResizeHost.java and ViewerResizeSmoke.java with JDK 25, -proc:none,
+existing local engine jars, SDK classes and NetBeans dependencies. Put the
+isolated output first on the classpath. Run com.jme3.gde.core.scene.ViewerResizeSmoke
+with -Djme.sdk.previewRGI=Vulkan and OpenGL separately, once with defaults
+and once with -Dtest.path=TiledDeferredGPU -Dtest.taa=true. Check VIEWER_RESIZE_PASS.
+Counts are Vulkan import entries or GL renderer statistics, not VRAM or FPS.
+No SDK build or launch. Full editor scene FPS, docking and mixed-DPI moves
+remain manual checks after the user rebuilds.
+
 ## 2026-12-24 RayFlux paired revisions
 
 Use SDK 0efda7a33 (master, nbm.revision 3055) with engine cf3d40f99
