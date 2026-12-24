@@ -60,6 +60,19 @@ public final class SdfGiSceneSettingsSmoke {
         check(!((JCheckBox) component(fields, "sdfgi.surfaceCards")).isSelected(), "Near cards should default off");
         JButton preset = (JButton) component(fields, "softwarePreset");
         preset.doClick();
+        String countKey = "sdfgi.gpuDistanceFieldCascades";
+        String followKey = "sdfgi.linkDistanceFieldCascades";
+        JTextField count = (JTextField) component(fields, countKey);
+        JCheckBox follow = (JCheckBox) component(fields, followKey);
+        check(count.isEnabled() && "2".equals(count.getText()), "Expected manual two-level preset");
+        count.setText("5");
+        follow.doClick();
+        check(!count.isEnabled() && project.withOverrides(fields.snapshot())
+                .getEffectiveGpuDistanceFieldCascades() == 3, "Link to probe levels");
+        fields.load(fields.snapshot(), true);
+        follow.doClick();
+        check(count.isEnabled() && "5".equals(count.getText()), "Lost manual count on unlink");
+        preset.doClick();
         Properties template = fields.snapshot();
         check("0".equals(template.getProperty("sdfgi.voxelLodBias"))
                 && "false".equals(template.getProperty("sdfgi.asyncFarField"))
@@ -176,6 +189,19 @@ public final class SdfGiSceneSettingsSmoke {
         overrideFast.doClick();
         check(!fields.snapshot().containsKey("sdfgi.fastReconstruction"), "Restore project reconstruction");
         JCheckBox overrideBoundary = (JCheckBox) component(fields, "override.sdfgi.openBoundary");
+        String stepsKey = "sdfgi.automaticTraceSteps";
+        JCheckBox overrideSteps = (JCheckBox) component(fields, "override." + stepsKey);
+        JCheckBox autoSteps = (JCheckBox) component(fields, stepsKey);
+        JCheckBox manual = (JCheckBox) component(fields, "override.sdfgi.maxTraceSteps");
+        manual.doClick();
+        overrideSteps.doClick();
+        autoSteps.doClick();
+        check("true".equals(fields.snapshot().getProperty(stepsKey)), "Missing automatic steps");
+        check(!component(fields, "sdfgi.maxTraceSteps").isEnabled(), "Manual budget still enabled");
+        overrideSteps.doClick();
+        check(!fields.snapshot().containsKey(stepsKey) && component(fields, "sdfgi.maxTraceSteps").isEnabled(),
+                "Manual budget not restored");
+        manual.doClick();
         check(!boundary.isSelected() && !boundary.isEnabled(), "Inherit conservative boundary");
         overrideBoundary.doClick();
         boundary.doClick();

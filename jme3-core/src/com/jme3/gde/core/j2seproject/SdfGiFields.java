@@ -25,6 +25,7 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * 第一步：在项目属性 → Render → RayFlux 使用软件光追预设。已有项目可点 Restore defaults 载入。
  * 默认 GI 水平范围 256，三级级联，探针间距 4，最小格长 0.5，关闭远景和异步更新。
  * 第二步：调整探针间距和级联数，用每帧探针数、每探针射线数和最大步数控制追踪量。
+ * 勾选“自动追踪步数”后按射线到距离场边界的距离计算。默认关闭，取消勾选恢复原手动值。
  * 将鼠标停在名称或值上可查看作用、范围和生效条件。
  * 例如间距为 1 时，将 Finest cell size 设为 0.125，GPU grid size 选 128，开启 GPU near field。
  * 启用共享体素化时这两项暂停生效。取消共享可恢复设置，填 0.5 和选 128 可恢复默认值。
@@ -62,6 +63,7 @@ final class SdfGiFields extends JPanel {
     // 第三步：取消勾选可恢复全量更新。场景覆盖也可取消左侧勾选，恢复项目设置。
     private final JCheckBox incrementalTransforms = option("incrementalTransforms", 0, 24);
     private final JCheckBox openBoundary = option("openBoundary", 2, 23);
+    private final JCheckBox automaticTraceSteps = option("automaticTraceSteps", 0, 26);
     private final JComboBox<String> nearBudgetPolicy = field("nearBudgetPolicy", 0, 21, policyChoice());
     private final JTextField voxelLodBias = field("voxelLodBias", 2, 21);
     private final JCheckBox surfaceCards = option("surfaceCards", 2, 8);
@@ -75,6 +77,10 @@ final class SdfGiFields extends JPanel {
     private final JCheckBox linkProbeSpacing = option("linkProbeSpacing", 0, 18);
     private final SpacingField spacing = field("spacing", 0, 1, new SpacingField());
     private final JButton[] distances = {distanceButton(false), distanceButton(true)};
+    // 第一步，在项目 Render 页设置手动 GPU 级数，旧项目默认两级。
+    // 第二步，勾选联动后只改 Probe cascades，取消联动恢复手动值。
+    private final JTextField gpuDistanceFieldCascades = field("gpuDistanceFieldCascades", 0, 25);
+    private final JCheckBox linkDistanceFieldCascades = option("linkDistanceFieldCascades", 2, 25);
     private final JTextField cascades = field("cascades", 0, 2);
     private final JTextField intensity = field("intensity", 0, 3);
     private final JTextField bias = field("normalBias", 0, 4);
@@ -149,9 +155,14 @@ final class SdfGiFields extends JPanel {
             updateOptions();
             validate.run();
         });
+        linkDistanceFieldCascades.addActionListener(event -> {
+            updateOptions();
+            validate.run();
+        });
         gpuGridSize.addActionListener(event -> updateOptions());
         visibilityGridSize.addActionListener(event -> updateOptions());
         automaticVoxelLod.addActionListener(event -> updateOptions());
+        automaticTraceSteps.addActionListener(event -> updateOptions());
         gpuDistanceField.addActionListener(event -> updateOptions());
         voxelOcclusion.addActionListener(event -> updateOptions());
         sharedVoxelization.addActionListener(event -> updateOptions());
@@ -309,6 +320,9 @@ final class SdfGiFields extends JPanel {
                 changing = false;
             }
         }
+        linkDistanceFieldCascades.setEnabled(mode.isEnabled() && gpuDistanceField.isSelected());
+        gpuDistanceFieldCascades.setEnabled(linkDistanceFieldCascades.isEnabled()
+                && !linkDistanceFieldCascades.isSelected());
         surfaceCards.setEnabled(mode.isEnabled() && gpuDistanceField.isSelected());
         automaticVoxelLod.setEnabled(mode.isEnabled() && (gpuDistanceField.isSelected() || voxelOcclusion.isSelected()));
         nearBudgetPolicy.setEnabled(automaticVoxelLod.isEnabled() && automaticVoxelLod.isSelected());
@@ -324,6 +338,8 @@ final class SdfGiFields extends JPanel {
         unifiedSkySH.setEnabled(mode.isEnabled() && readSkyLight.isSelected());
         matchSkyIntensity.setEnabled(unifiedSkySH.isEnabled() && unifiedSkySH.isSelected());
         openBoundary.setEnabled(mode.isEnabled());
+        automaticTraceSteps.setEnabled(mode.isEnabled());
+        steps.setEnabled(mode.isEnabled() && !automaticTraceSteps.isSelected());
         boolean shared = sharedVoxelization.isEnabled() && sharedVoxelization.isSelected();
         minCellSize.setEnabled(mode.isEnabled() && !shared);
         gpuGridSize.setEnabled(minCellSize.isEnabled() && gpuDistanceField.isSelected());
@@ -424,6 +440,7 @@ final class SdfGiFields extends JPanel {
             unifiedSkySH.setSelected(settings.isUnifiedSkySH());
             matchSkyIntensity.setSelected(settings.isMatchSkyIntensity());
             openBoundary.setSelected(settings.isOpenBoundary());
+            automaticTraceSteps.setSelected(settings.isAutomaticTraceSteps());
             cachedBounces.setSelected(settings.isCachedBounces());
             bounceCount.setText(String.valueOf(settings.getBounceCount()));
             bounceFeedback.setText(String.valueOf(settings.getBounceFeedback()));
@@ -435,6 +452,8 @@ final class SdfGiFields extends JPanel {
             spacing.loadManual(Float.toString(settings.getManualProbeSpacing()));
             minCellSize.setText(Float.toString(settings.getMinCellSize()));
             gpuGridSize.setSelectedItem(Integer.toString(settings.getGpuGridSize()));
+            linkDistanceFieldCascades.setSelected(settings.isLinkDistanceFieldCascades());
+            gpuDistanceFieldCascades.setText(Integer.toString(settings.getGpuDistanceFieldCascades()));
             cascades.setText(Integer.toString(settings.getProbeCascades()));
             probes.setText(Integer.toString(settings.getMaxProbesPerFrame()));
             rays.setText(Integer.toString(settings.getRaysPerProbe()));
@@ -463,6 +482,7 @@ final class SdfGiFields extends JPanel {
         settings.setUnifiedSkySH(unifiedSkySH.isSelected());
         settings.setMatchSkyIntensity(matchSkyIntensity.isSelected());
         settings.setOpenBoundary(openBoundary.isSelected());
+        settings.setAutomaticTraceSteps(automaticTraceSteps.isSelected());
         settings.setCachedBounces(cachedBounces.isSelected());
         read(bounceCount, value -> settings.setBounceCount(Integer.parseInt(value)));
         read(bounceFeedback, value -> settings.setBounceFeedback(Float.parseFloat(value)));
@@ -489,6 +509,8 @@ final class SdfGiFields extends JPanel {
         read(spacing, value -> settings.setBaseProbeSpacing(Float.parseFloat(value)));
         read(minCellSize, value -> settings.setMinCellSize(Float.parseFloat(value)));
         settings.setGpuGridSize(Integer.parseInt((String) gpuGridSize.getSelectedItem()));
+        settings.setLinkDistanceFieldCascades(linkDistanceFieldCascades.isSelected());
+        read(gpuDistanceFieldCascades, value -> settings.setGpuDistanceFieldCascades(Integer.parseInt(value)));
         read(cascades, value -> settings.setProbeCascades(Integer.parseInt(value)));
         read(probes, value -> settings.setMaxProbesPerFrame(Integer.parseInt(value)));
         read(rays, value -> settings.setRaysPerProbe(Integer.parseInt(value)));

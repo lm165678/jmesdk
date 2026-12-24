@@ -33,12 +33,14 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * 第二步：Apply 后保存 J3O。未勾选的值跟随项目，勾选的开关可在右列明确关闭。
  * 如需按场景启用统一积分，开启环境光，勾选“天光与反弹光统一 SH 积分”的覆盖和值并 Apply。
  * 室外可勾选“开放距离场边界”的覆盖和值，Apply 后保存。默认关闭，取消覆盖恢复继承。
+ * 勾选“自动追踪步数”的覆盖和值可按射线距离追踪，取消右侧的勾选恢复手动步数。
  * 第三步：取消勾选并 Apply 恢复单项继承，用 Inherit all 恢复所有项目值。
  * </pre>
  */
 public final class SdfGiSceneFields extends JPanel {
     private static final Set<String> PRESET_OVERRIDES = Set.of(
             "sdfgi.enabled", "sdfgi.baseProbeSpacing", "sdfgi.minCellSize", "sdfgi.gpuGridSize",
+            "sdfgi.gpuDistanceFieldCascades", "sdfgi.linkDistanceFieldCascades",
             "sdfgi.probeCascades", "sdfgi.halfJumpFlood", "sdfgi.visibilityGridSize", "sdfgi.halfVisibility",
             "sdfgi.useOcclusion", "sdfgi.readSkyLight", "sdfgi.unifiedSkySH", "sdfgi.cachedBounces",
             "sdfgi.bounceCount", "sdfgi.bounceFeedback", "sdfgi.intensity", "sdfgi.gpuDistanceField",
@@ -94,6 +96,8 @@ public final class SdfGiSceneFields extends JPanel {
         row("minCellSize", "minCellSize");
         row("gpuGridSize", "gpuGridSize");
         row("probeCascades", "cascades");
+        row("linkDistanceFieldCascades", "linkDistanceFieldCascades");
+        row("gpuDistanceFieldCascades", "gpuDistanceFieldCascades");
         row("halfJumpFlood", "halfJumpFlood");
         row("visibilityGridSize", "visibilityGridSize");
         row("halfVisibility", "halfVisibility");
@@ -114,6 +118,7 @@ public final class SdfGiSceneFields extends JPanel {
         row("normalBias", "normalBias");
         row("maxProbesPerFrame", "probes");
         row("raysPerProbe", "rays");
+        row("automaticTraceSteps", "automaticTraceSteps");
         row("maxTraceSteps", "steps");
         row("hysteresis", "hysteresis");
         row("gpuTargetMs", "gpuTargetMs");
@@ -268,6 +273,8 @@ public final class SdfGiSceneFields extends JPanel {
 
     private void updateGridOptions() {
         boolean gpu = checked("gpuDistanceField");
+        Row steps = rows.get("sdfgi.maxTraceSteps");
+        steps.value.setEnabled(editable && steps.override.isSelected() && !checked("automaticTraceSteps"));
         Row budget = rows.get("sdfgi.nearBudgetPolicy");
         budget.value.setEnabled(editable && budget.override.isSelected() && checked("automaticVoxelLod"));
         boolean fine = "128".equals(rows.get("sdfgi.visibilityGridSize").readValue());
@@ -299,6 +306,10 @@ public final class SdfGiSceneFields extends JPanel {
         Row visibility = rows.get("sdfgi.halfVisibility");
         visibility.value.setEnabled(editable && visibility.override.isSelected() && checked("voxelOcclusion") && fine);
         Row cell = rows.get("sdfgi.minCellSize");
+        Row countLink = rows.get("sdfgi.linkDistanceFieldCascades");
+        countLink.value.setEnabled(editable && gpu && countLink.override.isSelected());
+        Row count = rows.get("sdfgi.gpuDistanceFieldCascades");
+        count.value.setEnabled(editable && gpu && count.override.isSelected() && !checked("linkDistanceFieldCascades"));
         Row grid = rows.get("sdfgi.gpuGridSize");
         jump.value.setEnabled(editable && jump.override.isSelected() && gpu && !shared
                 && "128".equals(grid.readValue()));

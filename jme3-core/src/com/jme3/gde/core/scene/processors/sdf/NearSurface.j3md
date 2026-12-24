@@ -7,6 +7,20 @@ MaterialDef SDFGI continuous surface preview {
         Matrix4 Inverse
         Vector3 Eye
         Boolean PagedSurface
+        Int GpuLevels
+        Vector4Array GpuGrids
+        Texture3D GpuField2
+        Texture3D GpuField3
+        Texture3D GpuField4
+        Texture3D GpuField5
+        Texture3D GpuField6
+        Texture3D GpuField7
+        ShaderStorageBufferObject GpuSurfaces2
+        ShaderStorageBufferObject GpuSurfaces3
+        ShaderStorageBufferObject GpuSurfaces4
+        ShaderStorageBufferObject GpuSurfaces5
+        ShaderStorageBufferObject GpuSurfaces6
+        ShaderStorageBufferObject GpuSurfaces7
         ShaderStorageBufferObject OuterSurfaces
         ShaderStorageBufferObject SdfSurfaces
         Vector3 SurfaceOrigin
@@ -32,6 +46,7 @@ MaterialDef SDFGI continuous surface preview {
             NEAR_ONLY : NearOnly
             MESH_SURFACE : MeshSurface
             PAGED_SURFACE : PagedSurface
+            GPU_LEVELS : GpuLevels
             MIXED_SURFACE : MixedSurface
         }
         RenderState {

@@ -1,3 +1,48 @@
+## 2026-12-24 RayFlux manual limit correction
+
+Pair SDK worktree on 5742a2619 with engine worktree on 10c994ebe.
+Supersedes the extra steps described below. With automatic steps off,
+the configured manual limit is shared across all levels without additions.
+Open boundary accepts normal exhaustion as sky for probe and diffuse
+sky rays. Closed retains unknown. Updated English and Chinese hints.
+Isolated SdfGiSettingsSmoke, SdfGiSceneSettingsSmoke and RenderPropertiesSmoke
+passed in both languages. No SDK build or launch. See engine report
+docs/RayFlux-Manual-Steps-Performance.md for the offscreen regressions.
+
+## 2026-12-24 RayFlux automatic trace steps
+
+Pair the SDK worktree on 5742a2619 with the engine worktree on 10c994ebe.
+Project Render and scene overrides expose sdfgi.automaticTraceSteps.
+Off by default, manual steps add 16 per GPU distance level beyond two.
+Enable to derive limits per ray. Uncheck to restore the saved manual
+budget. Clear the scene override to inherit. Open boundary now also
+accepts step exhaustion on probe and sky rays, which can leak light.
+
+Isolated settings compilation and headless SdfGiSettingsSmoke,
+SdfGiSceneSettingsSmoke and RenderPropertiesSmoke passed in English
+and Simplified Chinese. No SDK build, installation or launch. Use the
+paired engine libraries and shader resources. Check Apply, reopen and
+probe visualization in the live editor after the user builds it.
+The engine report is docs/RayFlux-GI-Fade-Performance.md.
+
+## 2026-12-24 RayFlux distance field cascades
+
+Pair the working changes on SDK 5742a2619 with the matching engine changes
+on 10c994ebe. Neither base revision alone contains this feature. Project
+Render and scene RayFlux overrides accept 1–8 probe and GPU distance field
+levels. The GPU count defaults to 2. Link distance field cascades defaults to
+off and retains the manual count while following Probe cascades. The existing
+8 cells per probe switch controls spacing independently. For matched coverage
+use GPU near field, 128 cells, both switches, 0.2 m finest cell and five
+probe levels. To restore manual control uncheck the count link. Apply and
+save scene overrides, or clear the override to inherit project values.
+
+Headless SdfGiSettingsSmoke, SdfGiSceneSettingsSmoke and RenderPropertiesSmoke
+passed in English and Simplified Chinese. Isolated Vulkan Jungle diagnostics
+loaded the updated NearSurface material across all eight counts, including a
+return to two levels. SDK build and interactive editor testing remain with the
+user. See docs/RayFlux-Distance-Cascades.md in the paired engine tree.
+
 ## 2026-12-23 Optional fast deferred GI receiver
 
 Pair these SDK sources with engine 7a1567663 or a compatible later build.
