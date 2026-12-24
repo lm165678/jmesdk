@@ -3,6 +3,7 @@ package com.jme3.gde.core.scene;
 import com.jme3.gde.core.renderdoc.RenderDocSupport;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.SrgbPresentation;
+import com.jme3.renderer.ViewPort;
 import com.jme3.renderer.vulkan.VulkanPanelContext;
 import com.jme3.system.AppSettings;
 import com.jme3.system.JmeSystem;
@@ -83,6 +84,7 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
         }
         viewer.open = false;
         viewer.closed = true;
+        viewer.resources = null;
         viewer.nativeFrame = false;
         return viewer.host().closeViewer(manager);
     }
@@ -122,6 +124,7 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
         private boolean open;
         private boolean closed;
         private volatile boolean nativeFrame;
+        private PreviewVulkanTargets resources;
 
         ViewerPanel(PaintMode paintMode, boolean srgb, int bitsPerPixel) {
             super(paintMode, srgb, bitsPerPixel);
@@ -133,7 +136,27 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
         }
 
         private boolean attachViewer(RenderManager manager) {
-            return host().openViewer(manager, this, getNativePeerRevision());
+            boolean changed = host().openViewer(manager, this, getNativePeerRevision());
+            resources = PreviewVulkanTargets.open(manager.getRenderer());
+            return changed;
+        }
+
+        @Override
+        public void postFrame(FrameBuffer out) {
+            super.postFrame(out);
+            // AwtPanel skips presentation on resize frames. Subscribe before
+            // onFrameEnd disposes the previous targets and reshapes filters.
+            if (resources != null) {
+                resources.observe();
+            }
+        }
+
+        @Override
+        public void reshape(ViewPort view, int width, int height) {
+            super.reshape(view, width, height);
+            if (resources != null) {
+                resources.releaseDisposed();
+            }
         }
 
         @Override
@@ -151,6 +174,10 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
             FrameResult result = FrameResult.AWT;
             if (open && !repaintMode) {
                 result = host().present(this, getNativePeerRevision(), manager, target, output);
+            }
+            if (resources != null) {
+                // Shader sRGB encoding can import a separate presentation target.
+                resources.observe();
             }
             nativeFrame = result != FrameResult.AWT;
             return result;

@@ -87,6 +87,7 @@ public final class SceneViewerTopComponent extends TopComponent {
 
     public SceneViewerTopComponent() {
         initComponents();
+        oGLPanel.setLayout(new ViewerResizeLayout());
         oGLPanel.setMinimumSize(new java.awt.Dimension(10, 10));
         setFocusable(true);
         installSceneEditActions();
