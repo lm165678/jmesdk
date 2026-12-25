@@ -19,6 +19,10 @@ gradle.projectsEvaluated {
             'jme3-plugins-json-gson', 'jme3-terrain', 'jme3-lwjgl3', 'jme3-vulkan',
             'jme3-saferallocator', 'jme3-jbullet', 'jme3-niftygui', 'jme3-jogg',
             'jme3-android', 'jme3-ios', 'jme3-examples']
+    // Older engine branches do not declare the optional material library.
+    if (engine.findProject(':jme3-common-mats') != null) {
+        modules.add('jme3-common-mats')
+    }
     // Test data is maintained upstream separately; overlay this fork's baked assets.
     def testData = engine.configurations.create('sdkExportTestData')
     engine.dependencies.add(testData.name, engine.libs.jme3.testdata)

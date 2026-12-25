@@ -61,6 +61,10 @@ dependencies {
         corelibs dep("org.jmonkeyengine:jme3-vulkan:$jmeVersion-$jmeVersionTag", true, true)
     }
     corelibs dep("org.jmonkeyengine:jme3-effects:$jmeVersion-$jmeVersionTag", true, true)
+    // corelibs supplies both the viewer runtime and the project's Add Library list.
+    if (localEngineModules.contains('jme3-common-mats')) {
+        corelibs dep("org.jmonkeyengine:jme3-common-mats:$jmeVersion-$jmeVersionTag", false, true)
+    }
     if (localEngineModules.contains('jme3-foliage-materials')) {
         corelibs dep("org.jmonkeyengine:jme3-foliage-materials:$jmeVersion-$jmeVersionTag", false, true)
     }
@@ -943,6 +947,21 @@ tasks.register('verifyLocalEngine') {
             'jme3-plugins': ['com/jme3/scene/plugins/sdf/SdfVolume.class',
                              'com/jme3/scene/plugins/sdf/SurfaceBakeData.class']
         ]
+        if (localEngineModules.contains('jme3-common-mats')) {
+            required['jme3-common-mats'] = [
+                'com/jme3/commonmats/CommonMaterials.class',
+                'com/jme3/commonmats/fur/FurControl.class',
+                'Common/Materials/CommonMats/Matte.j3m',
+                'Common/Materials/CommonMats/PolishedMetal.j3m',
+                'Common/MatDefs/Fur/FurPBRLighting.j3md',
+                'Common/MatDefs/Fur/Fur.vert',
+                'Common/MatDefs/Fur/Fur.frag',
+                'Common/MatDefs/Fur/FurCoverage.glsllib',
+                'Common/MatDefs/Fur/FurDeformation.glsllib',
+                'Common/MatDefs/Fur/FurDepth.vert',
+                'Common/MatDefs/Fur/FurDepth.frag'
+            ]
+        }
         required.each { module, entries ->
             def artifact = libraries.find { it.name == module && !it.classifier }
             if (artifact == null || artifact.moduleVersion.id.version != localEngineVersion) {

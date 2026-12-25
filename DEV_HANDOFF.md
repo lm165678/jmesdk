@@ -1,3 +1,22 @@
+## 2026-12-25 Optional common materials library
+
+SDK master worktree on ce82203e pairs with the dev_feature_rendering_mats
+engine worktree on f10cec70f. When present, jme3-common-mats is included in
+the local export, SDK runtime and Ant project library descriptors. Older
+branches without the module skip it. verifyLocalEngine checks the class
+and material resources when the export manifest lists the module.
+
+Close the SDK and run build-local-engine-sdk.bat run after changes to the
+library. The SDK-only launcher reuses the last export. Add jme3-common-mats
+once under Libraries > Add Library in each Ant project. Shell rendering
+requires FurControl on the geometry. No editor control action was added.
+
+Engine module test and jar tasks and export dry-run succeeded. An isolated
+Gradle 9.2.1 probe with the module JAR exercised the SDK dependency and
+resource checks and produced library XML for the binary and source JARs.
+A second probe without the module skipped registration. Actual export,
+SDK build and interactive checks remain with the user.
+
 ## 2026-12-25 Compatible engine and SDK revisions
 
 Engine `dev_optimize_rayflux` at `3c7e69959b4717c8af88395e10ddb2bde545dc5f`
