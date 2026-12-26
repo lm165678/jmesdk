@@ -1,3 +1,27 @@
+## 2026-12-26 Viewer Vulkan version and FSR3 inspector correction
+
+Pair SDK `c90758f76341` with unchanged engine `41f6577e828b`. SDK build and
+launch remain with the user. No engine edit, SDK build, installation or push.
+
+Reproduced the disabled FSR3 checkbox on an RTX 5080. Reapplying application
+settings before opening a viewer could leave Vulkan-1.0 as the renderer name,
+which overrides the negotiated integer. Reapplying the frame limit after
+opening could reset the reported version from 1.3 to 1.0. Both gave reason 3.
+The viewer now prefers 1.3 on the selected GPU, preserves explicit overrides,
+keeps both version fields aligned and checks the actual instance and device
+capabilities after attachment. Frame Generation uses the same EditorMessages
+bundle as Upscaling, including status text and tooltips.
+
+Windows targeted compilation and independent AWT tests passed. Run ViewerFgSmoke
+without a Vulkan version override on a 1.3-capable GPU to exercise negotiation
+and reapply settings before opening and during 60/120 FPS switches. Both auto
+and pinned 1.3 produced 12 generated frames and 24 successful presents per
+active sample, with no validation errors. Pinned 1.0 and OpenGL stayed inactive.
+The standalone EditorPostProcessing harness also exercised J3O reload, FSR1
+and FSR3 switching, and sRGB suspension. English and Chinese locale Swing checks
+verified the entire four-row group and eight reason strings in English.
+Six J3O persistence checks passed. Full IDE acceptance remains outstanding.
+
 ## 2026-12-26 FSR3 frame generation in the main 3D Viewer
 
 Pair SDK `66a508070421` with the unchanged engine `41f6577e828b`.
