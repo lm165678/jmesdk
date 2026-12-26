@@ -1,4 +1,4 @@
-## 2026-12-27 RayFlux distance transition controls
+## 2026-12-27 RayFlux distance transition controls and new validation policy
 
 Pair SDK `7443498c0e89` with engine `3e9cc299227e`. The project Render
 panel and scene RayFlux overrides expose Smooth distance transition
@@ -10,8 +10,11 @@ or inherit it again. The ordinary motion fade is independent.
 Isolated compilation and SdfGiSettingsSmoke, SdfGiSceneSettingsSmoke,
 SdfGiScenePreviewSmoke and RenderPropertiesSmoke passed in en-US and
 zh-CN. These cover preferences, J3O reload, overrides, undo and preview
-state. The engine's docs/RayFlux-Smooth-Distance.md records separate
-Vulkan image and performance tests. Full IDE acceptance remains open.
+state. The engine's docs/RayFlux-Distance-Retest.md records new Vulkan
+measurements using the original baseline and incremental changes. Both
+AGENTS.md files require image consistency and FPS in development reports,
+including the previous build and both switch states when applicable.
+Full IDE acceptance remains open.
 No SDK build, export, installation, launch or push. Preserve the unrelated
 local nbproject/project.properties edits.
 

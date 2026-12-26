@@ -20,6 +20,19 @@
 
 ## Implementation and validation
 
+- Include image consistency and FPS in every development report. Put
+  before and after results directly in the reply and the readable report,
+  including old, new off and new on for switches. If inapplicable or
+  blocked, explain why and what remains untested. Keep SDK build ownership
+  unchanged. Use isolated tests where possible.
+- For rendering changes run TestSDFGI, TestSDFGI2, TestScene5 (ship) and
+  JungleFoliage serially under matched settings and paths. Compare still,
+  moving and rotating-light frames. Report pixel differences, flicker,
+  difference views and raw data. Reuse verified baseline artifacts with
+  incremental changes by default. Verify class and shader origins and
+  isolate fresh outputs. Separate warmed FPS from readbacks and profiling.
+  Distinguish CPU submission, GPU rendering and window presentation.
+
 - The user owns SDK builds. Do not export/build/package/install/launch the SDK unless explicitly requested. Use targeted compilation or isolated diagnostic programs for verification; do not replace installed SDK modules.
 - Keep rendering feature switches in the engine's checked-in .j3md and GLSL
   sources. Do not generate or patch built-in shaders in SDK packaging or
