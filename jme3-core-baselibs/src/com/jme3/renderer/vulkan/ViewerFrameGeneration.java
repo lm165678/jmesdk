@@ -16,17 +16,13 @@ import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
-import java.nio.IntBuffer;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VK;
 import org.lwjgl.vulkan.VK10;
 import org.lwjgl.vulkan.VK13;
-import org.lwjgl.vulkan.VkInstance;
-import org.lwjgl.vulkan.VkPhysicalDevice;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 
 /**
@@ -68,35 +64,32 @@ public final class ViewerFrameGeneration implements SceneProcessor, AutoCloseabl
     private long generated;
     private long presented;
 
-    /** Consult the existing offscreen device before opening a fresh viewer.
-     * The surface can select a different GPU, so check every candidate. */
+    /** Prefer 1.3 on the selected GPU even when another installed adapter is older.
+     * Check the actual presentation device separately once the surface is open. */
     public static boolean supportsVulkan13(Renderer renderer) {
         if (VK.getInstanceVersionSupported() < VK13.VK_API_VERSION_1_3) {
             return false;
         }
         boolean[] supported = {false};
         VulkanNativeCompute.adapter(renderer).resolveTexture(false, (device, resolve) -> {
-            VkInstance instance = device.nativeDevice().getPhysicalDevice().getInstance();
             try (MemoryStack stack = MemoryStack.stackPush()) {
-                IntBuffer count = stack.callocInt(1);
-                if (VK10.vkEnumeratePhysicalDevices(instance, count, null) != VK10.VK_SUCCESS || count.get(0) == 0) {
-                    return;
-                }
-                PointerBuffer devices = stack.mallocPointer(count.get(0));
-                if (VK10.vkEnumeratePhysicalDevices(instance, count, devices) != VK10.VK_SUCCESS) {
-                    return;
-                }
                 VkPhysicalDeviceProperties props = VkPhysicalDeviceProperties.malloc(stack);
-                for (int i = 0; i < count.get(0); i++) {
-                    VK10.vkGetPhysicalDeviceProperties(new VkPhysicalDevice(devices.get(i), instance), props);
-                    if (props.apiVersion() < VK13.VK_API_VERSION_1_3) {
-                        return;
-                    }
-                }
-                supported[0] = true;
+                VK10.vkGetPhysicalDeviceProperties(device.nativeDevice().getPhysicalDevice(), props);
+                supported[0] = props.apiVersion() >= VK13.VK_API_VERSION_1_3;
             }
         });
         return supported[0];
+    }
+
+    /** Check the live device after the panel has replaced its offscreen renderer.
+     * The frame cap and other mutable AppSettings do not describe device capabilities. */
+    public static boolean hasVulkan13Device(Renderer renderer) {
+        boolean[] available = {false};
+        VulkanNativeCompute.adapter(renderer).resolveTexture(false, (driver, resolve) -> {
+            var device = driver.nativeDevice();
+            available[0] = device.getCapabilitiesInstance().Vulkan13 && device.getCapabilities().Vulkan13;
+        });
+        return available[0];
     }
 
     public ViewerFrameGeneration(ViewPort scene, UpscalingPass pass) {

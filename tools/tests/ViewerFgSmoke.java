@@ -36,11 +36,12 @@ import java.util.concurrent.TimeUnit;
  * dependencies on the classpath. Run each configuration in its own process.
  * <pre>{@code
  * // 第一步：在支持 FSR3 的 Vulkan 设备上运行，检查插帧、缩放和恢复。
- * java --enable-native-access=ALL-UNNAMED -Djme.sdk.previewRGI=Vulkan -Djme.sdk.previewVulkan=1.3 com.jme3.gde.core.scene.ViewerFgSmoke
+ * java --enable-native-access=ALL-UNNAMED -Djme.sdk.previewRGI=Vulkan com.jme3.gde.core.scene.ViewerFgSmoke
  * // 第二步：切到 OpenGL，检查面板继续呈现且不会插帧。
  * java --enable-native-access=ALL-UNNAMED -Djme.sdk.previewRGI=OpenGL com.jme3.gde.core.scene.ViewerFgSmoke
  * }</pre>
- * Use -Dtest.noFg=true for a disabled baseline or -Dtest.repaint=true to check
+ * Use -Djme.sdk.previewVulkan=1.0 to test an explicit lower version,
+ * -Dtest.noFg=true for a disabled baseline or -Dtest.repaint=true to check
  * readback mode. Panel acknowledgments measure completed panel updates. The
  * separate generation counters count Vulkan presents, not monitor scanout.
  */
@@ -77,6 +78,8 @@ public final class ViewerFgSmoke implements SystemListener {
     private long presentedAtStart;
     private Frame window;
     private PreviewPanelsContext context;
+    private AppSettings applicationSettings;
+    private int viewerVersion;
     private AwtPanel panel;
     private RenderManager manager;
     private AssetManager assets;
@@ -100,6 +103,7 @@ public final class ViewerFgSmoke implements SystemListener {
         settings.setRgiBypass(true);
         settings.setRenderer(PreviewPanelsContext.previewRenderer());
         settings.setCustomRenderer(PreviewPanelsContext.class);
+        test.applicationSettings = settings;
         test.context = (PreviewPanelsContext) JmeSystem.newContext(settings, JmeContext.Type.OffscreenSurface);
         EventQueue.invokeAndWait(() -> {
             test.panel = test.context.createPanel(test.repaint ? PaintMode.Repaint : PaintMode.Accelerated, true);
@@ -134,9 +138,17 @@ public final class ViewerFgSmoke implements SystemListener {
     public void initialize() {
         manager = new RenderManager(context.getRenderer());
         manager.setTimer(context.getTimer());
+        // The SDK may apply the toolbar settings before the first scene opens.
+        if (vulkan) {
+            context.setSettings(applicationSettings);
+        }
         boolean nativeViewer = context.openViewer(panel, manager, false);
         require(!vulkan || nativeViewer, "Vulkan did not open the native viewer");
         int version = context.getSettings().getVulkanApiVersion();
+        viewerVersion = version;
+        if (vulkan && System.getProperty("jme.sdk.previewVulkan") == null) {
+            require(version >= ((1 << 22) | (3 << 12)), "Expected automatic Vulkan 1.3 on this test GPU");
+        }
         eligible = vulkan && !repaint && version >= ((1 << 22) | (3 << 12));
         System.out.printf("backend=%s version=0x%x repaint=%s eligible=%s%n",
                 PreviewRgi.active(), version, repaint, eligible);
@@ -227,6 +239,13 @@ public final class ViewerFgSmoke implements SystemListener {
         }
         stage = Stage.values()[stage.ordinal() + 1];
         stable = 0;
+        if (vulkan && (stage == Stage.REQUEST || stage == Stage.SECOND_REQUEST)) {
+            applicationSettings.setFrameRate(stage == Stage.REQUEST ? 120 : 60);
+            context.setSettings(applicationSettings);
+            context.applyVulkanFrameLimit();
+            require(context.getSettings().getVulkanApiVersion() == viewerVersion,
+                    "Changing the frame cap reset the negotiated Vulkan version");
+        }
         if (stage == Stage.RESIZED) {
             EventQueue.invokeLater(() -> window.setSize(FINAL_WIDTH, FINAL_HEIGHT));
         } else if (stage == Stage.SRGB_OFF || stage == Stage.SRGB_ON) {

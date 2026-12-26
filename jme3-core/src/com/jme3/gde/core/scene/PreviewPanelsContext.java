@@ -42,6 +42,10 @@ import java.util.Map;
  * }</pre>
  */
 public final class PreviewPanelsContext extends AwtPanelsContext {
+    // The toolbar reapplies the original application settings when changing the frame cap.
+    // Keep the negotiated renderer until the main viewer releases its device.
+    private volatile String viewerRenderer;
+
     public PreviewPanelsContext() {
         mouseInput = new PreviewMouseInput();
     }
@@ -58,7 +62,7 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
         try {
             super.create(waitFor);
         } finally {
-            settings.setRenderer(renderer);
+            settings.setRenderer(viewerRenderer != null ? viewerRenderer : renderer);
         }
     }
 
@@ -91,12 +95,18 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
         viewer.closed = true;
         viewer.resources = null;
         viewer.nativeFrame = false;
-        if (viewer.negotiated) {
-            viewer.host().getSettings().putInteger("VulkanApiVersion", 1 << 22);
-            settings.setRenderer(AppSettings.VULKAN_10);
-            viewer.negotiated = false;
-        }
+        viewer.vulkan13 = false;
+        viewerRenderer = null;
+        applyVulkanRenderer(previewRenderer());
         return viewer.host().closeViewer(manager);
+    }
+
+    private void applyVulkanRenderer(String renderer) {
+        // AppSettings.getVulkanApiVersion() gives a Vulkan-* renderer name precedence
+        // over the integer used by custom contexts. Keep both forms consistent.
+        settings.setRenderer(renderer);
+        settings.putInteger("VulkanApiVersion", settings.getVulkanApiVersion());
+        actualContext.setSettings(settings);
     }
 
     // Render thread. Secondary panels, readback and OpenGL never bind the FSR3 callback.
@@ -159,7 +169,7 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
         private volatile boolean nativeFrame;
         private PreviewVulkanTargets resources;
         private ViewerFrameGeneration frames;
-        private boolean negotiated;
+        private boolean vulkan13;
         private boolean readback;
 
         ViewerPanel(PaintMode paintMode, boolean srgb, int bitsPerPixel) {
@@ -172,14 +182,13 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
         }
 
         private boolean attachViewer(RenderManager manager) {
-            if (System.getProperty("jme.sdk.previewVulkan") == null
-                    && ViewerFrameGeneration.supportsVulkan13(manager.getRenderer())) {
-                negotiated = true;
-                settings.setRenderer(AppSettings.VULKAN_13);
-                host().getSettings().putInteger("VulkanApiVersion", settings.getVulkanApiVersion());
-            }
+            viewerRenderer = System.getProperty("jme.sdk.previewVulkan") == null
+                    && ViewerFrameGeneration.supportsVulkan13(manager.getRenderer())
+                    ? AppSettings.VULKAN_13 : previewRenderer();
+            applyVulkanRenderer(viewerRenderer);
             boolean changed = host().openViewer(manager, this, getNativePeerRevision());
-            readback = false;
+            readback = !changed;
+            vulkan13 = changed && ViewerFrameGeneration.hasVulkan13Device(manager.getRenderer());
             resources = PreviewVulkanTargets.open(manager.getRenderer());
             return changed;
         }
@@ -191,7 +200,7 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
             if (!open || !isShowing()) {
                 return 6;
             }
-            if (host().getSettings().getVulkanApiVersion() < ((1 << 22) | (3 << 12))) {
+            if (!vulkan13) {
                 return 3;
             }
             return isShaderSrgbOutput() ? 0 : 5;
@@ -306,6 +315,6 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
 
     @Override
     protected String selectRenderer(AppSettings settings) {
-        return previewRenderer();
+        return viewerRenderer != null ? viewerRenderer : previewRenderer();
     }
 }

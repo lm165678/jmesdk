@@ -38,8 +38,9 @@ the default and retains the existing version selection: 4.3 on Windows/Linux,
 
 `-J-Djme.sdk.previewRGI=OpenGL` or `Vulkan` overrides the saved preference and
 disables the selector for that process. The offscreen Vulkan context defaults
-to API 1.0. The native 3D Viewer requests 1.3 when the loader and all candidate
-GPUs support it. Use `-J-Djme.sdk.previewVulkan=1.0` through `1.4` to pin both.
+to API 1.0. The native 3D Viewer prefers 1.3 when the loader and selected GPU
+support it. Frame limit changes preserve the negotiated API. Use
+`-J-Djme.sdk.previewVulkan=1.0` through `1.4` to pin both contexts.
 Unsupported versions fail explicitly. Select OpenGL and restart, or use the
 OpenGL process override, to restore the original backend.
 

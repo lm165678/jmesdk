@@ -4,8 +4,8 @@ import com.jme3.gde.core.scene.SceneApplication;
 import com.jme3.gde.core.util.EditorMessages;
 import com.jme3.gde.core.util.InspectorColumns;
 import com.jme3.post.WorldSettings.DisplayOutput;
+import java.text.MessageFormat;
 import javax.swing.*;
-import org.openide.util.NbBundle;
 
 /**
  * Scene settings controls; updates are serialized with the scene root WorldSettings.
@@ -133,11 +133,7 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         });
         inputs.put("FrameGeneration", frameGeneration);
         defaults.put("FrameGeneration", 0d);
-        JLabel frameLabel = new JLabel(frameText("Label"));
-        frameLabel.setLabelFor(frameGeneration);
-        frameLabel.setToolTipText(frameText("Tip"));
-        upscaling.add(frameLabel);
-        upscaling.add(frameGeneration);
+        row(upscaling, "FrameGeneration", frameGeneration);
         frameGeneration.addActionListener(event -> send("FrameGeneration", frameGeneration.isSelected() ? 1 : 0));
         number(upscaling, "UpscalingScale", 2d / 3d, .25, 1, .01);
         number(upscaling, "UpscalingSharpness", .2, 0, 1, .05);
@@ -333,8 +329,8 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         upscaleMode.setModel(model);
     }
 
-    private static String frameText(String key, Object... args) {
-        return NbBundle.getMessage(EditorPostProcessingPanel.class, "FrameGeneration." + key, args);
+    private static String frameText(String key) {
+        return EditorMessages.text("PostFrameGeneration" + key);
     }
 
     // Only the checkbox is saved. Its caption reports the live state of the active viewport.
@@ -363,7 +359,8 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         } else if (!requested) {
             status = frameText("Off");
         } else if (frameStatus.getOrDefault("FrameGenerationActive", 0d) != 0) {
-            status = frameText("Active", frameStatus.getOrDefault("FrameGenerationGenerated", 0d).longValue(),
+            status = MessageFormat.format(frameText("Active"),
+                    frameStatus.getOrDefault("FrameGenerationGenerated", 0d).longValue(),
                     frameStatus.getOrDefault("FrameGenerationPresented", 0d).longValue());
         } else {
             status = frameText("Starting");
