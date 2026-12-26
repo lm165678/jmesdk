@@ -1,3 +1,20 @@
+## 2026-12-27 RayFlux distance transition controls
+
+Pair SDK `7443498c0e89` with engine `3e9cc299227e`. The project Render
+panel and scene RayFlux overrides expose Smooth distance transition
+(`sdfgi.smoothDistanceTransition`, default off). Select independent GPU
+distance fields and Open boundary. An active CPU far field keeps its
+existing sampling. The scene can explicitly disable the project preference
+or inherit it again. The ordinary motion fade is independent.
+
+Isolated compilation and SdfGiSettingsSmoke, SdfGiSceneSettingsSmoke,
+SdfGiScenePreviewSmoke and RenderPropertiesSmoke passed in en-US and
+zh-CN. These cover preferences, J3O reload, overrides, undo and preview
+state. The engine's docs/RayFlux-Smooth-Distance.md records separate
+Vulkan image and performance tests. Full IDE acceptance remains open.
+No SDK build, export, installation, launch or push. Preserve the unrelated
+local nbproject/project.properties edits.
+
 ## 2026-12-26 Viewer Vulkan version and FSR3 inspector correction
 
 Pair SDK `c90758f76341` with unchanged engine `41f6577e828b`. SDK build and
