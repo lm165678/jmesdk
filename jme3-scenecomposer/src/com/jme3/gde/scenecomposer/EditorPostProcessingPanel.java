@@ -16,8 +16,9 @@ import javax.swing.*;
  * 默认 GBufferPass，选择 Separate Pass 单独绘制不透明物体速度，切回可恢复。
  * 保存 J3O 会记住时序重建方式共用的选择。
  * 第一步：选择 OpenGL 或 Vulkan，重启 SDK 后展开 Post processing 的 Upscaling。
- * 第二步：在支持的设备上选择 SGSR2 或 Vulkan FSR3，调整内部渲染比例。SGSR2 不使用 RCAS 锐化。
- * 第三步：保存 J3O。不支持的预览环境只会暂停超分，选择 Off 恢复原生分辨率。
+ * 第二步：选择 SGSR2 或 Vulkan FSR3/FSR4，调整内部渲染比例。SGSR2 不使用 RCAS 锐化。
+ * 第三步：FSR4 需要 Vulkan 1.2 或更高版本及可用的 ML 后端。不可用时该项置灰，已保存的 FSR4 暂停预览。
+ * 第四步：保存 J3O 保留已选模式。选择 Off 恢复原生分辨率。
  * 第一步：在 Exposure 中启用滤镜。旧场景缺少此项时默认开启。
  * 第二步：选择自动测光或关闭自动测光后手动调整 EV。关闭滤镜会保留测光设置。
  */
@@ -34,7 +35,16 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
     });
     private boolean postProcessingSupported = true;
     private boolean upscalingSupported = true;
-    private final JComboBox<UpscaleMode> upscaleMode = new JComboBox<>();
+    private final JComboBox<UpscaleMode> upscaleMode = new JComboBox<>() {
+        @Override
+        public void setSelectedItem(Object item) {
+            // Reject both mouse and keyboard selections before they can mark the scene dirty.
+            if (item instanceof UpscaleMode mode && !mode.available()) {
+                return;
+            }
+            super.setSelectedItem(item);
+        }
+    };
     private boolean separateLegacyTaaVelocity;
     private final JComboBox<String> opaqueVelocityPass = new JComboBox<>(new String[]{
         EditorMessages.text("PostOpaqueVelocityPassBase"),
@@ -94,6 +104,16 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         });
         stack.add(global);
         JPanel upscaling = section(stack, "Upscaling");
+        upscaleMode.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public java.awt.Component getListCellRendererComponent(JList<?> list, Object value,
+                    int index, boolean selected, boolean focus) {
+                boolean available = !(value instanceof UpscaleMode mode) || mode.available();
+                super.getListCellRendererComponent(list, value, index, selected && available, focus && available);
+                setEnabled(available && list.isEnabled());
+                return this;
+            }
+        });
         loadUpscaling(java.util.Map.of());
         inputs.put("Upscaling", upscaleMode);
         defaults.put("Upscaling", 0d);
@@ -284,11 +304,12 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
                 new UpscaleMode(1, "FSR1", true),
                 new UpscaleMode(2, "FSR2", true),
                 new UpscaleMode(3, "FSR3 (Vulkan)", values.getOrDefault("Fsr3Supported", 0d) != 0),
-                new UpscaleMode(4, "SGSR2", values.getOrDefault("Sgsr2Supported", 0d) != 0))) {
-            if (mode.available()) {
+                new UpscaleMode(4, "SGSR2", values.getOrDefault("Sgsr2Supported", 0d) != 0),
+                new UpscaleMode(5, "FSR4 (Vulkan)", values.getOrDefault("Fsr4Supported", 0d) != 0))) {
+            if (mode.available() || mode.id() == 5) {
                 model.addElement(mode);
             }
-            // Preserve an unavailable saved selection without offering it in the menu.
+            // Restore the saved ID even if this device cannot currently preview it.
             if (mode.id() == saved) {
                 model.setSelectedItem(mode);
             }

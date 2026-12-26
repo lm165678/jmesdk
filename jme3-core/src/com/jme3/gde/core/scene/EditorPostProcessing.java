@@ -9,7 +9,10 @@ import com.jme3.renderer.deferred.ScreenSpaceShadowFilter;
 import com.jme3.math.Vector3f;
 import com.jme3.texture.Image;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.rgi.RGIInterface;
+import com.jme3.renderer.rgi.RGIRenderer;
 import com.jme3.renderer.upscaling.TemporalUpscalingBackend;
+import java.lang.ref.WeakReference;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.ServiceConfigurationError;
@@ -48,7 +51,8 @@ import java.util.logging.Logger;
  * 这两项随 WorldSettings 保存。新场景的 Game display output 默认选择 SDR。
  * 选择 HDR (scRGB) 可在兼容的 Windows 3DViewer 中预览，游戏输出保存到 WorldSettings。
  * 新链支持曲线选择、饱和度、对比度和 RGB Gain，最后由呈现阶段编码一次。
- * Upscaling 默认 Off。FSR1 保留前置抗锯齿，FSR2、Vulkan FSR3 和 SGSR2 自动旁路 TAA/FXAA。
+ * Upscaling 默认 Off。FSR1 保留前置抗锯齿，FSR2、Vulkan FSR3/FSR4 和 SGSR2 自动旁路 TAA/FXAA。
+ * FSR4 需要 Vulkan 1.2 以上及可用的 ML 后端。不满足条件时该项显示为灰色，保留场景选择。
  * 不支持时只暂停预览，保留场景的算法编号。关闭超分后恢复原选择。
  * 超分配置随 FPP 写入 WorldSettings，标准游戏挂载场景后恢复；需要配套 LWJGL3 引擎。
  * LWJGL3 和 Vulkan 的 SimpleApplication 窗口在场景挂载后使用已保存的两项设置。
@@ -69,6 +73,7 @@ final class EditorPostProcessing {
     // Older engine exports only define FSR1 and FSR2.
     private static final UpscalingPass.Algorithm FSR3 = optionalAlgorithm("FSR3");
     private static final UpscalingPass.Algorithm SGSR2 = optionalAlgorithm("SGSR2");
+    private static final UpscalingPass.Algorithm FSR4 = optionalAlgorithm("FSR4");
     private final SceneApplication app;
     private final Map<String, Double> options = new LinkedHashMap<>();
     private SceneRequest owner;
@@ -93,6 +98,8 @@ final class EditorPostProcessing {
     private boolean supported = true;
     private boolean upscalingSupported = true;
     private Boolean fsr3Supported;
+    private WeakReference<RGIInterface> fsr4Device = new WeakReference<>(null);
+    private boolean fsr4Supported;
     private boolean sgsr2Supported;
     private Filter.CaptureSuspension unavailableUpscaling;
     private DisplayOutput gameDisplayOutput = DisplayOutput.Sdr;
@@ -151,23 +158,39 @@ final class EditorPostProcessing {
             return false;
         }
         if (fsr3Supported == null) {
-            fsr3Supported = findFsr3Provider();
+            fsr3Supported = findVulkanProvider(FSR3);
         }
         return fsr3Supported;
     }
 
-    private boolean findFsr3Provider() {
+    private boolean supportsFsr4() {
+        if (FSR4 == null || !supported || !upscalingSupported || app == null
+                || PreviewRgi.active() != PreviewRgi.Backend.Vulkan
+                || !(app.getRenderer() instanceof RGIRenderer renderer)
+                || app.getContext().getSettings().getVulkanApiVersion() < ((1 << 22) | (2 << 12))) {
+            return false;
+        }
+        // PanelRenderer keeps its facade when replacing the Vulkan device.
+        RGIInterface device = renderer.getRGI();
+        if (fsr4Device.get() != device) {
+            fsr4Supported = findVulkanProvider(FSR4);
+            fsr4Device = new WeakReference<>(device);
+        }
+        return fsr4Supported;
+    }
+
+    private boolean findVulkanProvider(UpscalingPass.Algorithm algorithm) {
         try {
             for (TemporalUpscalingBackend backend : ServiceLoader.load(TemporalUpscalingBackend.class)) {
                 try (backend) {
-                    if (FSR3.name().equals(backend.getAlgorithmId()) && backend.supports(app.getRenderer())) {
+                    if (algorithm.name().equals(backend.getAlgorithmId()) && backend.supports(app.getRenderer())) {
                         return true;
                     }
                 }
             }
-        } catch (ServiceConfigurationError | LinkageError error) {
+        } catch (ServiceConfigurationError | LinkageError | RuntimeException error) {
             Logger.getLogger(EditorPostProcessing.class.getName()).log(Level.WARNING,
-                    "FSR3 preview provider unavailable", error);
+                    algorithm + " preview provider unavailable", error);
         }
         return false;
     }
@@ -179,6 +202,7 @@ final class EditorPostProcessing {
             case 2 -> UpscalingPass.Algorithm.FSR2;
             case 3 -> FSR3;
             case 4 -> SGSR2;
+            case 5 -> FSR4;
             default -> null;
         };
         if (algorithm != null) {
@@ -186,7 +210,12 @@ final class EditorPostProcessing {
         }
         // Suspend only the preview. WorldSettings serializes the user's enabled preference.
         boolean active = mode != 0 && algorithm != null;
-        boolean available = upscalingSupported && (mode != 3 || supportsFsr3()) && (mode != 4 || sgsr2Supported);
+        boolean available = upscalingSupported && switch (mode) {
+            case 3 -> supportsFsr3();
+            case 4 -> sgsr2Supported;
+            case 5 -> supportsFsr4();
+            default -> true;
+        };
         if (active && !available) {
             if (unavailableUpscaling == null) {
                 unavailableUpscaling = upscale.suspendForCapture();
@@ -492,6 +521,7 @@ final class EditorPostProcessing {
         snapshot.put("PostProcessingSupported", supported ? 1d : 0d);
         snapshot.put("Fsr3Supported", supportsFsr3() ? 1d : 0d);
         snapshot.put("Sgsr2Supported", sgsr2Supported ? 1d : 0d);
+        snapshot.put("Fsr4Supported", supportsFsr4() ? 1d : 0d);
         snapshot.put("GameDisplayOutput", gameDisplayOutput == DisplayOutput.Hdr ? 2d
                 : gameDisplayOutput == DisplayOutput.Sdr ? 1d : 0d);
         return snapshot;
