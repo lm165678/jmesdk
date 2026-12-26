@@ -167,7 +167,12 @@ public final class ViewerFrameGeneration implements SceneProcessor, AutoCloseabl
             try {
                 allocate(renderer, width, height, outWidth, outHeight);
             } catch (RuntimeException | LinkageError unavailable) {
-                failure = unavailable instanceof UnsupportedOperationException || unavailable instanceof LinkageError ? 4 : 7;
+                // A missing Java dependency does not establish GPU or native library support.
+                if (unavailable instanceof NoClassDefFoundError) {
+                    failure = 9;
+                } else {
+                    failure = unavailable instanceof UnsupportedOperationException || unavailable instanceof LinkageError ? 4 : 7;
+                }
                 LOG.log(Level.WARNING, "Cannot initialize FSR3 frame generation in the viewer", unavailable);
                 release();
                 return;

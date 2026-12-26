@@ -352,7 +352,7 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
             status = frameText("EnableFpp");
         } else if (legacy) {
             status = frameText("Legacy");
-        } else if (reason >= 1 && reason <= 8) {
+        } else if (reason >= 1 && reason <= 9) {
             status = frameText("Reason" + reason);
         } else if (!available || !supported) {
             status = frameText("Reason5");

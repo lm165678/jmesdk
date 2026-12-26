@@ -1,3 +1,47 @@
+## 2026-12-27 FSR3 viewer callback visibility in NetBeans
+
+Pair this SDK change with the existing engine export `ca1fa5d4f353`.
+The user-built IDE reached Fsr3FrameLibrary.createResolver on Vulkan, then
+failed with NoClassDefFoundError for org.lwjgl.system.ffm.UpcallBinder.
+LWJGL 3.4.3 provides the class under META-INF/versions/25. The previous
+SDK module generator skipped it, while the earlier flat-classpath smoke
+test could see it. createBaseXml now reads the JDK's multi-release view
+of external JARs and tracks the Java feature version. With these 93 JARs
+the only new exports are org.lwjgl.system.ffm and its mapping subpackage.
+Missing Java classes now report SDK class loading failed (reason 9).
+
+Run tools/tests/ViewerFgModuleSmoke.java using the two SDK module JARs
+as arguments after the next user build. The test uses the NetBeans
+module system without starting the IDE. The current packaged manifest
+reproduced the failure. An isolated metadata fixture using the new Groovy
+scan passed both module resolution and a DeviceProc native callback.
+The isolated AWT viewer passed Vulkan 1.3 enable, resize, sRGB suspend,
+restore, re-enable and OpenGL fallback. Deliberately hiding the package
+with the new bridge reproduced reason 9. English and Chinese locale
+checks resolved the English status text.
+
+Windows RTX 5080, 600 x 400 moving box and fixed HUD, FSR3 at 2/3 scale.
+Independent uncapped AWT runs measured 360 panel acknowledgements after
+warmup. Readbacks followed timing. These rates include panel waits.
+
+| Configuration | Original FPS | Generated | Paired presents |
+|---|---:|---:|---:|
+| Previous exports, FG requested, failed | 251.76 | 0 | Inactive |
+| Corrected exports, FG off | 256.08 | 0 | Inactive |
+| Corrected exports, FG on | 200.08 | 360 | 720 (400.15/s) |
+
+Three matched original frames had zero differing RGB pixels in all
+three configurations. Red object centroid X was 311.59, 314.48, 317.60
+px for real, intermediate and real. The 440-pixel HUD stayed in place
+and was absent from the clean input. These are single-run throughput
+samples, not monitor scanout or a GPU-only benchmark. CPU submission
+and GPU work were not timed separately. Logs and raw captures are under
+`build/fg-module-check-1227` on this machine. The lwjgl3-awt 3.4.2 versus
+LWJGL 3.4.3 warning persists. The fix changes package exports and the
+failure label only. No renderer, scene, engine or VulkanDrv changes.
+No SDK build, export, installation, launch or push. User rebuild and
+full Scene Composer acceptance remain outstanding.
+
 ## 2026-12-27 RayFlux distance transition controls and new validation policy
 
 Pair SDK `7443498c0e89` with engine `3e9cc299227e`. The project Render

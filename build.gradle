@@ -2,6 +2,7 @@
 import groovy.xml.MarkupBuilder
 import org.gradle.nativeplatform.platform.internal.DefaultNativePlatform
 
+import java.util.jar.JarFile
 import java.util.zip.ZipFile
 
 plugins {
@@ -306,17 +307,16 @@ tasks.register('createBaseXml') {
             }
         }
 
-        // collect library packages
-        def extPackages = []
+        // LWJGL's callback binder lives only in the JDK 25 view of its multi-release
+        // JAR. A callback defined in baselibs must see that package through NetBeans.
+        def extPackages = new LinkedHashSet<String>()
         externalJarFiles.each { jarFile ->
-            ZipFile file = new ZipFile(jarFile)
-            file.entries().each { entry ->
-                if (!entry.name.startsWith('META-INF') && entry.name.endsWith('.class')) {
-                    // TODO: "/" works on windows?
-                    def pathPart = entry.name.substring(0, Math.max(0, entry.name.lastIndexOf('/')))
-                    def classPath = pathPart.replace('/', '.');
-                    if (!classPath.empty && !extPackages.contains(classPath)) {
-                        extPackages.add(classPath)
+            new JarFile(jarFile, false, ZipFile.OPEN_READ, Runtime.version()).withCloseable { library ->
+                library.versionedStream().forEach { entry ->
+                    String name = entry.name
+                    int slash = name.lastIndexOf('/')
+                    if (slash > 0 && name.endsWith('.class') && !name.startsWith('META-INF/')) {
+                        extPackages.add(name.substring(0, slash).replace('/', '.'))
                     }
                 }
             }
@@ -390,6 +390,7 @@ tasks.register('createBaseXml') {
     }
 }
 createBaseXml.inputs.files configurations.corelibs.resolve()
+createBaseXml.inputs.property('multiReleaseJavaVersion', Runtime.version().feature())
 createBaseXml.outputs.file "jme3-core-baselibs/nbproject/project.xml"
 createBaseXml.outputs.file "jme3-core-libraries/nbproject/project.xml"
 
