@@ -30,11 +30,14 @@ public final class SdfGiSettingsSmoke {
         DesktopAssetManager assets = new DesktopAssetManager(false);
         assets.registerLocator(root.toString(), FileLocator.class);
         check(SDFGISettings.load(assets, true).isShaderVoxelization(), "SDK missing-key preference");
+        check(!SDFGISettings.load(assets, true).isSmoothDistanceTransition(), "Legacy project must keep distance sampling");
         check(!SDFGISettings.load(assets).isShaderVoxelization(), "Application compatibility default");
         Properties updated = ProjectAssetProperties.properties(file);
         SwingUtilities.invokeAndWait(() -> edit(updated));
         ProjectAssetProperties.publish(file, updated);
         SDFGISettings settings = SDFGISettings.load(assets);
+        check(settings.isSmoothDistanceTransition() && SDFGISettings.load(assets, true).isSmoothDistanceTransition(),
+                "Game and viewer lost the saved distance transition");
         check(!SDFGISettings.load(assets, true).isShaderVoxelization(), "Saved CPU mode ignored by preview");
         check(settings.isEnabled() && settings.isHalfResolution() && settings.getMaxTraceSteps() == 73
                 && settings.isGpuDistanceField() && settings.isSurfaceCards()
@@ -165,11 +168,20 @@ public final class SdfGiSettingsSmoke {
         autoSteps.doClick();
         check(fields.snapshot().getMaxTraceSteps() == 73, "Lost manual steps");
         JCheckBox boundary = options.get("openBoundary");
+        JCheckBox transition = options.get("smoothDistanceTransition");
+        check(!transition.isEnabled() && !transition.isSelected(), "Closed boundary permits a transition");
         check(!boundary.isSelected() && boundary.isEnabled(), "Conservative boundary by default");
         boundary.doClick();
+        check(transition.isEnabled(), "Independent open field should allow a distance transition");
+        transition.doClick(0);
         fields.load(fields.snapshot());
         check(boundary.isSelected() && fields.snapshot().isOpenBoundary(), "Open boundary lost on reload");
+        check(transition.isSelected() && fields.snapshot().isSmoothDistanceTransition(), "Lost distance preference");
+        options.get("gpuDistanceField").doClick(0);
+        check(!transition.isEnabled() && transition.isSelected(), "CPU field lost the distance preference");
+        options.get("gpuDistanceField").doClick(0);
         boundary.doClick();
+        check(!transition.isEnabled() && transition.isSelected(), "Closed boundary lost the distance preference");
         JCheckBox unified = options.get("unifiedSkySH");
         boolean wasUnified = unified.isSelected();
         check(!match.isSelected() && match.isEnabled() == wasUnified, "Matching requires unified sky");
@@ -240,6 +252,9 @@ public final class SdfGiSettingsSmoke {
         check(shared.isEnabled(), "Sharing is unavailable for mesh surfaces");
         shared.doClick();
         check(!pitch.isEnabled() && !grid.isEnabled(), "Shared grids must keep their fixed layout");
+        boundary.doClick(0);
+        check(!transition.isEnabled() && transition.isSelected(), "Shared field should suspend distance blending");
+        boundary.doClick(0);
         options.get("surfaceCards").doClick();
         check(shared.isEnabled() && shared.isSelected(), "Card switch affected sharing");
         for (String required : new String[]{"gpuDistanceField", "voxelOcclusion"}) {

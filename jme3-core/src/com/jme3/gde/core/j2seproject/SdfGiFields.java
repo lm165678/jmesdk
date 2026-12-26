@@ -48,6 +48,8 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * 大世界使用独立代理时，在 World index 填相对资源键并设定 CPU 预算。普通场景留空。
  * 第三步：Apply 后在 3DViewer 选择 Lit，打开 Visualize → RayFlux 查看。
  * 室外可勾选“开放距离场边界”并应用。场外遮挡可能漏光，取消后恢复默认保守判定。
+ * 需要平滑远处的 GI 时，启用 GPU 近场、关闭共享体素化和 CPU 远场，再勾选“平滑距离过渡”并 Apply。
+ * 默认关闭。取消勾选并应用可恢复原采样方式，移动时的 0.5 秒渐变不受影响。
  * 第四步：选择关闭并应用可关闭功能。Restore defaults 只重置本组，应用后保存。
  * </pre>
  */
@@ -63,6 +65,7 @@ final class SdfGiFields extends JPanel {
     // 第三步：取消勾选可恢复全量更新。场景覆盖也可取消左侧勾选，恢复项目设置。
     private final JCheckBox incrementalTransforms = option("incrementalTransforms", 0, 24);
     private final JCheckBox openBoundary = option("openBoundary", 2, 23);
+    private final JCheckBox smoothDistanceTransition = option("smoothDistanceTransition", 2, 26);
     private final JCheckBox automaticTraceSteps = option("automaticTraceSteps", 0, 26);
     private final JComboBox<String> nearBudgetPolicy = field("nearBudgetPolicy", 0, 21, policyChoice());
     private final JTextField voxelLodBias = field("voxelLodBias", 2, 21);
@@ -163,6 +166,7 @@ final class SdfGiFields extends JPanel {
         visibilityGridSize.addActionListener(event -> updateOptions());
         automaticVoxelLod.addActionListener(event -> updateOptions());
         automaticTraceSteps.addActionListener(event -> updateOptions());
+        openBoundary.addActionListener(event -> updateOptions());
         gpuDistanceField.addActionListener(event -> updateOptions());
         voxelOcclusion.addActionListener(event -> updateOptions());
         sharedVoxelization.addActionListener(event -> updateOptions());
@@ -343,6 +347,8 @@ final class SdfGiFields extends JPanel {
         boolean shared = sharedVoxelization.isEnabled() && sharedVoxelization.isSelected();
         minCellSize.setEnabled(mode.isEnabled() && !shared);
         gpuGridSize.setEnabled(minCellSize.isEnabled() && gpuDistanceField.isSelected());
+        // Only the renderer knows whether a requested CPU far field is actually in use.
+        smoothDistanceTransition.setEnabled(gpuGridSize.isEnabled() && openBoundary.isSelected());
         halfJumpFlood.setEnabled(gpuGridSize.isEnabled() && "128".equals(gpuGridSize.getSelectedItem()));
         halfVisibility.setEnabled(mode.isEnabled() && voxelOcclusion.isSelected()
                 && "128".equals(visibilityGridSize.getSelectedItem()));
@@ -440,6 +446,7 @@ final class SdfGiFields extends JPanel {
             unifiedSkySH.setSelected(settings.isUnifiedSkySH());
             matchSkyIntensity.setSelected(settings.isMatchSkyIntensity());
             openBoundary.setSelected(settings.isOpenBoundary());
+            smoothDistanceTransition.setSelected(settings.isSmoothDistanceTransition());
             automaticTraceSteps.setSelected(settings.isAutomaticTraceSteps());
             cachedBounces.setSelected(settings.isCachedBounces());
             bounceCount.setText(String.valueOf(settings.getBounceCount()));
@@ -482,6 +489,7 @@ final class SdfGiFields extends JPanel {
         settings.setUnifiedSkySH(unifiedSkySH.isSelected());
         settings.setMatchSkyIntensity(matchSkyIntensity.isSelected());
         settings.setOpenBoundary(openBoundary.isSelected());
+        settings.setSmoothDistanceTransition(smoothDistanceTransition.isSelected());
         settings.setAutomaticTraceSteps(automaticTraceSteps.isSelected());
         settings.setCachedBounces(cachedBounces.isSelected());
         read(bounceCount, value -> settings.setBounceCount(Integer.parseInt(value)));

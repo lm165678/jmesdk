@@ -24,17 +24,23 @@ public final class SdfGiScenePreviewSmoke {
         check(!preview.isRunning(), "Default scene unexpectedly active");
         project.setEnabled(true);
         project.setBaseProbeSpacing(2f);
+        project.setOpenBoundary(true);
+        project.setSmoothDistanceTransition(true);
         preview.configure(project);
         preview.sync(manager, view, true, false);
         SDFGIAppState active = manager.getState(SDFGIAppState.class);
         check(active.getEffectiveSettings().getBaseProbeSpacing() == 2f, "Project Apply ignored");
+        check(active.getEffectiveSettings().isSmoothDistanceTransition(), "Project transition ignored");
         WorldSettings world = new WorldSettings();
         root.addControl(world);
         Properties local = new Properties();
         local.setProperty("sdfgi.baseProbeSpacing", "0.5");
+        local.setProperty("sdfgi.smoothDistanceTransition", "false");
         world.setSdfGiOverrides(local);
         preview.sync(manager, view, true, false);
         check(active.getEffectiveSettings().getBaseProbeSpacing() == .5f, "Wrong scene spacing");
+        check(!active.getEffectiveSettings().isSmoothDistanceTransition()
+                && active.getEffectiveSettings().isOpenBoundary(), "Scene override changed boundary handling");
         project.setBaseProbeSpacing(4f);
         project.setRaysPerProbe(40);
         preview.configure(project);
@@ -44,10 +50,16 @@ public final class SdfGiScenePreviewSmoke {
         world.setEnabled(false);
         preview.sync(manager, view, true, false);
         check(active.getEffectiveSettings().getBaseProbeSpacing() == 4f, "Disabled world masked project spacing");
+        check(active.getEffectiveSettings().isSmoothDistanceTransition(), "Disabled world masked project transition");
         world.setEnabled(true);
         preview.sync(manager, view, true, false);
         check(active.getEffectiveSettings().getBaseProbeSpacing() == .5f,
                 "Re-enabling the same world failed to restore its spacing");
+        check(!active.getEffectiveSettings().isSmoothDistanceTransition(), "Re-enabled world lost explicit off");
+        local.remove("sdfgi.smoothDistanceTransition");
+        world.setSdfGiOverrides(local);
+        preview.sync(manager, view, true, false);
+        check(active.getEffectiveSettings().isSmoothDistanceTransition(), "Clearing scene switch lost inheritance");
         local.setProperty("sdfgi.enabled", "false");
         world.setSdfGiOverrides(local);
         preview.sync(manager, view, true, false);

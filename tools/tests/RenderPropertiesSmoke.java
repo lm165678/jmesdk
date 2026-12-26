@@ -40,6 +40,9 @@ public final class RenderPropertiesSmoke {
             Properties legacy = new Properties();
             legacy.setProperty("sdfgi.enabled", "true");
             check(new Settings(root, legacy).rayFluxSettings().isShaderVoxelization(), "Missing SDK default");
+            check(!fresh.rayFluxSettings().isSmoothDistanceTransition()
+                    && !new Settings(root, legacy).rayFluxSettings().isSmoothDistanceTransition(),
+                    "New and existing projects must opt in to distance transitions");
             Properties preset = new Properties();
             fresh.rayFluxSettings().writeTo(preset);
             Settings.merge(file, fresh.changes(preset).values());
@@ -59,13 +62,14 @@ public final class RenderPropertiesSmoke {
             Properties gi = new Properties();
             SDFGISettings updated = new SDFGISettings();
             updated.setEnabled(true);
+            updated.setSmoothDistanceTransition(true);
             updated.writeTo(gi);
             Settings depthChanges = saved.changes(depth);
             Settings giChanges = saved.changes(gi);
             Properties async = new Properties();
             async.setProperty(ProjectRenderSettings.VULKAN_ASYNC_COMPUTE, "true");
             Settings.merge(file, saved.changes(async).values());
-            check(giChanges.values().size() == 1, "Unedited SDFGI settings would be replaced");
+            check(giChanges.values().size() == 2, "Unedited SDFGI settings would be replaced");
             try (var pool = Executors.newFixedThreadPool(2)) {
                 var depthApply = pool.submit(() -> {
                     Settings.merge(file, depthChanges.values());
@@ -81,6 +85,8 @@ public final class RenderPropertiesSmoke {
             Properties result = ProjectAssetProperties.properties(file);
             check(ProjectRenderSettings.depthMode(result) == DepthPrePassMode.MaskedOnly, "Depth edit lost");
             check(SDFGISettings.fromProperties(result).isEnabled(), "SDFGI edit lost");
+            check(new Settings(root, result).rayFluxSettings().isSmoothDistanceTransition(),
+                    "Render page lost the transition edit");
             check("true".equals(result.getProperty(ProjectRenderSettings.VULKAN_ASYNC_COMPUTE)), "Queue edit lost");
             async.setProperty(ProjectRenderSettings.VULKAN_ASYNC_COMPUTE, "false");
             Settings.merge(file, new Settings(root, result).changes(async).values());

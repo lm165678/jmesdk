@@ -33,6 +33,8 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * 第二步：Apply 后保存 J3O。未勾选的值跟随项目，勾选的开关可在右列明确关闭。
  * 如需按场景启用统一积分，开启环境光，勾选“天光与反弹光统一 SH 积分”的覆盖和值并 Apply。
  * 室外可勾选“开放距离场边界”的覆盖和值，Apply 后保存。默认关闭，取消覆盖恢复继承。
+ * 使用独立 GPU 近场、开放边界且无 CPU 远场时，勾选“平滑距离过渡”的覆盖和值，Apply 后保存 J3O。
+ * 取消右侧勾选可单独关闭距离过渡，取消左侧勾选可恢复项目设置。
  * 勾选“自动追踪步数”的覆盖和值可按射线距离追踪，取消右侧的勾选恢复手动步数。
  * 第三步：取消勾选并 Apply 恢复单项继承，用 Inherit all 恢复所有项目值。
  * </pre>
@@ -107,6 +109,7 @@ public final class SdfGiSceneFields extends JPanel {
         row("unifiedSkySH", "unifiedSkySH");
         row("matchSkyIntensity", "matchSkyIntensity");
         row("openBoundary", "openBoundary");
+        row("smoothDistanceTransition", "smoothDistanceTransition");
         row("cachedBounces", "cachedBounces");
         row("bounceCount", "bounceCount");
         row("bounceFeedback", "bounceFeedback");
@@ -300,6 +303,9 @@ public final class SdfGiSceneFields extends JPanel {
         sharing.value.setEnabled(editable && !linked && !sampling && sharing.override.isSelected());
         boolean shared = !sampling && !linked && gpu && checked("voxelOcclusion") && checked("sharedVoxelization")
                 && !fine && SdfGiFields.cubic(rows.get("sdfgi.yScale").readValue());
+        Row transition = rows.get("sdfgi.smoothDistanceTransition");
+        transition.value.setEnabled(editable && transition.override.isSelected()
+                && gpu && !shared && checked("openBoundary"));
         first.setEnabled(editable && !linked);
         last.setEnabled(editable && !linked);
         Row jump = rows.get("sdfgi.halfJumpFlood");

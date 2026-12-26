@@ -41,6 +41,8 @@ public final class SdfGiSceneSettingsSmoke {
         WorldSettings saved = loaded.getControl(WorldSettings.class);
         check(saved.isGiSpecularOcclusionEnabled() && saved.getSdfGiOverrides().equals(overrides),
                 "J3O lost unrelated or SDFGI settings");
+        check(new SDFGISettings().withOverrides(saved.getSdfGiOverrides()).isSmoothDistanceTransition(),
+                "J3O distance transition did not reach preview settings");
         System.out.println("SDFGI_SCENE_SETTINGS_PASS");
     }
 
@@ -203,11 +205,28 @@ public final class SdfGiSceneSettingsSmoke {
                 "Manual budget not restored");
         manual.doClick();
         check(!boundary.isSelected() && !boundary.isEnabled(), "Inherit conservative boundary");
+        String distanceKey = "sdfgi.smoothDistanceTransition";
+        JCheckBox transition = (JCheckBox) component(fields, distanceKey);
+        JCheckBox overrideTransition = (JCheckBox) component(fields, "override." + distanceKey);
+        check(!transition.isSelected() && !overrideTransition.isSelected(), "Default distance transition");
         overrideBoundary.doClick();
         boundary.doClick();
         check("true".equals(fields.snapshot().getProperty("sdfgi.openBoundary")), "Open boundary override lost");
+        project.setSmoothDistanceTransition(true);
+        fields.setProjectDefaults(project);
+        check(transition.isSelected() && !transition.isEnabled(), "Did not inherit distance preference");
+        overrideTransition.doClick(0);
+        transition.doClick(0);
+        check(!project.withOverrides(fields.snapshot()).isSmoothDistanceTransition(), "Explicit scene off lost");
+        overrideTransition.doClick(0);
+        check(transition.isSelected() && !fields.snapshot().containsKey(distanceKey), "Restore project transition");
+        overrideTransition.doClick(0);
+        project.setSmoothDistanceTransition(false);
+        fields.setProjectDefaults(project);
+        check(transition.isEnabled() && transition.isSelected(), "Project refresh erased the local preference");
         overrideBoundary.doClick();
         check(!fields.snapshot().containsKey("sdfgi.openBoundary") && !boundary.isSelected(), "Restore inheritance");
+        check(!transition.isEnabled() && transition.isSelected(), "Closed boundary erased scene preference");
         JCheckBox triangle = (JCheckBox) component(fields, "sdfgi.triangleColor");
         JCheckBox overrideTriangle = (JCheckBox) component(fields, "override.sdfgi.triangleColor");
         overrideTriangle.doClick();
@@ -234,11 +253,12 @@ public final class SdfGiSceneSettingsSmoke {
         grid.setSelectedItem("128");
         project.setVoxelOcclusion(true);
         project.setSharedVoxelization(true);
+        project.setOpenBoundary(true);
         fields.setProjectDefaults(project);
-        check(!grid.isEnabled() && !pitch.isEnabled(), "Shared layout");
+        check(!grid.isEnabled() && !pitch.isEnabled() && !transition.isEnabled(), "Shared layout");
         project.setSharedVoxelization(false);
         fields.setProjectDefaults(project);
-        check(grid.isEnabled() && pitch.isEnabled(), "Independent layout");
+        check(grid.isEnabled() && pitch.isEnabled() && transition.isEnabled(), "Independent layout");
         ((JCheckBox) component(fields, "override.sdfgi.visibilityGridSize")).doClick();
         ((JComboBox<?>) component(fields, "sdfgi.visibilityGridSize")).setSelectedItem("128");
         ((JCheckBox) component(fields, "override.sdfgi.halfJumpFlood")).doClick();
@@ -249,7 +269,8 @@ public final class SdfGiSceneSettingsSmoke {
         skyOverride.doClick();
         skyValue.doClick();
         result.putAll(fields.snapshot());
-        check(result.size() == 9 && "false".equals(result.getProperty(sky))
+        check(result.size() == 10 && "true".equals(result.getProperty(distanceKey))
+                && "false".equals(result.getProperty(sky))
                 && "true".equals(result.getProperty(match))
                 && "128".equals(result.getProperty("sdfgi.visibilityGridSize"))
                 && "true".equals(result.getProperty("sdfgi.halfVisibility"))
@@ -258,7 +279,7 @@ public final class SdfGiSceneSettingsSmoke {
                 && "128".equals(result.getProperty("sdfgi.gpuGridSize"))
                 && "false".equals(result.getProperty("sdfgi.enabled")), "Overrides were not sparse");
         local.doClick();
-        check("8.0".equals(spacing.getText()) && fields.snapshot().size() == 8, "Restore single value");
+        check("8.0".equals(spacing.getText()) && fields.snapshot().size() == 9, "Restore single value");
         Properties all = new Properties();
         project.writeTo(all);
         fields.load(all, false);
