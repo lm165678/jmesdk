@@ -1,3 +1,46 @@
+## 2026-12-26 FSR3 frame generation in the main 3D Viewer
+
+Pair SDK `66a508070421` with the unchanged engine `41f6577e828b`.
+The SDK build belongs to the user. No SDK build, export, installation, launch
+or push was performed. The existing local engine export was used for diagnostics.
+
+In Scene Composer select FSR3 (Vulkan) under Upscaling and enable Frame
+Generation. The default is off. The checkbox writes only the preference to
+WorldSettings editor options. Runtime status and successful generated / total
+present counts stay in the UI. Native SDR presentation requires shader sRGB,
+lit FPP, and Vulkan 1.3+. Without a version override the main viewer selects
+1.3 if the loader and all candidate GPUs support it. Explicit version overrides
+still win. Clearing the checkbox keeps FSR3 upscaling. Other modes suspend the
+request. Standalone games still need their own frame-generation API setup.
+
+The SDK baselibs bridge shares the loader of the Vulkan and frame-gen extension
+JARs to reuse their package-private inputs and FidelityFX API. Keep those versions
+paired. The panel still owns surface acquisition and presentation. Its SDR
+encoder captures the scene before editor tools and GUI, then the composed frame.
+The existing panel presents the generated image followed by the original.
+Incremental exports here contained stale duplicate upscaling classes. The SDK
+module generation now puts frame-gen first. All 24 required frame-gen entries
+including the five native bundles were checked in the local JAR.
+
+Windows RTX 5080 isolated checks passed with targeted javac. The Swing tests
+used simulated status snapshots in English and Chinese. Six J3O cases covered
+absent, enabled and disabled preferences and excluded runtime metadata.
+`tools/tests/ViewerFgSmoke.java` passed for native Vulkan, disabled generation,
+explicit Vulkan 1.0, repaint and OpenGL 4.3. Automatic 1.3 with Vulkan validation
+had 12 generated and 24 successful presents per active 12-frame sample, including
+after resize, sRGB restore and re-enable. No validation errors were reported.
+An additional real EditorPostProcessing + Vulkan panel harness with stand-in
+application and scene owners restored the saved J3O request and suspended/resumed
+on FSR1/FSR3 switches. GPU readback measured a moving object's center at
+364.000, 368.000 and 371.997 px across a real/generated/real sequence. A fixed
+440-pixel HUD stayed in place and was absent from the clean input.
+
+The toolbar measures application frames. Present counts do not measure scanout,
+frame pacing or FPS gain. Full NetBeans integration and other platforms remain
+untested. The local lwjgl3-awt build reports a 3.4.2 versus 3.4.3 LWJGL version
+warning. Verify the assembled module classpath and live inspector on the next
+user-built SDK.
+
 ## 2026-12-26 FSR4 capability and saved selections
 
 Pair SDK `e460a59e91cc` with engine `03b99617cd4b` including the matching
