@@ -522,6 +522,26 @@ final class EditorPostProcessing {
         snapshot.put("Fsr3Supported", supportsFsr3() ? 1d : 0d);
         snapshot.put("Sgsr2Supported", sgsr2Supported ? 1d : 0d);
         snapshot.put("Fsr4Supported", supportsFsr4() ? 1d : 0d);
+        // Never serialize a device capability, a failure or a running counter.
+        if (app != null && app.getContext() instanceof PreviewPanelsContext panels) {
+            panels.frameGenerationStatus(app.previewPanel(), snapshot);
+            if (options.getOrDefault("Upscaling", 0d) != 3d) {
+                snapshot.put("FrameGenerationReason", 1d);
+                snapshot.put("FrameGenerationSupported", 0d);
+            } else if (snapshot.get("FrameGenerationSupported") == 1d) {
+                if (!supportsFsr3() || !upscalingSupported) {
+                    snapshot.put("FrameGenerationReason", 4d);
+                    snapshot.put("FrameGenerationSupported", 0d);
+                } else if (processor == null || !app.getViewPort().getProcessors().contains(processor)
+                        || processor.getFinalOutputFrameBuffer() != null) {
+                    snapshot.put("FrameGenerationReason", 8d);
+                    snapshot.put("FrameGenerationSupported", 0d);
+                }
+            }
+        } else {
+            snapshot.put("FrameGenerationSupported", 0d);
+            snapshot.put("FrameGenerationReason", 2d);
+        }
         snapshot.put("GameDisplayOutput", gameDisplayOutput == DisplayOutput.Hdr ? 2d
                 : gameDisplayOutput == DisplayOutput.Sdr ? 1d : 0d);
         return snapshot;
@@ -553,6 +573,9 @@ final class EditorPostProcessing {
     }
 
     void close() {
+        if (app.getContext() instanceof PreviewPanelsContext panels) {
+            panels.setFrameGeneration(app.previewPanel(), app.getViewPort(), null, false);
+        }
         app.setPreviewPresentation(true, false, false);
         for (FilterPostProcessor chain : new FilterPostProcessor[]{processor, legacyProcessor}) {
             if (chain != null && app.getViewPort().getProcessors().contains(chain)) {
@@ -605,6 +628,12 @@ final class EditorPostProcessing {
         } else if (!attached && wanted) {
             ((AutoExposureFilter) filters.get("Exposure")).resetHistory();
             view.addProcessor(selected);
+        }
+        if (app.getContext() instanceof PreviewPanelsContext panels) {
+            boolean generate = wanted && !legacy && options.getOrDefault("FrameGeneration", 0d) != 0
+                    && options.getOrDefault("Upscaling", 0d) == 3d && unavailableUpscaling == null
+                    && processor.getFinalOutputFrameBuffer() == null;
+            panels.setFrameGeneration(app.previewPanel(), view, (UpscalingPass) filters.get("Upscaling"), generate);
         }
     }
 }

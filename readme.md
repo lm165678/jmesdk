@@ -37,16 +37,25 @@ the default and retains the existing version selection: 4.3 on Windows/Linux,
 3.3 on macOS, with `-J-Djme.sdk.previewOpenGL=3.3` available for older hardware.
 
 `-J-Djme.sdk.previewRGI=OpenGL` or `Vulkan` overrides the saved preference and
-disables the selector for that process. Vulkan defaults to API 1.0; use
-`-J-Djme.sdk.previewVulkan=1.0` through `1.4` to request another version.
+disables the selector for that process. The offscreen Vulkan context defaults
+to API 1.0. The native 3D Viewer requests 1.3 when the loader and all candidate
+GPUs support it. Use `-J-Djme.sdk.previewVulkan=1.0` through `1.4` to pin both.
 Unsupported versions fail explicitly. Select OpenGL and restart, or use the
 OpenGL process override, to restore the original backend.
 
-Vulkan preview uses the existing generic AWT panel transfer, not native AWT
-swapchain presentation or HDR. The optional GL Canvas preference is retained
-while Vulkan uses panels. A matching engine export containing `jme3-vulkan` is
-required. Isolated AWT diagnostics and targeted compilation have passed on
-Windows; full SDK editor and other-platform acceptance remain outstanding.
+The main Vulkan viewer presents through its AWT swapchain when possible.
+Readback and repaint panels still work without interpolation. The optional GL
+Canvas preference is retained while Vulkan uses panels.
+
+For FSR3 frame generation, use matching `jme3-vulkan` and `jme3-frame-gen` JARs
+and Vulkan 1.3 or newer. In the lit 3D Viewer, enable **Global HDR / FPP** and
+**Shader sRGB output (preview)**, turn off **Legacy reference**, then select
+**Upscaling → FSR3 (Vulkan) → Frame Generation**. The option defaults to off.
+The checkbox saves the preview preference in scene WorldSettings. The adjacent
+counts show generated and total successful presents since activation. The
+toolbar counts application frames. Switching away from FSR3 suspends generation.
+Clear the box to keep FSR3 upscaling alone. This setting is local to SDK preview.
+Standalone games still opt in through the engine's Fsr3FrameGeneration API.
 
 ## Building the SDK
 Building the SDK is an easy process basically, but it depends on what kind of distribution you want to build. Currently the SDK requires __JDK 25__ to build.

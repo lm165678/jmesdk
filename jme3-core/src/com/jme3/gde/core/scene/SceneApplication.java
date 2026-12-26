@@ -548,7 +548,26 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         }
     }
 
-    /** Queues settings for the scene. Temporary diagnostic options stay in the editor. */
+    // Read the current panel without creating a Canvas or attaching viewports from a snapshot query.
+    AwtPanel previewPanel() {
+        return panel;
+    }
+
+    /**
+     * Queues settings for the scene. Frame generation is an opt-in preference
+     * for the main SDK viewer only. The render thread suspends it when FSR3,
+     * the lit FPP chain or native SDR presentation is unavailable. The EDT
+     * receives actual generated / total present counts via readEditorPostProcessing.
+     * <pre>{@code
+     * // 第一步：打开场景，在 Vulkan 视口启用 FSR3 和着色器 sRGB 输出。
+     * app.configureEditorPostProcessing("Upscaling", 3);
+     * app.configureEditorPostProcessing("ShaderSrgbOutput", 1);
+     * // 第二步：启用插帧，保存 J3O 后重开场景可恢复该偏好。
+     * app.configureEditorPostProcessing("FrameGeneration", 1);
+     * // 第三步：取消插帧，保留 FSR3 超分。
+     * app.configureEditorPostProcessing("FrameGeneration", 0);
+     * }</pre>
+     */
     public void configureEditorPostProcessing(String option, double value) {
         final SceneRequest owner = currentSceneRequest;
         if (owner != null && owner.getDataObject() != null

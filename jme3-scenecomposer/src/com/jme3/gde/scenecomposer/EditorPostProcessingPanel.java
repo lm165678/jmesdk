@@ -5,6 +5,7 @@ import com.jme3.gde.core.util.EditorMessages;
 import com.jme3.gde.core.util.InspectorColumns;
 import com.jme3.post.WorldSettings.DisplayOutput;
 import javax.swing.*;
+import org.openide.util.NbBundle;
 
 /**
  * Scene settings controls; updates are serialized with the scene root WorldSettings.
@@ -19,6 +20,9 @@ import javax.swing.*;
  * 第二步：选择 SGSR2 或 Vulkan FSR3/FSR4，调整内部渲染比例。SGSR2 不使用 RCAS 锐化。
  * 第三步：FSR4 需要 Vulkan 1.2 或更高版本及可用的 ML 后端。不可用时该项置灰，已保存的 FSR4 暂停预览。
  * 第四步：保存 J3O 保留已选模式。选择 Off 恢复原生分辨率。
+ * 第一步：在支持 Vulkan 1.3 或更高版本的 SDR 视口中选择 FSR3。
+ * 第二步：勾选 Frame Generation（默认关闭）。勾选代表保存的偏好，旁边的状态表示当前视口是否在插帧。
+ * 第三步：取消勾选即可恢复只显示真实帧。切换超分模式会暂停插帧，保留勾选状态。
  * 第一步：在 Exposure 中启用滤镜。旧场景缺少此项时默认开启。
  * 第二步：选择自动测光或关闭自动测光后手动调整 EV。关闭滤镜会保留测光设置。
  */
@@ -28,10 +32,14 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
     private boolean refreshing;
     private final JButton resetExposure = new JButton(EditorMessages.text("PostResetExposure"));
     private final JCheckBox virtualTextures = new JCheckBox();
-    private final Timer vtStats = new Timer(750, event -> {
+    private final JCheckBox frameGeneration = new JCheckBox();
+    private java.util.Map<String, Double> frameStatus = java.util.Map.of();
+    private boolean readingFrameStatus;
+    private final Timer previewStats = new Timer(750, event -> {
         if (virtualTextures.isSelected()) {
             virtualTextures.setToolTipText(SceneApplication.getApplication().getVtPreviewStatus());
         }
+        refreshFrameStatus();
     });
     private boolean postProcessingSupported = true;
     private boolean upscalingSupported = true;
@@ -123,6 +131,14 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
                 send("Upscaling", mode.id());
             }
         });
+        inputs.put("FrameGeneration", frameGeneration);
+        defaults.put("FrameGeneration", 0d);
+        JLabel frameLabel = new JLabel(frameText("Label"));
+        frameLabel.setLabelFor(frameGeneration);
+        frameLabel.setToolTipText(frameText("Tip"));
+        upscaling.add(frameLabel);
+        upscaling.add(frameGeneration);
+        frameGeneration.addActionListener(event -> send("FrameGeneration", frameGeneration.isSelected() ? 1 : 0));
         number(upscaling, "UpscalingScale", 2d / 3d, .25, 1, .01);
         number(upscaling, "UpscalingSharpness", .2, 0, 1, .05);
         JPanel exposure = section(stack, "Exposure");
@@ -317,6 +333,61 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         upscaleMode.setModel(model);
     }
 
+    private static String frameText(String key, Object... args) {
+        return NbBundle.getMessage(EditorPostProcessingPanel.class, "FrameGeneration." + key, args);
+    }
+
+    // Only the checkbox is saved. Its caption reports the live state of the active viewport.
+    private void updateFrameGeneration() {
+        var mode = (UpscaleMode) upscaleMode.getSelectedItem();
+        boolean fsr3 = mode.id() == 3;
+        boolean enabled = ((JCheckBox) inputs.get("Enabled")).isSelected();
+        boolean legacy = ((JCheckBox) inputs.get("LegacyPipeline")).isSelected();
+        boolean available = fsr3 && mode.available() && postProcessingSupported && upscalingSupported && enabled && !legacy;
+        boolean requested = frameGeneration.isSelected();
+        boolean supported = frameStatus.getOrDefault("FrameGenerationSupported", 0d) != 0;
+        int reason = frameStatus.getOrDefault("FrameGenerationReason", supported ? 0d : 4d).intValue();
+        // A saved request can always be cleared on a different machine or renderer.
+        frameGeneration.setEnabled(requested || (available && supported));
+        String status;
+        if (!fsr3) {
+            status = frameText("Reason1");
+        } else if (!enabled) {
+            status = frameText("EnableFpp");
+        } else if (legacy) {
+            status = frameText("Legacy");
+        } else if (reason >= 1 && reason <= 8) {
+            status = frameText("Reason" + reason);
+        } else if (!available || !supported) {
+            status = frameText("Reason5");
+        } else if (!requested) {
+            status = frameText("Off");
+        } else if (frameStatus.getOrDefault("FrameGenerationActive", 0d) != 0) {
+            status = frameText("Active", frameStatus.getOrDefault("FrameGenerationGenerated", 0d).longValue(),
+                    frameStatus.getOrDefault("FrameGenerationPresented", 0d).longValue());
+        } else {
+            status = frameText("Starting");
+        }
+        frameGeneration.setText(status);
+        frameGeneration.setToolTipText(status + " — " + frameText("Tip"));
+    }
+
+    private void refreshFrameStatus() {
+        if (readingFrameStatus || !frameGeneration.isShowing()
+                || !(upscaleMode.getSelectedItem() instanceof UpscaleMode mode) || mode.id() != 3) {
+            return;
+        }
+        readingFrameStatus = true;
+        SceneApplication.getApplication().readEditorPostProcessing(values -> {
+            readingFrameStatus = false;
+            if (frameGeneration.isShowing()) {
+                // A poll must never reset an in-progress edit or mark the scene dirty.
+                frameStatus = values;
+                updateFrameGeneration();
+            }
+        });
+    }
+
     private void updateModeControls() {
         inputs.get("SrgbOutputDithering").setEnabled(((JCheckBox) inputs.get("ShaderSrgbOutput")).isSelected());
         if (!inputs.containsKey("FilmLutTonemap")) {
@@ -341,6 +412,7 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
             }
         }
         inputs.get("Upscaling").setEnabled(!legacy && upscalingSupported);
+        updateFrameGeneration();
         inputs.get("UpscalingScale").setEnabled(!legacy && upscalingSupported && anyUpscaling);
         inputs.get("UpscalingSharpness").setEnabled(!legacy && upscalingSupported && anyUpscaling && mode.id() != 4);
         inputs.get("AntiAliasing").setEnabled(!legacy && !temporalUpscaling);
@@ -380,6 +452,9 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         if (!refreshing) {
             SceneApplication.getApplication().configureEditorPostProcessing(key, value);
             updateModeControls();
+            if (key.equals("Upscaling") || key.equals("FrameGeneration")) {
+                refreshFrameStatus();
+            }
         }
     }
     private void refreshSettings() {
@@ -394,6 +469,9 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
     private void applySettings(java.util.Map<String, Double> values) {
         postProcessingSupported = values.getOrDefault("PostProcessingSupported", 1d) != 0;
         upscalingSupported = values.getOrDefault("UpscalingSupported", 1d) != 0;
+        // The engine discards queued snapshots belonging to the previous scene.
+        readingFrameStatus = false;
+        frameStatus = values;
         separateLegacyTaaVelocity = !values.containsKey("OpaqueVelocityPass")
                 && values.getOrDefault("TAABaseVelocity", 1d) == 0;
         refreshing = true;
@@ -425,14 +503,15 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         super.addNotify();
         SceneApplication.getApplication().addSceneListener(this);
         virtualTextures.setSelected(SceneApplication.getApplication().isVtPreviewEnabled());
-        vtStats.start();
+        previewStats.start();
         refreshSettings();
     }
 
     @Override
     public void removeNotify() {
         SceneApplication.getApplication().removeSceneListener(this);
-        vtStats.stop();
+        previewStats.stop();
+        readingFrameStatus = false;
         super.removeNotify();
     }
 

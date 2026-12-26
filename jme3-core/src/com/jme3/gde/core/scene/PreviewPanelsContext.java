@@ -1,9 +1,11 @@
 package com.jme3.gde.core.scene;
 
 import com.jme3.gde.core.renderdoc.RenderDocSupport;
+import com.jme3.post.filters.UpscalingPass;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.SrgbPresentation;
 import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.vulkan.ViewerFrameGeneration;
 import com.jme3.renderer.vulkan.VulkanPanelContext;
 import com.jme3.system.AppSettings;
 import com.jme3.system.JmeSystem;
@@ -15,6 +17,7 @@ import com.jme3.system.lwjgl.WindowsHdrAwtPanel;
 import com.jme3.texture.FrameBuffer;
 import java.awt.Graphics;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Desktop AWT context for custom rendering. Upstream forces OpenGL 3.2, while
@@ -23,7 +26,8 @@ import java.util.Locale;
  * that mode keeps deferred rendering and uses the engine's CPU tiled fallback.
  * Context/backend version changes require restarting the SDK; path changes are
  * enqueued. Viewer3D's RGI preference selects Vulkan on the next start. Its API
- * version defaults to 1.0, overridable with jme.sdk.previewVulkan=1.0..1.4.
+ * offscreen version defaults to 1.0. An unpinned native viewer negotiates 1.3
+ * when supported. Set jme.sdk.previewVulkan=1.0..1.4 to pin both contexts.
  * Vulkan presents the main viewer directly to its AWT peer when supported.
  * Other panels, explicit repaint mode and unsupported surfaces retain the original AWT transfer.
  * Closing the final scene retires the viewer device on the context thread.
@@ -82,11 +86,40 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
         if (!(panel instanceof ViewerPanel viewer)) {
             return false;
         }
+        viewer.stopGeneration();
         viewer.open = false;
         viewer.closed = true;
         viewer.resources = null;
         viewer.nativeFrame = false;
+        if (viewer.negotiated) {
+            viewer.host().getSettings().putInteger("VulkanApiVersion", 1 << 22);
+            settings.setRenderer(AppSettings.VULKAN_10);
+            viewer.negotiated = false;
+        }
         return viewer.host().closeViewer(manager);
+    }
+
+    // Render thread. Secondary panels, readback and OpenGL never bind the FSR3 callback.
+    void setFrameGeneration(AwtPanel panel, ViewPort scene, UpscalingPass pass, boolean enabled) {
+        if (!(panel instanceof ViewerPanel viewer)) {
+            return;
+        }
+        if (!enabled || viewer.reason() != 0) {
+            viewer.stopGeneration();
+        } else if (viewer.frames == null || !viewer.frames.matches(scene, pass)) {
+            viewer.stopGeneration();
+            viewer.frames = new ViewerFrameGeneration(scene, pass);
+        }
+    }
+
+    void frameGenerationStatus(AwtPanel panel, Map<String, Double> values) {
+        int reason = panel instanceof ViewerPanel viewer ? viewer.reason() : 2;
+        values.put("FrameGenerationReason", (double) reason);
+        values.put("FrameGenerationSupported", reason == 0 ? 1d : 0d);
+        values.put("FrameGenerationActive", 0d);
+        if (panel instanceof ViewerPanel viewer && viewer.frames != null) {
+            viewer.frames.status(values);
+        }
     }
 
     // Vulkan reads its frame cap from a snapshot. The outer AWT restart is a
@@ -125,6 +158,9 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
         private boolean closed;
         private volatile boolean nativeFrame;
         private PreviewVulkanTargets resources;
+        private ViewerFrameGeneration frames;
+        private boolean negotiated;
+        private boolean readback;
 
         ViewerPanel(PaintMode paintMode, boolean srgb, int bitsPerPixel) {
             super(paintMode, srgb, bitsPerPixel);
@@ -136,9 +172,36 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
         }
 
         private boolean attachViewer(RenderManager manager) {
+            if (System.getProperty("jme.sdk.previewVulkan") == null
+                    && ViewerFrameGeneration.supportsVulkan13(manager.getRenderer())) {
+                negotiated = true;
+                settings.setRenderer(AppSettings.VULKAN_13);
+                host().getSettings().putInteger("VulkanApiVersion", settings.getVulkanApiVersion());
+            }
             boolean changed = host().openViewer(manager, this, getNativePeerRevision());
+            readback = false;
             resources = PreviewVulkanTargets.open(manager.getRenderer());
             return changed;
+        }
+
+        private int reason() {
+            if (repaintMode || readback) {
+                return 2;
+            }
+            if (!open || !isShowing()) {
+                return 6;
+            }
+            if (host().getSettings().getVulkanApiVersion() < ((1 << 22) | (3 << 12))) {
+                return 3;
+            }
+            return isShaderSrgbOutput() ? 0 : 5;
+        }
+
+        private void stopGeneration() {
+            if (frames != null) {
+                frames.close();
+                frames = null;
+            }
         }
 
         @Override
@@ -173,7 +236,10 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
         protected FrameResult presentNativeFrame(RenderManager manager, FrameBuffer target, SrgbPresentation output) {
             FrameResult result = FrameResult.AWT;
             if (open && !repaintMode) {
-                result = host().present(this, getNativePeerRevision(), manager, target, output);
+                result = frames == null
+                        ? host().present(this, getNativePeerRevision(), manager, target, output)
+                        : frames.present(host(), this, getNativePeerRevision(), manager, target, output);
+                readback = result == FrameResult.AWT;
             }
             if (resources != null) {
                 // Shader sRGB encoding can import a separate presentation target.
@@ -185,6 +251,7 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
 
         @Override
         protected void releaseNativePresentation() {
+            stopGeneration();
             if (open) {
                 host().detachPanel();
             }

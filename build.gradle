@@ -282,6 +282,14 @@ tasks.register('createBaseXml') {
             }
         }
 
+        // Incremental engine exports can still contain pre-migration upscalers
+        // in effects/lwjgl3/vulkan. Resolve the owning JAR first in the module.
+        def frameGen = jmeJarFiles.find { it.name.startsWith('jme3-frame-gen-') }
+        if (frameGen != null) {
+            jmeJarFiles.remove(frameGen)
+            jmeJarFiles.add(0, frameGen)
+        }
+
         // collect base packages
         def packages = []
         jmeJarFiles.each { jarFile ->
@@ -969,6 +977,16 @@ tasks.register('verifyLocalEngine') {
             required['jme3-frame-gen'] = [
                 'META-INF/services/com.jme3.renderer.upscaling.TemporalUpscalingBackend',
                 'com/jme3/post/filters/UpscalingPass.class',
+                'com/jme3/post/filters/UpscalingPass$FramePreparation.class',
+                'com/jme3/renderer/vulkan/Fsr3FrameInputs.class',
+                'com/jme3/renderer/vulkan/Fsr3FrameApi.class',
+                'com/jme3/renderer/vulkan/Fsr3FrameLibrary.class',
+                'Common/MatDefs/Post/Upscaling/Fsr3FrameInputs.comp',
+                'Common/FidelityFX/FSR3FrameGeneration/windows-x86_64/amd_fidelityfx_vk.dll',
+                'Common/FidelityFX/FSR3FrameGeneration/linux-x86_64/libjme_fsr3_vk.so',
+                'Common/FidelityFX/FSR3FrameGeneration/linux-arm64/libjme_fsr3_vk.so',
+                'Common/FidelityFX/FSR3FrameGeneration/macos-x86_64/libjme_fsr3_vk.dylib',
+                'Common/FidelityFX/FSR3FrameGeneration/macos-arm64/libjme_fsr3_vk.dylib',
                 'com/jme3/renderer/lwjgl/upscaling/Fsr2OpenGLBackend.class',
                 'com/jme3/renderer/vulkan/Fsr2VulkanBackend.class',
                 'com/jme3/renderer/vulkan/Fsr3VulkanBackend.class',
