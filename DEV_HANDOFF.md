@@ -1,3 +1,26 @@
+## 2026-12-26 FSR4 capability and saved selections
+
+Pair SDK `e460a59e91cc` with engine `03b99617cd4b` including the matching
+frame-gen and Vulkan JARs. The user owns SDK builds. No SDK build, installation,
+export or launch was performed.
+
+The Upscaling menu keeps FSR4 (Vulkan) visible in gray when unavailable.
+Mouse and keyboard selection are blocked. A scene already saved with mode 5
+keeps that preference while preview is suspended. Selecting Off restores native
+resolution. Existing algorithm IDs are unchanged. The default Vulkan 1.0 preview
+does not qualify. For supported AMD hardware use `-J-Djme.sdk.previewVulkan=1.2`
+or higher and a compatible driver. The options query checks the active device
+on the render thread and caches its result per RGI backend. An explicit device
+check may use the adapter without suspending a render pass. Game activation on
+unsupported devices throws UnsupportedOperationException.
+
+Isolated Swing checks exercised the menu code with simulated capability flags
+and passed gray styling, keyboard and mouse rejection, saved selection restore,
+Off and available selection. On the RTX 5080 the engine rejected FSR4 with
+zero native dispatches. Still pending are full SDK preview and save/reopen
+checks, and real 4.x upscaling on compatible AMD hardware. Frame generation is
+outside this change.
+
 ## Optional jme3-frame-gen library, FSR3 and SGSR2 preview
 
 Use engine `06d0a3afc87d` with SDK `68a08dd46f31` for this module split.
