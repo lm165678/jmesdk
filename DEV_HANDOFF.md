@@ -1,3 +1,13 @@
+## Paired SDK and engine revisions for Cinematics and foliage
+
+Use SDK `ba189376b0a7` on `master` with engine `cff0d5dba2c0` on
+`dev_feature_rendering_mats`. Update the matching engine libraries when
+building the SDK. The local pre-update Cinematics JAR lacked the FPP and
+WAV extensions. Avoid overwriting FirstLightTrail with that version. Confirm
+all 12 tracks and the WAV path before saving a copy with the rebuilt SDK.
+TestForest movies remain in the separate project. No SDK build or launch
+was performed for this handoff.
+
 ## 待办：Cinematics 与 3D Viewer 实时联动
 
 仅登记后续 SDK 优化，保持引擎代码不变。当前可在已绑定的舞台上用
