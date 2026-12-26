@@ -61,7 +61,7 @@ public class MoveTool extends SceneEditTool {
     }
 
     private boolean beginDuplicate() {
-        Spatial source = toolController.getSelectedSpatial();
+        Spatial source = toolController.getTransformTarget();
         JmeNode root = toolController.getRootNode();
         Spatial scene = root.getLookup().lookup(Spatial.class);
         if (source == null || source == scene || source.getParent() == null
@@ -155,7 +155,7 @@ public class MoveTool extends SceneEditTool {
             });
             refreshDuplicateSelection(parent, copy);
         } else if (!startPosition.equals(lastPosition)) {
-            actionPerformed(new MoveUndo(toolController.getSelectedSpatial(), startPosition, lastPosition));
+            actionPerformed(new MoveUndo(toolController.getTransformTarget(), startPosition, lastPosition));
         }
         duplicate = null;
         duplicateSource = null;
@@ -185,7 +185,7 @@ public class MoveTool extends SceneEditTool {
             planeDrag = null;
             finishMove();
         } else {
-            if (toolController.getSelectedSpatial() == null) {
+            if (toolController.getTransformTarget() == null) {
                 return;
             }
 
@@ -209,12 +209,12 @@ public class MoveTool extends SceneEditTool {
                 } else {
                     axisDrag = new AxisTranslationDrag(camera, pivot, markerRotation.mult(pickedMarker), screenCoord);
                 }
-                duplicateGesture = toolController.isRotationSnapEnabled();
-                startPosition = toolController.getSelectedSpatial().getLocalTranslation().clone();
+                duplicateGesture = toolController.isRotationSnapEnabled() && !toolController.hasFastTarget();
+                startPosition = toolController.getTransformTarget().getLocalTranslation().clone();
                 lastPosition = startPosition.clone();
                 if (toolController.getSelectedSpatials().size() > 1
                         || duplicateGesture && com.jme3.gde.core.scene.instances.InstanceItems.item(
-                                toolController.getSelectedSpatial()) != null) {
+                                toolController.getTransformTarget()) != null) {
                     groupMove = new GroupMoveGesture(toolController, duplicateGesture);
                 }
                 wasDragging = true;
@@ -259,7 +259,7 @@ public class MoveTool extends SceneEditTool {
                 }
             }
             Vector3f position;
-            Spatial parent = toolController.getSelectedSpatial().getParent();
+            Spatial parent = toolController.getTransformTarget().getParent();
             if (parent != null) {
                 position = startPosition.add(parent.getWorldRotation().inverse().mult(diff).divideLocal(parent.getWorldScale()));
             } else {
@@ -292,7 +292,7 @@ public class MoveTool extends SceneEditTool {
                 duplicateSource = null;
                 duplicateParent = null;
             } else {
-                toolController.getSelectedSpatial().setLocalTranslation(startPosition);
+                toolController.getTransformTarget().setLocalTranslation(startPosition);
             }
             duplicateGesture = false;
             toolController.selectedSpatialTransformed();

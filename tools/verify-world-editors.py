@@ -38,6 +38,8 @@ SUITES = {
     'vegetation-input': ('com.jme3.gde.core.scene.vegetation.VegetationInputLifecycleSmoke', True),
     'vegetation-type': ('com.jme3.gde.core.scene.vegetation.VegetationTypeDataObjectSmoke', True),
     'vegetation': ('com.jme3.gde.core.scene.vegetation.VegetationStrokeSmoke', True),
+    'vegetation-fast': ('com.jme3.gde.core.scene.vegetation.FastVegetationSmoke', False),
+    'fast-instance-edits': ('com.jme3.gde.core.scene.instances.FastInstanceEditingSmoke', False),
     'vegetation-ui': ('com.jme3.gde.core.scene.vegetation.VegetationEditorPanelSmoke', True),
     'instances': ('com.jme3.gde.core.scene.instances.InstanceSceneEditSmoke', True),
     'brush': ('com.jme3.gde.terraineditor.TerrainBrushStrokeSmoke', False),

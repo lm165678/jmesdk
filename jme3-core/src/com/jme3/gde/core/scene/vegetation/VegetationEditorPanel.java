@@ -29,12 +29,19 @@ final class VegetationEditorPanel extends JPanel implements javax.swing.Scrollab
         void addModel();
         void loadType();
         void editType(VegetationStroke.BrushType type);
+        void chooseLayer();
         void dropped(Transferable transferable);
         void changed(Settings settings);
         void exit();
     }
 
-    record Settings(float radius, float strength, float collectionSize, int mode, boolean active, List<VegetationStroke.BrushType> types) { }
+    record Settings(float radius, float strength, float collectionSize, int mode, boolean active,
+                    List<VegetationStroke.BrushType> types, float fastCellSize) {
+        Settings(float radius, float strength, float collectionSize, int mode, boolean active,
+                List<VegetationStroke.BrushType> types) {
+            this(radius, strength, collectionSize, mode, active, types, 0);
+        }
+    }
 
     private final DefaultListModel<VegetationStroke.BrushType> model = new DefaultListModel<>();
     final JList<VegetationStroke.BrushType> types = new JList<>(model) {
@@ -60,6 +67,9 @@ final class VegetationEditorPanel extends JPanel implements javax.swing.Scrollab
     private final JSpinner radius = new JSpinner(new SpinnerNumberModel(5.0, .1, 1000, .5));
     private final JSpinner strength = new JSpinner(new SpinnerNumberModel(1.0, .01, 1, .05));
     private final JSpinner collectionSize = new JSpinner(new SpinnerNumberModel(128.0, 1, 100_000, 16));
+    final JComboBox<String> storage = new JComboBox<>(new String[]{
+        WorldEditorMessages.text("fastOrdinary"), "FastInstancedNode"});
+    final JSpinner cellSize = new JSpinner(new SpinnerNumberModel(16.0, .01, 100_000, 1));
     private final JComboBox<String> mode = new JComboBox<>(new String[]{WorldEditorMessages.text("vegetationPaint"),
         WorldEditorMessages.text("vegetation.ERASE"), WorldEditorMessages.text("vegetation.REPROJECT"), WorldEditorMessages.text("vegetation.CONVERT")});
     private final JTextArea status = textArea(WorldEditorMessages.text("vegetationHint"));
@@ -84,11 +94,13 @@ final class VegetationEditorPanel extends JPanel implements javax.swing.Scrollab
             publish();
         });
         button(toolbar, "vegetationExit", "exit", commands::exit);
+        button(toolbar, "fastPickLayer", "instance", commands::chooseLayer);
         add(toolbar, BorderLayout.NORTH);
         types.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         types.setFixedCellHeight(34);
         types.setCellRenderer((list, brush, index, selected, focus) -> {
-            JCheckBox label = new JCheckBox(brush.type().getName(), selected);
+            String prefix = brush.destination() == null ? "" : WorldEditorMessages.text("fastDirect") + " ";
+            JCheckBox label = new JCheckBox(prefix + brush.type().getName(), selected);
             label.setOpaque(true);
             label.setFont(list.getFont());
             label.setBackground(selected ? list.getSelectionBackground() : list.getBackground());
@@ -124,6 +136,10 @@ final class VegetationEditorPanel extends JPanel implements javax.swing.Scrollab
         list.setPreferredSize(new java.awt.Dimension(0, 160));
         JPanel settings = new JPanel(new java.awt.GridLayout(0, 2, 10, 8));
         addSetting(settings, "vegetationMode", mode);
+        addSetting(settings, "fastStorage", storage);
+        addSetting(settings, "fastNewCellSize", cellSize);
+        cellSize.setEnabled(false);
+        cellSize.setToolTipText(WorldEditorMessages.text("fastBrushHelp"));
         addSetting(settings, "vegetationRadius", radius);
         addSetting(settings, "vegetationStrength", strength);
         addSetting(settings, "vegetationCollectionSize", collectionSize);
@@ -135,15 +151,27 @@ final class VegetationEditorPanel extends JPanel implements javax.swing.Scrollab
         add(center, BorderLayout.CENTER);
         add(status, BorderLayout.SOUTH);
         active.addActionListener(event -> publish());
+        storage.addActionListener(event -> {
+            if (storage.getSelectedIndex() == 0) {
+                for (int i = 0; i < model.size(); i++) {
+                    if (model.get(i).destination() != null) {
+                        types.removeSelectionInterval(i, i);
+                    }
+                }
+            }
+            status(WorldEditorMessages.text(storage.getSelectedIndex() == 0 ? "vegetationHint" : "fastBrushHelp"));
+            publish();
+        });
         mode.addActionListener(event -> publish());
-        for (JSpinner spinner : new JSpinner[]{radius, strength, collectionSize}) {
+        for (JSpinner spinner : new JSpinner[]{radius, strength, collectionSize, cellSize}) {
             spinner.addChangeListener(event -> publish());
         }
     }
 
     void install(VegetationStroke.BrushType brush) {
         for (int index = 0; index < model.size(); index++) {
-            if (model.get(index).type().getId().equals(brush.type().getId())) {
+            if (model.get(index).destination() == brush.destination()
+                    && model.get(index).type().getId().equals(brush.type().getId())) {
                 model.set(index, brush);
                 publish();
                 return;
@@ -151,6 +179,22 @@ final class VegetationEditorPanel extends JPanel implements javax.swing.Scrollab
         }
         model.addElement(brush);
         types.addSelectionInterval(model.size() - 1, model.size() - 1);
+    }
+
+    void useLayer(VegetationStroke.BrushType brush, float size) {
+        storage.setSelectedIndex(1);
+        types.clearSelection();
+        for (int i = 0; i < model.size(); i++) {
+            if (model.get(i).destination() == brush.destination()) {
+                types.setSelectedIndex(i);
+                status(WorldEditorMessages.text("fastDirect") + " " + brush.type().getName()
+                        + " · " + WorldEditorMessages.text("fastCellSize") + " " + size);
+                return;
+            }
+        }
+        install(brush);
+        status(WorldEditorMessages.text("fastDirect") + " " + brush.type().getName()
+                + " · " + WorldEditorMessages.text("fastCellSize") + " " + size);
     }
 
     void status(String text) {
@@ -169,8 +213,13 @@ final class VegetationEditorPanel extends JPanel implements javax.swing.Scrollab
     }
 
     private void publish() {
+        var selected = List.copyOf(types.getSelectedValuesList());
+        boolean fast = storage.getSelectedIndex() == 1;
+        cellSize.setEnabled(fast && mode.getSelectedIndex() == 0
+                && (selected.isEmpty() || selected.stream().anyMatch(brush -> brush.destination() == null)));
         commands.changed(new Settings(((Number) radius.getValue()).floatValue(), ((Number) strength.getValue()).floatValue(),
-                ((Number) collectionSize.getValue()).floatValue(), mode.getSelectedIndex(), active.isSelected(), List.copyOf(types.getSelectedValuesList())));
+                ((Number) collectionSize.getValue()).floatValue(), mode.getSelectedIndex(), active.isSelected(), selected,
+                fast ? ((Number) cellSize.getValue()).floatValue() : 0));
     }
 
     private static void button(JPanel parent, String key, String icon, Runnable command) {

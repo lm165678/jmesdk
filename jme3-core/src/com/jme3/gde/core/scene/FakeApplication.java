@@ -82,9 +82,54 @@ public class FakeApplication extends SimpleApplication {
 //    private Lookup lookup;
 
     private Node rootNode;
+    final JavaScenePreview preview = new JavaScenePreview();
+    private boolean finishingPreview;
+
+    /**
+     * Installs a project state on the scene thread after isolating its root.
+     * 第一步：在 AppState Explorer 中选择实现类。第二步：通过 previewState(state)
+     * 挂载，让 stateAttached 和 update 都访问副本。删除状态后由编辑器清理副本。
+     */
+    public void previewState(AppState state) {
+        SceneApplication editor = SceneApplication.getApplication();
+        SceneRequest request = editor.getCurrentSceneRequest();
+        editor.enqueue(() -> {
+            if (request != null && request == editor.getCurrentSceneRequest() && request.getFakeApp() == this) {
+                preview.sync(true);
+                appStateManager.attach(state);
+            }
+            return null;
+        });
+    }
+
+    void preparePreview() {
+        boolean active = !appStateManager.getAddedStates().isEmpty();
+        // Keep the runtime root available for the last state's cleanup callback.
+        boolean rebuilt = preview.sync(active || finishingPreview);
+        finishingPreview = active;
+        if (rebuilt) {
+            var field = appStateManager.getState(com.jme3.foliage.FoliageInteractionState.class);
+            if (field != null) {
+                field.refresh();
+            }
+        }
+    }
+
+    void renderFoliage(RenderManager manager) {
+        var field = appStateManager.getState(com.jme3.foliage.FoliageInteractionState.class);
+        if (field != null && field.isInitialized() && field.isEnabled()) {
+            field.render(manager);
+        }
+    }
+
     private final Node guiNode;
     private AssetManager assetManager;
-    private final Camera cam;
+    private Camera cam;
+
+    // LegacyApplication creates its camera during initialize, after this facade.
+    void bindPreviewCamera(Camera camera) {
+        cam = camera;
+    }
     private final FakeAppStateManager appStateManager;
     private FakeRenderManager renderManager;
 
@@ -314,7 +359,7 @@ public class FakeApplication extends SimpleApplication {
 
     @Override
     public Node getRootNode() {
-        return rootNode;
+        return preview.root(rootNode);
     }
 
     @Override
@@ -363,7 +408,7 @@ public class FakeApplication extends SimpleApplication {
     public static class FakeAppStateManager extends AppStateManager {
 
         private AppStateManagerNode node;
-        List<AppState> states = new ArrayList<>();
+        List<AppState> states = new java.util.concurrent.CopyOnWriteArrayList<>();
 
         public FakeAppStateManager(Application app) {
             super(app);
@@ -373,7 +418,6 @@ public class FakeApplication extends SimpleApplication {
             return states;
         }
 
-        //TODO: make thread safe
         @Override
         public boolean attach(AppState state) {
             boolean ret = super.attach(state);
@@ -381,7 +425,7 @@ public class FakeApplication extends SimpleApplication {
                 states.add(state);
             }
             if (node != null) {
-                node.refresh();
+                java.awt.EventQueue.invokeLater(node::refresh);
             }
             return ret;
         }
@@ -393,7 +437,7 @@ public class FakeApplication extends SimpleApplication {
                 states.remove(state);
             }
             if (node != null) {
-                node.refresh();
+                java.awt.EventQueue.invokeLater(node::refresh);
             }
             return ret;
         }
@@ -415,6 +459,9 @@ public class FakeApplication extends SimpleApplication {
 
     public void cleanupFakeApp() {
         runQueuedFake();
+        updateFake(0f);
+        preview.close();
+        finishingPreview = false;
         if (guiNode != null) {
             clearNode(guiNode);
         }

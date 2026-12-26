@@ -21,6 +21,9 @@ public final class VegetationEditorPanelSmoke {
             int[] calls = new int[5];
             VegetationEditorPanel.Settings[] last = new VegetationEditorPanel.Settings[1];
             VegetationEditorPanel panel = new VegetationEditorPanel(new VegetationEditorPanel.Commands() {
+                public void chooseLayer() {
+                    calls[3]++;
+                }
                 public void addModel() { calls[0]++; }
                 public void loadType() { calls[1]++; }
                 public void editType(VegetationStroke.BrushType type) { calls[2]++; }
@@ -31,6 +34,12 @@ public final class VegetationEditorPanelSmoke {
             panel.install(new VegetationStroke.BrushType(VegetationType.defaults("Tree", "Models/Tree.j3o"), "Vegetation/Tree.j3v", new Node()));
             panel.install(new VegetationStroke.BrushType(VegetationType.defaults("Grass", "Models/Grass.j3o"), "Vegetation/Grass.j3v", new Node()));
             check(last[0].types().size() == 2, "Adding a type cleared the previous checked type");
+            check(!panel.cellSize.isEnabled() && last[0].fastCellSize() == 0, "Default brush changed");
+            panel.storage.setSelectedIndex(1);
+            check(last[0].fastCellSize() == 16 && panel.cellSize.isEnabled(), "Fast brush defaults");
+            panel.cellSize.setValue(8.0);
+            check(last[0].fastCellSize() == 8 && last[0].collectionSize() == 128, "Cell size mixed with collection span");
+            panel.storage.setSelectedIndex(0);
             JScrollPane scroll = new JScrollPane(panel);
             scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
             for (int width : new int[]{360, 720, 1280}) {
@@ -75,6 +84,8 @@ public final class VegetationEditorPanelSmoke {
                 ((JButton) toolbar.getComponent(index)).doClick(0);
             }
             check(calls[0] == 1 && calls[1] == 1 && calls[2] == 1 && calls[4] == 1, "Toolbar route missing");
+            ((JButton) toolbar.getComponent(5)).doClick(0);
+            check(calls[3] == 2, "Existing layer action missing");
             try {
                 var type = last[0].types().get(0).type();
                 var result = new VegetationTypePanel(type).value();

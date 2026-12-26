@@ -12,6 +12,7 @@ import com.jme3.gde.core.scene.SceneListener;
 import com.jme3.gde.core.scene.SceneRequest;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.instancing.FastInstancedNode;
 import com.jme3.scene.vegetation.VegetationType;
 import java.awt.BorderLayout;
 import java.awt.EventQueue;
@@ -63,11 +64,22 @@ public final class VegetationEditorTopComponent extends TopComponent implements 
             }
 
             @Override
+            public void chooseLayer() {
+                pickLayer();
+            }
+
+            @Override
             public void editType(VegetationStroke.BrushType brush) {
                 if (request == null || typeBusy.get()) {
                     return;
                 }
-                VegetationType edited = configure(brush.type());
+                VegetationType edited = configure(brush.type(), brush.destination() != null);
+                if (brush.destination() != null) {
+                    if (edited != null && request != null) {
+                        panel.install(new VegetationStroke.BrushType(edited, "", null, brush.destination()));
+                    }
+                    return;
+                }
                 if (edited != null && typeBusy.compareAndSet(false, true)) {
                     prepareAndInstall(request, edited, brush.asset(), null, true);
                 }
@@ -120,6 +132,8 @@ public final class VegetationEditorTopComponent extends TopComponent implements 
     /**
      * 第一步：打开普通关卡或世界；第二步：场景树右键打开植被编辑器；第三步：拖入
      * 项目 J3O、保存类型并勾选混刷。退出按钮恢复原场景编辑器，保存仍使用原资产会话。
+     * 快速实例模式用无独立碰撞的单网格模型。设好新层分块边长后启用笔刷并拖动左键，
+     * 或通过“选择已有快速层”指定目标。修改已有层边长请使用场景树的“编辑快速实例”。
      * EDT-only entry point. Model/type IO uses workers and cannot publish into a
      * different scene after a late completion. Closing/scene switching removes input.
      */
@@ -153,6 +167,55 @@ public final class VegetationEditorTopComponent extends TopComponent implements 
         editor.requestActive();
         SceneApplication.getApplication().addSceneListener(editor);
         SceneApplication.getApplication().openScene(editor.request);
+    }
+
+    private record LayerChoice(String label, FastInstancedNode layer, VegetationType type, float size) {
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    private void pickLayer() {
+        SceneRequest scene = request;
+        if (scene == null) {
+            return;
+        }
+        SceneApplication.getApplication().enqueue(() -> {
+            if (request != scene) {
+                return null;
+            }
+            var layers = new java.util.ArrayList<LayerChoice>();
+            FastVegetation.scan(scene.getRootNode(), layer -> {
+                String name = layer.getName() == null || layer.getName().isBlank() ? "FastInstancedNode" : layer.getName();
+                String label = (layers.size() + 1) + ". " + name + " · " + layer.getInstanceCount()
+                        + " · " + WorldEditorMessages.text("fastCellSize") + " " + layer.getCellSize();
+                VegetationType type = FastVegetation.type(layer);
+                if (type == null) {
+                    // A direct brush edits the embedded mesh. No type file is written or model reloaded.
+                    type = VegetationType.defaults(name.substring(0, Math.min(256, name.length())),
+                            scene.getDataObject().getPrimaryFile().getNameExt());
+                }
+                layers.add(new LayerChoice(label, layer, type, layer.getCellSize()));
+            });
+            EventQueue.invokeLater(() -> {
+                if (scene != request) {
+                    return;
+                }
+                if (layers.isEmpty()) {
+                    panel.status(WorldEditorMessages.text("fastNoLayers"));
+                    return;
+                }
+                var picker = new javax.swing.JComboBox<>(layers.toArray(LayerChoice[]::new));
+                var dialog = new NotifyDescriptor.Confirmation(picker, WorldEditorMessages.text("fastPickLayer"),
+                        NotifyDescriptor.OK_CANCEL_OPTION);
+                if (DialogDisplayer.getDefault().notify(dialog) == NotifyDescriptor.OK_OPTION && scene == request) {
+                    LayerChoice selected = (LayerChoice) picker.getSelectedItem();
+                    panel.useLayer(new VegetationStroke.BrushType(selected.type(), "", null, selected.layer()), selected.size());
+                }
+            });
+            return null;
+        });
     }
 
     private void choose(boolean type) {
@@ -224,7 +287,7 @@ public final class VegetationEditorTopComponent extends TopComponent implements 
                         typeBusy.set(false);
                         return;
                     }
-                    VegetationType type = configure(VegetationType.defaults(file.getName(), key));
+                    VegetationType type = configure(VegetationType.defaults(file.getName(), key), false);
                     if (type == null) {
                         typeBusy.set(false);
                         panel.status(WorldEditorMessages.text("vegetationReady"));
@@ -269,8 +332,8 @@ public final class VegetationEditorTopComponent extends TopComponent implements 
         });
     }
 
-    private VegetationType configure(VegetationType type) {
-        VegetationTypePanel form = new VegetationTypePanel(type);
+    private VegetationType configure(VegetationType type, boolean direct) {
+        VegetationTypePanel form = new VegetationTypePanel(type, direct);
         JScrollPane scroll = new JScrollPane(form);
         scroll.setPreferredSize(new java.awt.Dimension(620, 450));
         while (DialogDisplayer.getDefault().notify(new NotifyDescriptor.Confirmation(scroll,

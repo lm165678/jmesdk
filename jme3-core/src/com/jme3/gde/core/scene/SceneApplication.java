@@ -988,6 +988,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             try {
                 super.initialize();
                 thread = Thread.currentThread();
+                fakeApp.bindPreviewCamera(cam);
                 fakeApp.setAudioRenderer(audioRenderer);
                 fakeApp.startFakeApp();
                 {
@@ -1130,6 +1131,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                 getStateManager().update(tpf);
                 toolsNode.updateLogicalState(tpf);
                 if (fakap != null) {
+                    fakap.preparePreview();
                     fakap.updateFake(tpf);
                     updateSceneControls(() -> fakap.updateExternalLogicalState(rootNode, tpf));
                     fakap.updateExternalLogicalState(guiNode, tpf);
@@ -1144,6 +1146,10 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                 toolsNode.updateGeometricState();
                 if (fakap != null) {
                     fakap.renderFake();
+                    // GPU commands belong to the viewer context, never the project worker.
+                    if (!hidden) {
+                        fakap.renderFoliage(renderManager);
+                    }
                 }
                 getStateManager().render(renderManager);
                 // Render callbacks can change bounds beneath the Tools Node.
@@ -1316,6 +1322,8 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             //TODO: use FakeApp internal root node, don't handle model vs clean scene here
             if (model != null && model != rootNode) {
                 rootNode.attachChild(model);
+                fakeApp.preview.open(rootNode, model, manager);
+                fakeApp.preparePreview();
             }
             if (request.getToolNode() != null) {
                 toolsNode.attachChild(request.getToolNode());

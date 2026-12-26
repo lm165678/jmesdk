@@ -104,12 +104,12 @@ public final class InstanceSceneAction extends AbstractAction {
         return null;
     }
 
-    private static boolean active(SceneRequest scene) {
+    static boolean active(SceneRequest scene) {
         return scene != null && SceneApplication.getApplication().getCurrentSceneRequest() == scene
                 && scene.getDataObject() != null && scene.getJmeNode() != null && !scene.getJmeNode().isReadOnly();
     }
 
-    private static void check(SceneRequest scene, Spatial source) {
+    static void check(SceneRequest scene, Spatial source) {
         for (Spatial cursor = source; cursor != null; cursor = cursor.getParent()) {
             if (cursor instanceof com.jme3.scene.AssetLinkNode || WorldEditorSupport.isManagedContainer(cursor)) {
                 throw InstanceSceneEdit.problem(source, "batchLinked");
@@ -121,7 +121,7 @@ public final class InstanceSceneAction extends AbstractAction {
         throw InstanceSceneEdit.problem(source, "batchDetached");
     }
 
-    private static void install(SceneRequest scene, AbstractUndoableSceneEdit edit) {
+    static void install(SceneRequest scene, AbstractUndoableSceneEdit edit) {
         SceneUndoRedoManager undo = Lookup.getDefault().lookup(SceneUndoRedoManager.class);
         if (undo == null) {
             throw new IllegalStateException("Scene undo service is unavailable");
@@ -142,7 +142,7 @@ public final class InstanceSceneAction extends AbstractAction {
         }
     }
 
-    private static void refresh(SceneRequest scene, List<Spatial> parents, List<Spatial> selected) {
+    static void refresh(SceneRequest scene, List<Spatial> parents, List<Spatial> selected) {
         scene.getDataObject().setModified(true);
         EventQueue.invokeLater(() -> {
             if (!active(scene)) {

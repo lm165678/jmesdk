@@ -48,6 +48,48 @@ public final class CinematicsUiSmoke {
                 MovieKeyEditor editor=new MovieKeyEditor(MovieSequence.Kind.CAMERA,camera.keys.firstEntry().getValue(),120,new String[0]);
                 MovieSequence.Key key=editor.key();
                 if(Math.abs(key.values[10]-45)>.001){throw new AssertionError("Friendly FOV editor");}
+                var route = CinematicsPathSmoke.route(MoviePath.CAMERA);
+                route.path.points.add(new MoviePath.Point(new com.jme3.math.Vector3f(1, 2, 3)));
+                route.path.points.add(new MoviePath.Point(new com.jme3.math.Vector3f(4, 5, 6)));
+                restored.tracks.add(route);
+                call(panel, "refresh", new Class[0]);
+                ((JList<?>) field(panel, "list")).setSelectedIndex(2);
+                PathEditor paths = (PathEditor) field(panel, "paths");
+                JComboBox<String> targets = new JComboBox<>();
+                JTextField search = PathEditor.targetFilter(java.util.List.of(".", "./0:Terrain", "./1:Jaime"), targets);
+                search.setText("jaime");
+                if (targets.getItemCount() != 1 || !"./1:Jaime".equals(targets.getSelectedItem())) {
+                    throw new AssertionError("Find nested scene target");
+                }
+                search.setText("");
+                if (targets.getItemCount() != 3 || !"./1:Jaime".equals(targets.getSelectedItem())) {
+                    throw new AssertionError("Keep the filtered target after clearing search");
+                }
+                ((JTabbedPane) field(panel, "bottom")).setSelectedComponent(paths);
+                JTable points = (JTable) field(paths, "table");
+                points.setRowSelectionInterval(0, 0);
+                call(paths, "move", new Class[]{int.class}, 1);
+                if (route.path.points.get(0).position().x != 4 || points.getSelectedRow() != 1) {
+                    throw new AssertionError("Reorder path point");
+                }
+                call(paths, "delete", new Class[0]);
+                if (points.getRowCount() != 1) {
+                    throw new AssertionError("Remove selected path point");
+                }
+                call(panel, "history", new Class[]{Deque.class, Deque.class}, field(panel, "undo"), field(panel, "redo"));
+                if (points.getRowCount() != 2) {
+                    throw new AssertionError("Undo path edit");
+                }
+                call(panel, "history", new Class[]{Deque.class, Deque.class}, field(panel, "redo"), field(panel, "undo"));
+                if (points.getRowCount() != 1) {
+                    throw new AssertionError("Redo path edit");
+                }
+                var progress = new MovieKeyEditor(MovieSequence.Kind.PATH,
+                        new MovieSequence.Key(8, new float[]{.375f}, "EASE_IN"), 120, new String[0]);
+                if (progress.key().values[0] != .375f || !"EASE_IN".equals(progress.key().text)) {
+                    throw new AssertionError("Percent and ease editor");
+                }
+                System.out.println("MOVIE_PATH_SWING_HISTORY_PASS");
                 BufferedImage screenshot=new BufferedImage(window.getWidth(),window.getHeight(),BufferedImage.TYPE_INT_RGB);
                 Graphics2D graphics=screenshot.createGraphics();window.paint(graphics);graphics.dispose();ImageIO.write(screenshot,"png",root.resolve("editor.png").toFile());
                 for(int scale:new int[]{1,2}){

@@ -1,3 +1,281 @@
+## 待办：Cinematics 与 3D Viewer 实时联动
+
+仅登记后续 SDK 优化，保持引擎代码不变。当前可在已绑定的舞台上用
+`Path → Edit in Viewer` 拖动路径点，也可从 Viewer 采集机位。电影预览使用
+独立场景副本，修改轨道后会停止播放并释放预览会话。
+
+- [ ] 让时间线拖动、播放和暂停同步驱动 3D Viewer 中的角色、镜头和后处理。
+  支持自由视角与电影相机切换，退出预览时恢复原机位、场景状态和操作工具。
+- [ ] 在视口用 Gizmo 调整物体、相机、路径点和贝塞尔手柄。拖动时实时显示
+  角色与取景变化，松手后提交一次可撤销的编辑，支持在当前帧采集或更新关键帧。
+- [ ] 同步当前舞台的布景、灯光和材质修改。复用预览会话，避免每次编辑重载
+  Jungle 大场景。区分临时预览、舞台保存与电影保存，保留独立导出能力。
+- [ ] 保护版本兼容性。旧模块可能仅显示 01–03、11–12 轨，另存可能丢失
+  04–10 的 FPP 轨、输出画幅和 WAV 引用。对无法保留的字段提示并防止误覆盖。
+- [ ] 用 `Movies/FirstLightTrail/Stage.j3o` 和 `FirstLightTrail.j3o` 验收拖动、
+  跳帧、切镜、撤销重做、退出还原和保存重开，核对全部 12 轨及音轨引用。
+  对比修改前后的交互延迟、内存、场景重载次数和导出画面。
+
+## 2026-12-26 Jungle Tour 128
+
+Separate TestForest assets/Movies/JungleTour128/JungleTour128.j3o and Stage.j3o,
+with the silent 1440p60 film, comparison viewer and edit guide in
+JunglePreview/JungleTour128. Original JungleTour and JungleFoliage are unchanged.
+Matched SDK c8fbed447 and engine 5b094b266 with existing local changes. No new
+SDK or engine product code and no SDK build or launch.
+
+- All 9,000 camera samples matched the prior tour after reopening TestForest.
+  Five grass layers (1,442,862 instances) use 104–128 m fade and 128 m cull.
+  The STEP transform track positions Mist - distant ridges once per shot.
+  Move its keys with the camera cuts. The far fog density is 0.011 with a
+  435 m global fog range. Kept TAA enabled and reduced DOF BlurScale keys
+  to 20% of the original. Terrain and instance positions are unchanged.
+- Verified TAA at all eight shot starts, seven cuts under black, 150 s full
+  H.264 decode, eight chapter titles and nine isolated Vulkan seeks from
+  delivered assets with no missing filters. The local Edge check covered
+  playback, seeking, eight A/B pairs, slider, loop toggle and mobile width.
+  The comparisons include changes in coverage, fog, optics and encoding.
+  Editor UI playback remains untested.
+
+## 2026-12-26 First Light trail
+
+TestForest now has a separate assets/Movies/FirstLightTrail/FirstLightTrail.j3o
+and sibling Stage.j3o, stereo mix and Foley stem. Open the movie in Cinematics.
+JunglePreview/FirstLightTrail contains the MP4, edit guide, grass comparison,
+stills and Jaime_Trail.blend. Only the project uses MatDefs/FirstLightTrail.
+Kept prior movies and JungleFoliage intact. Validated with SDK c8fbed447 and
+engine 5b094b266 including the existing worktree changes. No additional engine
+or SDK product code changes.
+
+- The first 23.3 m run follows the sunlit glade and jumps a log. Keep PATH
+  keys 565 and 566 adjacent and align the camera cut to 566. The second run
+  covers 10.4 m at the original lookout. These locations are about 250 m
+  apart. Avoid subframe interpolation across the cut.
+- Reopened the delivered Blender 3.6.5 action Trail_Bound (165 bones, 48 fps,
+  frames 0–1151). The extra JME contact track lifts both interactors during
+  the jump. Recheck contacts and Foley when retiming. Some hand slip remains
+  and the lowest right middle fingertip joint sample was 11 mm below terrain.
+- Explicitly saved InteractionBend and InteractionPress on five grass and four
+  clover materials. The previous contact texture check alone did not establish
+  visible displacement. Matched Vulkan off/on/off captures now show blades
+  bending at ground contact. Verified 1,443,155 grass instances and 128 m cull.
+- Replayed all 1,152 frames from TestForest. Reopened frames 0, 138, 392, 485,
+  535, 1080 and 0 in an isolated Vulkan movie session with no missing filters.
+  Decoded the complete 24 s 1920 × 810, 48 fps H.264 film with stereo AAC.
+  No SDK build or launch. Editor UI and live audio playback remain untested.
+
+## 2026-12-26 First Light revised
+
+TestForest asset revision using the matched worktrees described below (SDK
+c8fbed447 and engine 5b094b266 with their existing local changes). No further
+engine or SDK product code changes. Open assets/Movies/FirstLightRevised/
+FirstLightRevised.j3o in Cinematics. Its sibling Stage.j3o uses the project's
+MatDefs/FirstLight material and the original FirstLight WAV remains required.
+JunglePreview/FirstLightRevised contains the film, edit guide, comparisons and
+Blender 3.6.5 action source. Preserve the original movies and JungleFoliage.
+
+- Replayed all 1,152 frames from the delivered project. Verified 165 tracks in
+  Ridge_Run, 1,442,862 grass instances across five layers with a 104–128 m
+  fade, and independent bird motion. Nine ground-cover materials bound the
+  contact texture in the isolated interaction test. Foot correction is baked
+  for this route. Toe joints reached about 1 cm below the terrain at extremes.
+- In Vulkan, the screen-space shadow filter was disabled. Isolating the distant
+  fog volume and reducing global density restored canopy contrast. The original
+  dense black outlines were not reproduced reliably. Keep the six local fog
+  ellipsoids aligned to the sun when changing light direction.
+- Verified full MP4 decode at 1920 × 810, 48 fps, 24 seconds with stereo AAC.
+  Reopened the installed assets in an isolated Vulkan session at frames 0, 368,
+  534, 1080 and 0 with no missing FPP bindings. No SDK build or launch. Editor
+  UI and live audio playback remain untested for this asset revision.
+
+## 2026-12-26 Jungle Tour
+
+Same matched local revisions as First Light below. No engine or game source
+changes for this tour. TestForest assets/Movies/JungleTour/JungleTour.j3o
+references Scenes/JungleFoliage.j3o directly. JunglePreview/JungleTour contains
+the silent chaptered MP4, looping local HTML viewer and edit guide. The game
+entry point and First Light remain unchanged.
+
+- Sampled the local Jungle demo's camera cinematic in Godot 4.1.dev.custom_build
+  at 60 Hz. The SDK CAMERA track has 375 keys, including seven cuts under black.
+  Replayed the saved sequence through MovieAppState. Max error at 8,869 sampled
+  shot frames was under 1.85 mm and 0.0086 degrees. Replaced the remaining 131
+  fully obscured transfer frames with holds and cuts. DOF is an approximation.
+- SDK Output.FadeToBlack affects only preview and output readback. See
+  [Cinematics](docs/CINEMATICS_EDITOR.md) for the runtime limitation. Isolated
+  Vulkan and OpenGL output/rewind tests and Swing fixture passed. Verified
+  seven cuts, natural completion and skip restoration in an isolated Java test.
+  Rendered Vulkan 1920x1080, 9,000 frames, 150 s. Verified full MP4 decode,
+  black intervals, eight chapters and local Edge playback/seek. The SDK product
+  was not built or launched. Full editor validation remains with the user.
+
+## 2026-12-26 Cinematics playback, post-processing and First Light
+
+Matched worktrees are SDK c8fbed447 plus the existing local PATH edits and
+this SDK work, engine 5b094b266 plus the retained local MovieAppState runtime.
+Neither base revision alone is sufficient. Further implementation after the
+runtime checkpoint was SDK-only. Preserve the existing uncommitted work.
+No SDK product build, packaging, installation or launch was performed.
+
+- See [editor and Java usage](docs/CINEMATICS_EDITOR.md). MovieRenderSession
+  uses engine MovieAppState for frame evaluation and binds the foliage state
+  when an interactor is present. SDK extension tracks drive FPP automation,
+  project-relative WAV preview and output aspect. Core v1 ignores these extras.
+  Game code must schedule audio and any desired filter automation separately.
+- TestForest assets/Movies/FirstLight contains a separate stage, movie and four WAVs.
+  JunglePreview/FirstLight contains the edit guide and muxed MP4. Original assets
+  unchanged. Vulkan offscreen rendered 576 frames at 1920x810 and 24 fps.
+  The MP4 used external FFmpeg muxing and extra history warmup at cuts.
+- Isolated javac, five runtime tests, SDK-written game playback and restoration,
+  graph handoff, filter interpolation and restoration, foliage binding, PATH and
+  PNG smoke passed. OpenGL had intermittent native exits when reopening contexts.
+  SDK now waits for render thread exit. Serial OpenGL, Vulkan, OpenGL passed
+  after this change. Check repeated use in the full user-built editor next.
+- Reopened the delivered files via the isolated Java runtime and Vulkan preview.
+  Verified movement and return to the initial pose, grass interaction state,
+  59 available channels, no missing bindings and matching rewind values at
+  frames 0 and 64. Actual SDK menu actions and audio device playback remain
+  untested. Local logs are under build/firstlight.
+
+## 2026-12-26 Fast layer viewport editing and G
+
+Use SDK master c8fbed4471ca and engine dev_feature_rendering_mats 4a7378b5c566
+with both sets of local changes. The SDK requires the new engine ray query
+and renderFastOverlay methods. No SDK build, packaging or launch was performed.
+
+- See [usage](docs/FAST_VEGETATION.md) and [serial FPS and validation](docs/FAST_INSTANCE_SELECTION_PERFORMANCE.md).
+  Select a fast layer in Explorer, then pick a slot. Properties keeps the
+  layer and slot fields separate. W/E/R use a detached transform target,
+  Delete acts on the slot, Esc returns to the layer. G removes the selection
+  processor while helpers are hidden and preserves the selection and preference.
+- Picking uses static triangles and can differ at alpha holes, wind-deformed
+  edges and simplified LODs. The editor tint uses the SDK mask material.
+  It does not implement the foliage shader's animation.
+- Isolated javac, FastInstanceEditingSmoke and TransformGizmoSmoke passed,
+  including real G key events, Delete and undo against an in-memory scene,
+  nearest slot, foreground clipping, cross-cell transforms and Esc.
+  FastInstanceHighlightSmoke passed Vulkan and OpenGL with GPUScene on/off.
+  Pixel restoration was exact in the controlled fixture. Jungle moving
+  screenshots showed small differences. Full desktop property sheet editing
+  and presentation remain unverified pending the user's paired build.
+
+## 2026-12-26 Project extensions and isolated Java scene previews
+
+SDK c8fbed447 plus local changes requires engine 4a7378b5c plus local
+jme3-foliage-materials changes. User owns SDK builds. No SDK build or launch.
+Both wizards now use the Java index for source and library implementations.
+Project controls and AppState previews on a separate J3O model run against
+a runtime branch. Gizmo changes are mirrored, structural edits can recreate
+the branch. Check memory for large worlds and cached state references after
+structural edits. A custom Java class can still affect external assets or
+global state. GPU contact updates are submitted on the viewer render thread.
+
+Isolated compilation, JavaScenePreviewSmoke and a native OpenGL/AWT rotation
+check passed. Check actual NetBeans indexing, object picking, undo/redo and
+save/reopen in the rebuilt SDK. The general SdkPreviewSmoke secondary-view
+assertion failed with and without the changed SDK classes. See the sibling
+engine docs/FOLIAGE_INTERACTION_20261226.md for results and limits.
+
+## 2026-12-26 Fast vegetation brush
+
+SDK master c8fbed4471ca57765c71204435628ed78555ef91 plus local editor changes
+requires the local FastInstancedNode API on engine dev_feature_rendering_mats
+4a7378b5c566e003f093a2e081d3331e362e6b03. Both changes are uncommitted.
+
+- See [Fast vegetation](docs/FAST_VEGETATION.md). Normal instances remain the
+  default. The brush supports single opaque instancing-capable static meshes
+  without per-instance collision. Use J3V types or target an existing layer.
+  New-layer cell size defaults to 16. Resize existing layers explicitly in
+  the instance editor. RayFlux voxelization is pending in the engine roadmap.
+- Isolated javac and serial smoke tests passed for FastInstanceEditing,
+  FastVegetation, VegetationInputLifecycle, VegetationEditorPanel, VegetationStroke,
+  VegetationTerrainSurface, VegetationCollision and VegetationTypeDataObject.
+  Mixed strokes added 311 placements and erased 82. The direct-layer fixture
+  added 20. J3O reload and undo were covered.
+- Loaded TestForest JungleFoliage.j3o in memory, found nine fast layers,
+  erased 14 and painted 45 grass instances. Undo restored 288544. Cell size
+  16 to 8 to 16 produced 4027 to 15988 to 4027 cells. No project file changes.
+  The user owns SDK builds. The full desktop UI and packaging remain untested.
+
+## 2026-12-25 Cinematics PATH and Vulkan movie readback
+
+SDK master c8fbed4471ca57765c71204435628ed78555ef91 plus the local
+jme3-cinematics changes. Engine checkout dev_feature_rendering_mats
+4a7378b5c566e003f093a2e081d3331e362e6b03. No engine changes required by
+PATH. Isolated native tests used the existing SDK cluster engine libraries
+reporting e6f7579. The separate Jungle data check used local engine classes
+with FastInstancedNode. No full SDK build, launch, installation or push.
+
+Window → Cinematics → Add track → PATH. See docs/CINEMATICS_EDITOR.md for
+the Jaime and output camera workflow. Scene node search, editable world
+points, linear/Catmull-Rom/Bézier curves, tangent or preserved orientation,
+camera LOOK_AT, optional unrotated TerrainQuad height plus clearance, distance
+keys and outgoing easing share the movie J3O, undo/redo and absolute frame
+evaluation. One PATH per destination. Avoid physics writing the same transform.
+The temporary AWT tool edits only a render-thread overlay and commits copied
+points to the EDT on release. Stop editing to restore normal primary clicks.
+No TestForest scene was changed.
+
+Serial JDK 25 diagnostics via tools/verify-cinematics.ps1 -Native with
+-Backend Vulkan, then -Backend OpenGL -Ui, using the existing native library
+directory. Fixed Vulkan rejecting BGRA8 reads from an RGBA8 target by reading
+RGBA8 and converting to ARGB with vertical flip. The new idle test locates
+MovieRenderSession on the thread stack. Both backends passed 256×144 native
+motion and reverse seek, guide line pixels, tracking, export, cancellation,
+idle and teardown. All three corresponding fixture PNG hashes matched.
+Declared module dependencies, registration, J3O round trip, terrain, gestures,
+graph playback and Swing edit/history/search passed. One earlier GL process
+exited during repeated session creation without a diagnostic. Two subsequent
+full GL runs passed. Watch for a recurrence. Ignored engine evidence under
+build/cinematics-check/{path-vk.log,path-gl.log,jungle.log}.
+
+An isolated read-only check attached Jaime to the loaded JungleFoliage scene
+in memory, played Run and tracked it over a 41 m route with 393 samples and
+two reverse seeks. Ground height error was zero, maximum XZ difference from
+the rounded CSV was 0.000587 m. This checked transforms, not rendered Jungle
+performance. After the user's next SDK build verify live AWT editing alongside
+the scene composer, focus changes and primary mouse restoration in the product.
+
+## 2026-12-25 FastInstancedNode scene tools
+
+SDK master c8fbed4471ca57765c71204435628ed78555ef91 plus the local
+FastInstanceAction, InstanceSceneAction, ToolPopup and message bundle changes
+requires the matching local FastInstancedNode engine changes on
+dev_feature_rendering_mats (tested engine build base e6f7579c581b92251b63323d46261c856d07e1a4).
+Those two base revisions alone do not include the feature. The user owns the
+SDK build. No SDK build, package, install or launch was performed for this work.
+
+In a writable SceneExplorer scene, select a static opaque Geometry and use
+Tools to create an empty FastInstancedNode sibling. The original stays in
+place. Select a fast layer to edit instances by ID in local coordinates.
+Add, read, update, delete and undo/redo use the scene thread. IDs of surviving
+instances remain stable. A deleted ID can be reused on the next insertion.
+There are no individual Geometry children for the instances. In TestForest,
+the nine grass and clover layers are under JungleFoliage.j3o > GroundCover.
+Rebuild with the matching engine before opening that file.
+
+Isolated compilation and tools/tests/FastInstanceEditingSmoke.java passed
+(FAST_INSTANCE_EDIT_PASS). Live SceneExplorer menu, dialog and save/reopen
+interaction in a rebuilt SDK remain untested. Engine-side binary round trips
+and Vulkan culling were tested separately. See the engine handoff and
+build/grass-layout/FastInstances.md in the engine workspace.
+
+## 2026-12-25 SceneComposer volumetric fog resolution
+
+SDK master c8fbed4471ca57765c71204435628ed78555ef91 plus local panel and
+smoke changes requires engine dev_feature_rendering_mats at
+e6f7579c581b92251b63323d46261c856d07e1a4 plus the matching local WorldSettings,
+renderer and fog material changes. Use both together on the next user build.
+
+Scene Composer > Volumetric Fog now exposes Grid pixel size (0 automatic,
+1 to 64 explicit) and Depth slices (8 to 128, default 48). Apply and save
+the scene. Set 0 and 48 to restore only the grid. Restore defaults resets
+the entire panel. The existing scene-edit action handles dirty state and undo.
+Isolated compilation and FogColorSmoke on OpenGL/AWT passed for pending
+fields, color, 8/65, undo, redo, J3O reload and restore defaults. Engine-only
+Vulkan checks covered live grid changes and all four paths. No SDK build,
+installation, launch, or interactive Vulkan editor verification.
+
 ## 2026-12-25 Common materials integration
 
 Engine dev_feature_rendering_mats at 96dc3283c6fd2937401b4876794fca439a5c796f

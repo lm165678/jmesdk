@@ -40,6 +40,7 @@ import com.jme3.gde.core.sceneexplorer.nodes.AbstractSceneExplorerNode;
 import com.jme3.gde.core.sceneexplorer.nodes.JmeLight;
 import com.jme3.gde.core.sceneexplorer.nodes.JmeLightProbe;
 import com.jme3.gde.core.sceneexplorer.nodes.JmeNode;
+import com.jme3.gde.core.scene.instances.FastInstanceProperties;
 import com.jme3.gde.scenecomposer.gizmo.GizmoFactory;
 import com.jme3.gde.scenecomposer.gizmo.light.LightProbeGizmo;
 import com.jme3.gde.scenecomposer.tools.PickManager;
@@ -82,6 +83,9 @@ public class SceneComposerToolController extends SceneToolController {
     private Node onTopToolsNode;
     private Node nonSpatialMarkersNode;
     private SelectionHighlight selectionHighlight;
+    private volatile FastInstanceProperties requestedLayer;
+    private FastInstanceProperties activeLayer;
+    private FastInstanceTarget instanceTarget;
     private volatile boolean selectionHighlightEnabled = true;
     private final ConcurrentHashMap<AbstractSceneExplorerNode, Spatial> nonSpatialMarkers = new ConcurrentHashMap<>();
 
@@ -156,6 +160,8 @@ public class SceneComposerToolController extends SceneToolController {
         SceneApplication.getApplication().enqueue(new Callable<Void>() {
 
             public Void call() throws Exception {
+                requestedLayer = null;
+                syncFastSelection();
                 if (selectionHighlight != null) {
                     selectionHighlight.close();
                 }
@@ -169,6 +175,9 @@ public class SceneComposerToolController extends SceneToolController {
     @Override
     public void update(float tpf) {
         clearDetachedSelection();
+        if (requestedLayer != null || activeLayer != null) {
+            syncFastSelection();
+        }
         super.update(tpf);
         // The property sheet can change a selected box into a sphere in place.
         if (editTool instanceof com.jme3.gde.scenecomposer.tools.RotateTool
@@ -188,13 +197,19 @@ public class SceneComposerToolController extends SceneToolController {
     public void render(RenderManager rm) {
         super.render(rm);
         if (selectionHighlightEnabled && selected != null && selected != sceneRoot
-                && sceneRoot instanceof Node root && selected.hasAncestor(root)) {
+                && sceneRoot instanceof Node root && selected.hasAncestor(root)
+                && SceneApplication.getApplication().isEditorHelpersVisible()) {
             if (selectionHighlight == null) {
-                selectionHighlight = new SelectionHighlight(manager, SceneApplication.getApplication().getEditorToolsView());
+                SceneApplication app = SceneApplication.getApplication();
+                selectionHighlight = new SelectionHighlight(manager, app.getEditorToolsView(), app.getViewPort());
             }
-            List<Spatial> highlighted = getSelectedSpatials().stream()
-                    .filter(spatial -> spatial.hasAncestor(root)).toList();
-            selectionHighlight.update(highlighted.contains(selected) ? highlighted : List.of(selected));
+            if (hasFastTarget()) {
+                selectionHighlight.update(List.of(instanceTarget));
+            } else {
+                List<Spatial> highlighted = getSelectedSpatials().stream()
+                        .filter(spatial -> spatial.hasAncestor(root)).toList();
+                selectionHighlight.update(highlighted.contains(selected) ? highlighted : List.of(selected));
+            }
         } else if (selectionHighlight != null) {
             selectionHighlight.close();
             selectionHighlight = null;
@@ -204,12 +219,74 @@ public class SceneComposerToolController extends SceneToolController {
     }
 
     /**
-     * Shows the editor-only outline. Open Selection, snapping & cursor and toggle
-     * Selection highlight to show or hide the outline.
-     * Defaults to enabled. The next rendered frame picks up the Swing setting.
+     * Enables the selection outline and fast layer tint by default. The next
+     * rendered frame picks up the Swing setting. G suppresses both without
+     * changing the preference or the selected slot.
+     * 第一步：打开 Selection highlight，选中物体或快速层中的一株。
+     * 第二步：按 G 隐藏所有辅助显示，再按 G 恢复原设置。
      */
     void setSelectionHighlightEnabled(boolean enabled) {
         selectionHighlightEnabled = enabled;
+    }
+
+    void setFastProperties(FastInstanceProperties properties) {
+        requestedLayer = properties;
+    }
+
+    private void syncFastSelection() {
+        FastInstanceProperties next = requestedLayer;
+        if (next != null && (next.layer() != selected || getSelectedSpatials().size() != 1)) {
+            next = null;
+        }
+        if (activeLayer != next) {
+            if (activeLayer != null) {
+                activeLayer.select(-1);
+            }
+            instanceTarget = null;
+            activeLayer = next;
+        }
+        if (next == null) {
+            return;
+        }
+        next.sync();
+        if (next.id() < 0) {
+            instanceTarget = null;
+        } else if (instanceTarget == null || instanceTarget.id != next.id()) {
+            instanceTarget = new FastInstanceTarget(next.layer(), next.id());
+        } else {
+            instanceTarget.sync();
+        }
+    }
+
+    /** The layer stays selected in Explorer. Only the transform tools target the slot. */
+    public Spatial getTransformTarget() {
+        return hasFastTarget() ? instanceTarget : getSelectedSpatial();
+    }
+
+    public boolean hasFastTarget() {
+        return instanceTarget != null && selected == instanceTarget.layer;
+    }
+
+    /** Render-thread press in a single editable layer, clipped at the closest ordinary object. */
+    public boolean pickFastInstance(Camera camera, Vector2f point, float distance) {
+        if (requestedLayer == null || requestedLayer.layer() != selected) {
+            return false;
+        }
+        syncFastSelection();
+        if (activeLayer == null) {
+            return false;
+        }
+        Ray ray = SceneEditTool.pickRay(camera, point);
+        ray.setLimit(Math.min(distance, camera.getWorldCoordinates(point, 1f).distance(ray.getOrigin())));
+        var hit = FastInstanceTarget.pick(activeLayer.layer(), ray, camera.getLocation());
+        if (hit == null) {
+            return false;
+        }
+        activeLayer.select(hit.id());
+        syncFastSelection();
+        recordOrbitPick(selected, ray.getDirection().mult(hit.distance()).addLocal(ray.getOrigin()));
+        selectedSpatialTransformed();
+        return true;
     }
 
     public boolean isEditToolEnabled() {
@@ -524,6 +601,12 @@ public class SceneComposerToolController extends SceneToolController {
             deleteInstances();
             return;
         }
+        if (kie.getKeyCode() == com.jme3.input.KeyInput.KEY_ESCAPE && kie.isPressed() && hasFastTarget()) {
+            activeLayer.select(-1);
+            syncFastSelection();
+            selectedSpatialTransformed();
+            return;
+        }
         if (code == com.jme3.input.KeyInput.KEY_G) {
             SceneApplication.getApplication().toggleEditorHelpers();
             return;
@@ -533,6 +616,16 @@ public class SceneComposerToolController extends SceneToolController {
 
     /** Delete only direct, matching sources. The owner remains available even when empty. */
     public boolean deleteInstances() {
+        if (selected instanceof com.jme3.scene.instancing.FastInstancedNode) {
+            syncFastSelection();
+            if (hasFastTarget() && !getRootNode().isReadOnly()) {
+                activeLayer.delete(SceneApplication.getApplication().getCurrentSceneRequest());
+                syncFastSelection();
+                selectedSpatialTransformed();
+            }
+            // Never let a repeated viewport Delete fall through to deleting the layer.
+            return true;
+        }
         var selection = getSelectedSpatials();
         if (selection.isEmpty() || com.jme3.gde.core.scene.instances.InstanceItems.item(selection.get(0)) == null) {
             return false;
@@ -894,7 +987,7 @@ public class SceneComposerToolController extends SceneToolController {
                 translation.setZ((int) translation.z);
             }
         }
-        selected.setLocalTranslation(translation);
+        getTransformTarget().setLocalTranslation(translation);
     }
     
     /**
@@ -923,7 +1016,7 @@ public class SceneComposerToolController extends SceneToolController {
             }
             rotation.fromAngles(angles);
         }
-        selected.setLocalRotation(rotation);
+        getTransformTarget().setLocalRotation(rotation);
     }
     
     /**
@@ -948,7 +1041,7 @@ public class SceneComposerToolController extends SceneToolController {
         if (selected instanceof com.jme3.environment.gi.GiProbeVolume) {
             scale.set(Math.max(0.001f, scale.x), Math.max(0.001f, scale.y), Math.max(0.001f, scale.z));
         }
-        selected.setLocalScale(scale);
+        getTransformTarget().setLocalScale(scale);
     }
 
     private Vector3f snapToScene(final Vector3f position) {

@@ -9,12 +9,14 @@ import com.jme3.post.SceneProcessor;
 import com.jme3.profile.AppProfiler;
 import com.jme3.renderer.RenderManager;
 import com.jme3.renderer.ViewPort;
+import com.jme3.renderer.gpuscene.GpuScenePipeline;
 import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.SceneChangeListener;
 import com.jme3.scene.Spatial;
+import com.jme3.scene.instancing.FastInstancedNode;
 import com.jme3.scene.shape.Quad;
 import com.jme3.texture.FrameBuffer;
 import com.jme3.texture.Image;
@@ -26,9 +28,10 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Marks the visible selection in a mask and draws its outer edge in screen pixels.
+ * Outlines ordinary selections and directly tints selected fast layers or slots.
  * 第一步：在视口或场景树单选，显示黄色轮廓。
  * 第二步：按 Ctrl 加选，全部轮廓变为加粗绿色。取消到只剩一项时恢复黄色。
+ * 第三步：单选快速实例层时直接着色，点击其中一株仅着色该株，Esc 返回整层。
  */
 final class SelectionHighlight implements SceneProcessor {
     private static final ColorRGBA SINGLE = new ColorRGBA(1f, .48f, .055f, .88f);
@@ -38,6 +41,7 @@ final class SelectionHighlight implements SceneProcessor {
             "NumberOfBones", "BoneMatrices", "MorphWeights", "NumberOfMorphTargets", "NumberOfTargetsBuffers");
     private final AssetManager manager;
     private final ViewPort toolsView;
+    private final ViewPort mainView;
     private final Node overlay = new Node("Selection highlight");
     private final Geometry outline = new Geometry("Selection outline", new Quad(1f, 1f));
     private final Vector2f pixelStep = new Vector2f();
@@ -47,6 +51,7 @@ final class SelectionHighlight implements SceneProcessor {
     private final Map<Geometry, Geometry> proxies = new IdentityHashMap<>();
     private List<Spatial> selection = List.of();
     private boolean rebuild;
+    private boolean direct;
     private final SceneChangeListener changes = (spatial, change) -> {
         if (change == SceneChangeListener.Change.ATTACHED || change == SceneChangeListener.Change.DETACHING) {
             rebuild = true;
@@ -54,6 +59,11 @@ final class SelectionHighlight implements SceneProcessor {
     };
 
     SelectionHighlight(AssetManager manager, ViewPort toolsView) {
+        this(manager, toolsView, null);
+    }
+
+    SelectionHighlight(AssetManager manager, ViewPort toolsView, ViewPort mainView) {
+        this.mainView = mainView;
         this.manager = manager;
         this.toolsView = toolsView;
         overlay.setShadowMode(RenderQueue.ShadowMode.Off);
@@ -79,10 +89,13 @@ final class SelectionHighlight implements SceneProcessor {
         if (rebuild) {
             overlay.detachAllChildren();
             proxies.clear();
+            direct = !selection.isEmpty() && selection.stream().allMatch(item ->
+                    item instanceof FastInstancedNode || item instanceof FastInstanceTarget);
             for (Spatial spatial : selection) {
                 spatial.depthFirstTraversal(child -> {
                     if (child instanceof Geometry geometry && geometry.getMesh() != null
-                            && !(child instanceof com.jme3.scene.instancing.InstancedGeometry)) {
+                            && (child instanceof FastInstancedNode.Batch
+                            || !(child instanceof com.jme3.scene.instancing.InstancedGeometry))) {
                         proxies.computeIfAbsent(geometry, this::createProxy);
                     }
                 });
@@ -94,6 +107,15 @@ final class SelectionHighlight implements SceneProcessor {
     private Geometry createProxy(Geometry source) {
         var proxy = new Geometry(source.getName(), source.getMesh());
         var material = new Material(manager, MATERIAL);
+        if (source instanceof FastInstancedNode.Batch) {
+            material.setBoolean("UseInstancing", true);
+        }
+        if (direct) {
+            ColorRGBA color = selection.size() == 1 ? SINGLE.clone() : MULTIPLE.clone();
+            color.a = .62f;
+            material.setColor("SelectionColor", color);
+            material.getAdditionalRenderState().setBlendMode(com.jme3.material.RenderState.BlendMode.Alpha);
+        }
         proxy.setMaterial(material);
         overlay.attachChild(proxy);
         return proxy;
@@ -106,6 +128,8 @@ final class SelectionHighlight implements SceneProcessor {
         boolean visible = original != null && mesh != null
                 && (!source.isGrouped() || com.jme3.gde.core.scene.instances.InstanceItems.item(source) != null)
                 && source.getCullHint() != Spatial.CullHint.Always
+                && (!(source instanceof FastInstanceTarget target)
+                    || target.visibleFrom(toolsView.getCamera().getLocation()))
                 && (bucket == RenderQueue.Bucket.Opaque || bucket == RenderQueue.Bucket.Transparent
                     || bucket == RenderQueue.Bucket.Translucent);
         Spatial.CullHint visibility = visible ? Spatial.CullHint.Inherit : Spatial.CullHint.Always;
@@ -192,23 +216,27 @@ final class SelectionHighlight implements SceneProcessor {
         if (width <= 0 || height <= 0) {
             return;
         }
-        Image.Format depth = output == null || output.getDepthTarget() == null
-                ? Image.Format.Depth : output.getDepthTarget().getFormat();
-        ensureMask(width, height, depth);
         proxies.forEach(this::updateProxy);
         overlay.updateGeometricState();
         var renderer = renderManager.getRenderer();
+        // A fast layer can contain millions of slots. Only shade its already
+        // visible fragments. No depth copy, mask target or full-screen edge pass.
+        if (direct) {
+            renderer.setFrameBuffer(output);
+            renderManager.setCamera(toolsView.getCamera(), false, width, height);
+            proxies.forEach(this::drawMask);
+            return;
+        }
+        Image.Format depth = output == null || output.getDepthTarget() == null
+                ? Image.Format.Depth : output.getDepthTarget().getFormat();
+        ensureMask(width, height, depth);
         renderer.clearClipRect();
         renderer.copyFrameBuffer(output, maskBuffer, false, true);
         try {
             renderer.setFrameBuffer(maskBuffer);
             renderer.setBackgroundColor(ColorRGBA.BlackNoAlpha);
             renderer.clearBuffers(true, false, false);
-            for (Geometry proxy : proxies.values()) {
-                if (proxy.getCullHint() != Spatial.CullHint.Always) {
-                    renderManager.renderGeometry(proxy);
-                }
-            }
+            proxies.forEach(this::drawMask);
         } finally {
             renderer.setFrameBuffer(output);
             renderer.setBackgroundColor(toolsView.getBackgroundColor());
@@ -223,6 +251,30 @@ final class SelectionHighlight implements SceneProcessor {
         pixelStep.set(thickness / logicalWidth, thickness / logicalHeight);
         outline.getMaterial().setVector2("PixelStep", pixelStep);
         renderManager.renderGeometry(outline);
+    }
+
+    // Draw only the selection mask. Going through renderGeometry(batch) would
+    // prepare another CPU instance list even when the main view used GPUScene.
+    private void drawMask(Geometry source, Geometry proxy) {
+        if (proxy.getCullHint() == Spatial.CullHint.Always) {
+            return;
+        }
+        if (!(source instanceof FastInstancedNode.Batch batch)) {
+            renderManager.renderGeometry(proxy);
+            return;
+        }
+        if (batch.isEmpty() || mainView == null || !mainView.isEnabled()) {
+            return;
+        }
+        Material material = proxy.getMaterial();
+        renderManager.setWorldMatrix(com.jme3.math.Matrix4f.IDENTITY);
+        if (renderManager.getPipeline(mainView) instanceof GpuScenePipeline gpu
+                && gpu.renderFastOverlay(batch, material)) {
+            return;
+        }
+        if (batch.getNumVisibleInstances() > 0) {
+            material.render(batch, renderManager);
+        }
     }
 
     private void ensureMask(int width, int height, Image.Format depth) {

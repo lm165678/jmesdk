@@ -84,7 +84,11 @@ public final class NewAppStateWizardAction implements ActionListener {
         if (!cancelled) {
             AppState state = doCreateAppState(wizardDescriptor);
             if (state != null) {
-                fakeApp.getStateManager().attach(state);
+                if (fakeApp instanceof com.jme3.gde.core.scene.FakeApplication editor) {
+                    editor.previewState(state);
+                } else {
+                    fakeApp.getStateManager().attach(state);
+                }
             }
         }
     }

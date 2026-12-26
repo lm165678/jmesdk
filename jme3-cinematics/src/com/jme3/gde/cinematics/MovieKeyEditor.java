@@ -14,6 +14,7 @@ final class MovieKeyEditor extends JPanel {
     private final MovieSequence.Kind kind;
 
     private final JSpinner frame;
+    private final boolean toggle;
 
     private final JSpinner[] values;
 
@@ -23,8 +24,16 @@ final class MovieKeyEditor extends JPanel {
 
     private final JComboBox<String> clip;
 
+    private final JComboBox<MoviePath.Ease> ease = new JComboBox<>(MoviePath.Ease.values());
+
     MovieKeyEditor(MovieSequence.Kind kind, MovieSequence.Key key, int frames, String[] clips) {
+        this(kind, key, frames, clips, null, "");
+    }
+
+    MovieKeyEditor(MovieSequence.Kind kind, MovieSequence.Key key, int frames, String[] clips,
+            MoviePostProcessing.Value property, String label) {
         super(new GridLayout(0, 2, 8, 7));
+        toggle = property != null && property.type().equals("boolean");
         this.kind = kind;
         frame = number(key.frame, 0, frames - 1, 1);
         row("Frame", frame);
@@ -55,6 +64,23 @@ final class MovieKeyEditor extends JPanel {
                 cut.setSelected("CUT".equals(key.text));
                 row("Shot transition", cut);
             }
+        } else if (kind == MovieSequence.Kind.FPP) {
+            if (toggle) {
+                booleanValue.setSelected(key.values[0] >= .5f);
+                row(label, booleanValue);
+            } else {
+                boolean integer = property != null && property.type().equals("int");
+                values[0] = number(key.values[0], -Float.MAX_VALUE, Float.MAX_VALUE, integer ? 1 : .01);
+                row(label, values[0]);
+                cut.setSelected("CUT".equals(key.text));
+                cut.setText("Hold previous value until this key");
+                row("Transition", cut);
+            }
+        } else if (kind == MovieSequence.Kind.PATH) {
+            values[0] = number(key.values[0] * 100f, 0, 100, 1);
+            row("Distance along path (%)", values[0]);
+            ease.setSelectedItem(MoviePath.easing(key));
+            row("Ease to next key", ease);
         } else if (kind == MovieSequence.Kind.CLIP) {
             clip.setSelectedItem(key.text);
             row("Animation clip", clip);
@@ -74,6 +100,15 @@ final class MovieKeyEditor extends JPanel {
     }
 
     MovieSequence.Key key() {
+        if (kind == MovieSequence.Kind.FPP) {
+            float result = toggle ? (booleanValue.isSelected() ? 1 : 0) : value(0);
+            return new MovieSequence.Key(((Number) frame.getValue()).intValue(),
+                    new float[]{result}, cut.isSelected() ? "CUT" : "");
+        }
+        if (kind == MovieSequence.Kind.PATH) {
+            return new MovieSequence.Key(((Number) frame.getValue()).intValue(),
+                    new float[]{value(0) / 100f}, ease.getSelectedItem().toString());
+        }
         if (kind == MovieSequence.Kind.CAMERA || kind == MovieSequence.Kind.TRANSFORM) {
             float[] data = new float[kind == MovieSequence.Kind.CAMERA ? 11 : 10];
             for (int i = 0; i < 3; i++) {

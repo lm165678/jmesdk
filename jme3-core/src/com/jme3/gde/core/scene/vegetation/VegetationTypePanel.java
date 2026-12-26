@@ -33,6 +33,10 @@ final class VegetationTypePanel extends JPanel {
     private final JCheckBox collisions;
 
     VegetationTypePanel(VegetationType source) {
+        this(source, false);
+    }
+
+    VegetationTypePanel(VegetationType source, boolean direct) {
         super(new GridLayout(0, 2, 12, 10));
         this.source = source;
         name = new JTextField(source.getName(), 20);
@@ -49,9 +53,13 @@ final class VegetationTypePanel extends JPanel {
         terrain = new JCheckBox("", source.isTerrainSurfaces());
         meshes = new JCheckBox("", source.isMeshSurfaces());
         collisions = new JCheckBox("", source.isCollisionEnabled());
+        if (direct) {
+            collisions.setSelected(false);
+            collisions.setEnabled(false);
+        }
         collisions.setToolTipText(WorldEditorMessages.text("vegetationCollisionHint"));
         add("vegetationTypeName", name);
-        JLabel model = new JLabel(source.getModel());
+        JLabel model = new JLabel(direct ? WorldEditorMessages.text("fastDirect") : source.getModel());
         model.setToolTipText(source.getModel());
         add("vegetationModel", model);
         add("vegetationDensity", density);

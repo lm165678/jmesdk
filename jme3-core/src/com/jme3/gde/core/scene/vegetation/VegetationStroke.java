@@ -11,6 +11,7 @@ import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.instancing.InstancedGeometry;
+import com.jme3.scene.instancing.FastInstancedNode;
 import com.jme3.scene.vegetation.VegetationInstancedNode;
 import com.jme3.scene.vegetation.VegetationType;
 import com.jme3.terrain.geomipmap.TerrainPatch;
@@ -26,13 +27,18 @@ import java.util.UUID;
  * Independent multi-type brush transaction for terrain and ordinary mesh surfaces.
  * 第一步：工作线程 prepare 类型模型；第二步：场景线程创建笔画并多次 dab；
  * 第三步：结束时将整个笔画登记到撤销管理器。每次最多512个候选，单笔最多8192个实例。
- * Local collections are independent of world regions, with at most4096 placements
- * per collection. All mutation/undo/redo runs on the scene thread. Hit filtering
+ * Standard collections have at most 4096 placements. Fast layers use pages of
+ * transforms. All mutation/undo/redo runs on the scene thread. Hit filtering
  * happens before creation; a failed dab rolls back its own changes. No source
  * model/material or lighting implementation is modified.
  */
 public final class VegetationStroke extends AbstractUndoableSceneEdit {
-    public record BrushType(VegetationType type, String asset, Spatial prototype) {
+    /** A J3V brush or a direct reference to an existing fast layer in this scene. */
+    public record BrushType(VegetationType type, String asset, Spatial prototype, FastInstancedNode destination) {
+        public BrushType(VegetationType type, String asset, Spatial prototype) {
+            this(type, asset, prototype, null);
+        }
+
         /** Worker-side preparation; returned prototypes are read-only after publication. */
         public static BrushType prepare(VegetationType type, String asset, Spatial loadedModel) {
             Spatial prototype = VegetationCollisionSupport.prepare(loadedModel, type.isCollisionEnabled());
@@ -61,9 +67,29 @@ public final class VegetationStroke extends AbstractUndoableSceneEdit {
     private final Map<Key, List<VegetationInstancedNode>> collections = new HashMap<>();
     private final List<Placement> placements = new ArrayList<>();
     private final Map<VegetationInstancedNode, Node> created = new IdentityHashMap<>();
+    private final FastVegetation fast;
     private boolean applied = true;
 
     public VegetationStroke(Node root, List<BrushType> selected, float collectionSize, long seed, Runnable changed) {
+        this(root, selected, collectionSize, seed, changed, 0);
+    }
+
+    /**
+     * Positive fastCellSize selects transform-only layers. Zero retains the ordinary brush.
+     * The size only affects layers created by this stroke. Run on the scene thread.
+     * <pre>{@code
+     * // 第一步：选择支持实例化的静态单网格类型，关闭逐株碰撞。
+     * var grass = BrushType.prepare(type, "Vegetation/Grass.j3v", model);
+     * // 第二步：启用快速笔刷，指定 16 单位分块。原有类型仍可用普通笔刷绘制。
+     * var stroke = new VegetationStroke(root, List.of(grass), 128, 42, markDirty, 16);
+     * stroke.dab(center, 5, 1);
+     * // 第三步：将一次拖动登记为一个撤销项。撤销按逆序释放槽位。
+     * stroke.sceneUndo();
+     * stroke.sceneRedo();
+     * }</pre>
+     */
+    public VegetationStroke(Node root, List<BrushType> selected, float collectionSize, long seed, Runnable changed,
+            float fastCellSize) {
         this.root = java.util.Objects.requireNonNull(root);
         this.types = List.copyOf(selected);
         this.collectionSize = collectionSize;
@@ -78,15 +104,21 @@ public final class VegetationStroke extends AbstractUndoableSceneEdit {
             }
         }
         com.jme3.gde.core.scene.SceneGraphUpdates.update(root);
-        collect(root);
+        fast = fastCellSize == 0 ? null : new FastVegetation(root, types, collectionSize, fastCellSize, changed);
+        if (fast == null) {
+            if (types.stream().anyMatch(type -> type.destination() != null)) {
+                throw new IllegalArgumentException(WorldEditorMessages.text("fastLayerOnly"));
+            }
+            collect(root);
+        }
     }
 
     public int getPlacementCount() {
-        return placements.size();
+        return fast == null ? placements.size() : fast.count();
     }
 
     public boolean isEmpty() {
-        return placements.isEmpty();
+        return getPlacementCount() == 0;
     }
 
     public void dab(Vector3f center, float radius, float strength) {
@@ -108,7 +140,7 @@ public final class VegetationStroke extends AbstractUndoableSceneEdit {
             attempts += count;
             counts.put(brush, count);
         }
-        if (attempts > 512 || placements.size() + attempts > 8192) {
+        if (attempts > 512 || getPlacementCount() + attempts > 8192) {
             throw new IllegalArgumentException(WorldEditorMessages.text("vegetationStrokeLimit"));
         }
         List<Planned> planned = new ArrayList<>();
@@ -116,6 +148,11 @@ public final class VegetationStroke extends AbstractUndoableSceneEdit {
         for (var entry : counts.entrySet()) {
             BrushType brush = entry.getKey();
             VegetationType type = brush.type();
+            if (fast != null) {
+                Grid local = new Grid(type.getMinimumSpacing());
+                fast.nearby(brush, center, radius + type.getMinimumSpacing(), local::add);
+                spacing.put(type.getId(), local);
+            }
             Grid pending = pendingSpacing.computeIfAbsent(type.getId(), key -> new Grid(type.getMinimumSpacing()));
             for (int i = 0; i < entry.getValue(); i++) {
                 double angle = random.nextDouble() * Math.PI * 2;
@@ -128,21 +165,26 @@ public final class VegetationStroke extends AbstractUndoableSceneEdit {
                 }
                 float yaw = (float) random.nextDouble(Math.PI * 2);
                 float scale = type.getMinimumScale() + random.nextFloat() * (type.getMaximumScale() - type.getMinimumScale());
-                Node placement = new Node(type.getName());
-                placement.attachChild(VegetationCollisionSupport.copyInstance(brush.prototype()));
-                placement.setUserData("jme.vegetation.yaw", yaw);
-                planned.add(new Planned(brush, hit, yaw, scale, placement, UUID.randomUUID().toString()));
+                planned.add(new Planned(brush, hit, yaw, scale));
                 pending.add(hit.position());
             }
+        }
+        if (fast != null) {
+            fast.paint(planned);
+            return;
         }
         List<Placement> installed = new ArrayList<>();
         List<VegetationInstancedNode> newCollections = new ArrayList<>();
         try {
             for (Planned plan : planned) {
                 VegetationInstancedNode collection = collection(plan, newCollections);
-                setPlacementTransform(plan.root(), collection, plan.hit(), plan.brush().type(), plan.yaw(), plan.scale());
-                collection.addInstance(plan.root(), plan.id());
-                installed.add(new Placement(collection, plan.root(), plan.id()));
+                Node placement = new Node(plan.brush().type().getName());
+                placement.attachChild(VegetationCollisionSupport.copyInstance(plan.brush().prototype()));
+                placement.setUserData("jme.vegetation.yaw", plan.yaw());
+                setPlacementTransform(placement, collection, plan.hit(), plan.brush().type(), plan.yaw(), plan.scale());
+                String id = UUID.randomUUID().toString();
+                collection.addInstance(placement, id);
+                installed.add(new Placement(collection, placement, id));
             }
         } catch (RuntimeException failure) {
             for (Placement placement : installed) {
@@ -218,6 +260,23 @@ public final class VegetationStroke extends AbstractUndoableSceneEdit {
         }
     }
 
+    /** Loaded terrain patches may still have bounds computed before parent transforms were read. */
+    static void prepareSurfaces(Spatial root) {
+        refreshTerrain(root);
+        com.jme3.gde.core.scene.SceneGraphUpdates.update(root);
+    }
+
+    private static void refreshTerrain(Spatial spatial) {
+        if (spatial instanceof com.jme3.terrain.geomipmap.TerrainQuad terrain) {
+            terrain.forceRefresh(true, true, false);
+        } else if (spatial instanceof Node node && !(node instanceof FastInstancedNode)
+                && !(node instanceof com.jme3.scene.instancing.InstancedNode)) {
+            for (Spatial child : node.getChildren()) {
+                refreshTerrain(child);
+            }
+        }
+    }
+
     /** Finds the first eligible downward hit, skipping all vegetation sources. */
     static Hit surface(Node root, VegetationType type, float x, float aroundY, float z) {
         CollisionResults results = new CollisionResults();
@@ -255,7 +314,7 @@ public final class VegetationStroke extends AbstractUndoableSceneEdit {
 
     static boolean insideVegetation(Spatial spatial) {
         for (Spatial owner = spatial; owner != null; owner = owner.getParent()) {
-            if (owner instanceof VegetationInstancedNode) {
+            if (owner instanceof VegetationInstancedNode || owner instanceof FastInstancedNode) {
                 return true;
             }
         }
@@ -264,7 +323,7 @@ public final class VegetationStroke extends AbstractUndoableSceneEdit {
 
     /** Rejects complete vegetation subtrees before collision, rather than testing every instance. */
     static void collideSurfaces(Spatial spatial, Ray ray, CollisionResults results) {
-        if (spatial instanceof VegetationInstancedNode || spatial instanceof InstancedGeometry
+        if (spatial instanceof VegetationInstancedNode || spatial instanceof FastInstancedNode || spatial instanceof InstancedGeometry
                 || spatial.getCullHint() == Spatial.CullHint.Always
                 || spatial.getWorldBound() != null && !spatial.getWorldBound().intersects(ray)) {
             return;
@@ -300,20 +359,30 @@ public final class VegetationStroke extends AbstractUndoableSceneEdit {
 
     static void setPlacementTransform(Spatial placement, VegetationInstancedNode collection, Hit hit, VegetationType type, float yaw, float scale) {
         placement.setLocalTranslation(collection.worldToLocal(hit.position(), null));
+        Quaternion rotation = orientation(hit, type, yaw);
+        placement.setLocalRotation(collection.getWorldRotation().inverse().mult(rotation));
+        Vector3f parentScale = collection.getWorldScale();
+        placement.setLocalScale(scale / parentScale.x, scale / parentScale.y, scale / parentScale.z);
+    }
+
+    static Quaternion orientation(Hit hit, VegetationType type, float yaw) {
         Quaternion rotation = new Quaternion().fromAngleAxis(yaw, Vector3f.UNIT_Y);
         if (type.isAlignToNormal() && hit.normal().y < .999999f) {
             Vector3f axis = Vector3f.UNIT_Y.cross(hit.normal()).normalizeLocal();
             rotation = new Quaternion().fromAngleAxis((float) Math.acos(hit.normal().y), axis).mult(rotation);
         }
-        placement.setLocalRotation(collection.getWorldRotation().inverse().mult(rotation));
-        Vector3f parentScale = collection.getWorldScale();
-        placement.setLocalScale(scale / parentScale.x, scale / parentScale.y, scale / parentScale.z);
+        return rotation;
     }
 
     @Override
     public void sceneUndo() {
         if (!applied) {
             throw new IllegalStateException("Vegetation stroke is already undone");
+        }
+        if (fast != null) {
+            fast.undo();
+            applied = false;
+            return;
         }
         for (Placement placement : placements) {
             if (placement.root().getParent() != placement.collection()) {
@@ -338,6 +407,11 @@ public final class VegetationStroke extends AbstractUndoableSceneEdit {
         if (applied) {
             throw new IllegalStateException("Vegetation stroke is already applied");
         }
+        if (fast != null) {
+            fast.redo();
+            applied = true;
+            return;
+        }
         for (var entry : created.entrySet()) {
             if (entry.getKey().getParent() == null) {
                 entry.getValue().attachChild(entry.getKey());
@@ -358,7 +432,7 @@ public final class VegetationStroke extends AbstractUndoableSceneEdit {
 
     record Hit(Vector3f position, Vector3f normal) { }
     private record Key(String type, long x, long z) { }
-    private record Planned(BrushType brush, Hit hit, float yaw, float scale, Node root, String id) { }
+    record Planned(BrushType brush, Hit hit, float yaw, float scale) { }
     private record Placement(VegetationInstancedNode collection, Node root, String id) { }
 
     private static final class Grid {

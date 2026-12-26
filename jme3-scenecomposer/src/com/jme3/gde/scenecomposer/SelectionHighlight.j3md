@@ -1,6 +1,8 @@
 MaterialDef EditorSelectionMask {
     MaterialParameters {
         Texture2D ColorMap
+        Boolean UseInstancing
+        Color SelectionColor
         Float AlphaDiscardThreshold
         Int NumberOfBones
         Matrix4Array BoneMatrices
@@ -13,9 +15,12 @@ MaterialDef EditorSelectionMask {
         FragmentShader GLSL330 GLSL150 GLSL100: com/jme3/gde/scenecomposer/SelectionHighlight.frag
         WorldParameters {
             WorldViewProjectionMatrix
+            ViewProjectionMatrix
         }
         Defines {
             HAS_COLORMAP : ColorMap
+            INSTANCING : UseInstancing
+            DIRECT_SELECTION : SelectionColor
             NUM_BONES : NumberOfBones
             NUM_MORPH_TARGETS : NumberOfMorphTargets
             NUM_TARGETS_BUFFERS : NumberOfTargetsBuffers

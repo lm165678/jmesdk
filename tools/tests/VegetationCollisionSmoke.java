@@ -23,7 +23,9 @@ import java.util.List;
 public final class VegetationCollisionSmoke {
     public static void main(String[] args) throws Exception {
         java.util.Locale.setDefault(java.util.Locale.ENGLISH);
-        com.jme3.system.NativeLibraryLoader.setCustomExtractionFolder(java.nio.file.Files.createTempDirectory("vegetation-native-").toString());
+        if (com.jme3.system.NativeLibraryLoader.isExtractNativeLibraries()) {
+            com.jme3.system.NativeLibraryLoader.setCustomExtractionFolder(java.nio.file.Files.createTempDirectory("vegetation-native-").toString());
+        }
         com.jme3.system.NativeLibraryLoader.loadNativeLibrary("bulletjme", true);
         DesktopAssetManager assets = new DesktopAssetManager(true);
         Geometry model = new Geometry("Tree", new Box(1, 1, 1));

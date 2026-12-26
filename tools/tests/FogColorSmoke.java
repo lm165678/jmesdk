@@ -24,6 +24,7 @@ import java.nio.file.Files;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import javax.swing.JFrame;
+import javax.swing.JButton;
 import javax.swing.JSpinner;
 import javax.swing.SwingUtilities;
 import org.openide.filesystems.FileUtil;
@@ -40,6 +41,10 @@ public final class FogColorSmoke {
     private static SceneApplication app;
     private static EditorVolumetricFogPanel panel;
     private static JSpinner density;
+    private static JSpinner pixelSize;
+    private static JSpinner depthSlices;
+    private static JButton apply;
+    private static JButton defaults;
     private static SceneRequest request;
 
     public static final class TestLookup extends ProxyLookup {
@@ -99,6 +104,18 @@ public final class FogColorSmoke {
                 if (component instanceof javax.swing.JLabel label && "Density".equals(label.getText())) {
                     density = (JSpinner) label.getLabelFor();
                 }
+                if (component instanceof javax.swing.JLabel label && "Grid pixel size".equals(label.getText())) {
+                    pixelSize = (JSpinner) label.getLabelFor();
+                }
+                if (component instanceof javax.swing.JLabel label && "Depth slices".equals(label.getText())) {
+                    depthSlices = (JSpinner) label.getLabelFor();
+                }
+                if (component instanceof JButton button && "Apply".equals(button.getText())) {
+                    apply = button;
+                }
+                if (component instanceof JButton button && "Restore defaults".equals(button.getText())) {
+                    defaults = button;
+                }
             }
         });
         render(() -> {
@@ -141,6 +158,23 @@ public final class FogColorSmoke {
         require(Math.abs((sample() & 255) - (white & 255)) <= 3, "Undo did not restore the preview");
         SwingUtilities.invokeAndWait(UNDO::redo);
         sync();
+        SwingUtilities.invokeAndWait(() -> {
+            require(pixelSize.getValue().equals(0) && depthSlices.getValue().equals(48), "Incorrect grid defaults");
+            density.setValue(.02d);
+            pixelSize.setValue(8);
+            depthSlices.setValue(65);
+            apply.doClick();
+        });
+        sync();
+        require(render(() -> WORLD.getVolumetricFogGridPixelSize() == 8
+                && WORLD.getVolumetricFogGridSizeZ() == 65), "Grid edit failed");
+        require(Math.abs((sample() & 255) - (tinted & 255)) <= 3, "Grid resize changed uniform fog");
+        SwingUtilities.invokeAndWait(UNDO::undo);
+        sync();
+        require(render(() -> WORLD.getVolumetricFogGridPixelSize() == 0
+                && WORLD.getVolumetricFogGridSizeZ() == 48), "Grid undo failed");
+        SwingUtilities.invokeAndWait(UNDO::redo);
+        sync();
         byte[] bytes = render(() -> {
             ByteArrayOutputStream stream = new ByteArrayOutputStream();
             BinaryExporter.getInstance().save(ROOT, stream);
@@ -148,6 +182,12 @@ public final class FogColorSmoke {
         });
         Node saved = (Node) new BinaryImporter().load(bytes);
         require(saved.getControl(WorldSettings.class).getVolumetricFogColor().equals(orange), "Redo or save failed");
+        require(saved.getControl(WorldSettings.class).getVolumetricFogGridPixelSize() == 8
+                && saved.getControl(WorldSettings.class).getVolumetricFogGridSizeZ() == 65, "Grid save failed");
+        SwingUtilities.invokeAndWait(defaults::doClick);
+        sync();
+        require(render(() -> WORLD.getVolumetricFogGridPixelSize() == 0
+                && WORLD.getVolumetricFogGridSizeZ() == 48), "Grid reset failed");
     }
 
     private static int sample() throws Exception {

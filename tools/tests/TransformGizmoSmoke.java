@@ -300,6 +300,7 @@ public final class TransformGizmoSmoke {
                 tools.createOnTopToolNode();
                 return tools;
             }).get(30, TimeUnit.SECONDS);
+            com.jme3.gde.scenecomposer.FastInstanceViewportSmoke.verifyToggle(app, controller, root, pivot);
             var toolField = SceneComposerToolController.class.getDeclaredField("editTool");
             toolField.setAccessible(true);
             var markerField = SceneEditTool.class.getDeclaredField("axisMarker");
@@ -313,6 +314,8 @@ public final class TransformGizmoSmoke {
                 Camera camera = app.getOverlayView().getCamera();
                 camera.setParallelProjection(false);
                 camera.setFrustumPerspective(45f, (float) camera.getWidth() / camera.getHeight(), .1f, 350f);
+                com.jme3.gde.scenecomposer.FastInstanceViewportSmoke.verify(
+                        app.getAssetManager(), controller, camera, root, pivot);
                 for (int key : new int[]{KeyInput.KEY_Q, KeyInput.KEY_W, KeyInput.KEY_E, KeyInput.KEY_R}) {
                     camera.setLocation(new Vector3f(0, 0, 15));
                     camera.lookAt(Vector3f.ZERO, Vector3f.UNIT_Y);

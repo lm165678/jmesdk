@@ -53,6 +53,13 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
 
     private final Map<String, String[]> parameterNames = new LinkedHashMap<>();
 
+    private final List<String> terrains = new ArrayList<>();
+
+    private final JTabbedPane bottom = new JTabbedPane();
+
+    private final PathEditor paths = new PathEditor(this::change, status::setText, targets.keySet(),
+            terrains, this::capture);
+
     private final Deque<String> undo = new ArrayDeque<>();
 
     private final Deque<String> redo = new ArrayDeque<>();
@@ -64,12 +71,15 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
     private final AtomicBoolean cancel = new AtomicBoolean();
 
     private final javax.swing.Timer timer;
+    private javax.sound.sampled.Clip soundtrack;
+    private long audioRequest;
 
     private FileObject assets;
 
     private Path document;
 
     private volatile MovieRenderSession renderer;
+    private Map<String, MoviePostProcessing.Value> filters = Map.of();
 
     private volatile long revision;
 
@@ -100,6 +110,7 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
             cursor.setValue(0);
         });
         action(bar, "Render preview", "preview", this::preview);
+        button(bar, "Output & WAV", this::outputSettings);
         action(bar, "Export PNG sequence", "export", this::export);
         top.add(bar);
         JPanel fields = new JPanel(new GridBagLayout());
@@ -127,7 +138,11 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
                 return super.getListCellRendererComponent(owner, track.name + " [" + track.kind + "]", index, selected, focus);
             }
         });
-        list.addListSelectionListener(event -> showKeys());
+        list.addListSelectionListener(event -> {
+            if (!updating && !event.getValueIsAdjusting()) {
+                showKeys();
+            }
+        });
         JPanel left = new JPanel(new BorderLayout());
         left.add(new JScrollPane(list));
         JPanel trackButtons = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 4));
@@ -141,7 +156,6 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
         image.setPreferredSize(new Dimension(640, 360));
         JSplitPane scene = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, new JScrollPane(image));
         scene.setResizeWeight(.25);
-        JTabbedPane bottom = new JTabbedPane();
         bottom.addTab("Timeline", new JScrollPane(timeline));
         JPanel editor = new JPanel(new BorderLayout());
         keyTable.setDefaultEditor(Object.class, null);
@@ -152,6 +166,7 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
         button(keyButtons, "Delete key", this::deleteKey);
         editor.add(keyButtons, BorderLayout.SOUTH);
         bottom.addTab("Keyframes", editor);
+        bottom.addTab("Path", paths);
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, scene, bottom);
         split.setResizeWeight(.65);
         add(split);
@@ -169,6 +184,7 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
         cursor.addChangeListener(event -> {
             timeline.repaint();
             if (!updating) {
+                paths.cursor((Integer) cursor.getValue());
                 preview();
             }
         });
@@ -216,9 +232,12 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
             return;
         }
         movie = new MovieSequence();
+        paths.stop();
         movie.source = path;
+        filters = Map.of();
         assets = manager.getAssetFolder();
         targets.clear();
+        terrains.clear();
         parameterNames.clear();
         document = null;
         dirty = false;
@@ -242,7 +261,8 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
                     scene = new ProjectAssetManager(folder).loadModel(savedMovie.source);
                 }
                 Map<String, String[]> result = new LinkedHashMap<>();
-                collect(scene, ".", result);
+                List<String> surfaces = new ArrayList<>();
+                collect(scene, ".", result, surfaces);
                 Map<String, String[]> parameters = new LinkedHashMap<>();
                 collectParameters(scene, ".", parameters);
                 EventQueue.invokeLater(() -> {
@@ -255,9 +275,11 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
                         }
                         targets.clear();
                         targets.putAll(result);
+                        terrains.clear();
+                        terrains.addAll(surfaces);
                         parameterNames.clear();
                         parameterNames.putAll(parameters);
-                        status.setText("Scene ready — add tracks and capture keys");
+                        status.setText("Scene ready — render a preview to populate the FPP filter list");
                     }
                 });
             } catch (Exception failure) {
@@ -266,13 +288,17 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
         });
     }
 
-    private static void collect(Spatial spatial, String path, Map<String, String[]> output) {
+    private static void collect(Spatial spatial, String path, Map<String, String[]> output, List<String> surfaces) {
+        if (spatial instanceof com.jme3.terrain.geomipmap.TerrainQuad
+                && !(spatial.getParent() instanceof com.jme3.terrain.geomipmap.TerrainQuad)) {
+            surfaces.add(path);
+        }
         AnimComposer composer = spatial.getControl(AnimComposer.class);
         output.put(path, composer == null ? new String[0] : composer.getAnimClipsNames().toArray(String[]::new));
         if (spatial instanceof Node node) {
             for (int i = 0; i < node.getQuantity(); i++) {
                 Spatial child = node.getChild(i);
-                collect(child, MoviePlayback.childPath(path, i, child.getName()), output);
+                collect(child, MoviePlayback.childPath(path, i, child.getName()), output, surfaces);
             }
         }
     }
@@ -304,10 +330,26 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
         }
         JTextField name = new JTextField("Track " + (tracks.size() + 1));
         JComboBox<MovieSequence.Kind> kind = new JComboBox<>(MovieSequence.Kind.values());
-        JComboBox<String> target = new JComboBox<>(targets.keySet().toArray(String[]::new));
+        JComboBox<String> target = new JComboBox<>();
+        JTextField search = PathEditor.targetFilter(targets.keySet(), target);
+        JCheckBox camera = new JCheckBox("Output camera");
+        camera.addActionListener(event -> target.setEnabled(!camera.isSelected()));
         JComboBox<String> parameter = new JComboBox<>();
+        JComboBox<String> filter = new JComboBox<>(filters.keySet().stream()
+                .map(id -> id.substring(0, id.indexOf('.'))).distinct().toArray(String[]::new));
+        filter.setEnabled(false);
         Runnable updateParameters = () -> {
             parameter.removeAllItems();
+            boolean post = kind.getSelectedItem() == MovieSequence.Kind.FPP;
+            filter.setEnabled(post);
+            search.setEnabled(!post);
+            if (post) {
+                String prefix = filter.getSelectedItem() + ".";
+                parameter.setEnabled(true);
+                filters.keySet().stream().filter(id -> id.startsWith(prefix))
+                        .forEach(id -> parameter.addItem(id.substring(prefix.length())));
+                return;
+            }
             boolean enabled = kind.getSelectedItem() == MovieSequence.Kind.FLOAT || kind.getSelectedItem() == MovieSequence.Kind.BOOLEAN || kind.getSelectedItem() == MovieSequence.Kind.TRIGGER;
             parameter.setEnabled(enabled);
             if (enabled) {
@@ -316,20 +358,66 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
                 }
             }
         };
-        kind.addActionListener(event -> updateParameters.run());
+        camera.setEnabled(false);
+        kind.addActionListener(event -> {
+            camera.setEnabled(kind.getSelectedItem() == MovieSequence.Kind.PATH);
+            camera.setSelected(false);
+            target.setEnabled(kind.getSelectedItem() != MovieSequence.Kind.CAMERA
+                    && kind.getSelectedItem() != MovieSequence.Kind.FPP);
+            updateParameters.run();
+        });
+        filter.addActionListener(event -> updateParameters.run());
         target.addActionListener(event -> updateParameters.run());
+        target.addPropertyChangeListener("model", event -> updateParameters.run());
+        target.setEnabled(kind.getSelectedItem() != MovieSequence.Kind.CAMERA);
         updateParameters.run();
-        if (confirm(form("Name", name, "Type", kind, "Target", target, "Animation parameter", parameter), "Add movie track")) {
+        if (confirm(form("Name", name, "Type", kind, "Find node", search, "Target", target, "PATH destination", camera,
+                "FPP filter", filter, "Parameter", parameter), "Add movie track")) {
+            int previousCount = movie.tracks.size();
             change(() -> {
                 MovieSequence.Kind selectedKind = (MovieSequence.Kind) kind.getSelectedItem();
+                if (selectedKind == MovieSequence.Kind.FPP) {
+                    String targetId = (String) filter.getSelectedItem();
+                    String field = (String) parameter.getSelectedItem();
+                    var value = filters.get(targetId + "." + field);
+                    if (value == null) {
+                        throw new IllegalArgumentException("Preview the saved scene with post-processing enabled first.");
+                    }
+                    String label = name.getText().trim();
+                    if (label.equals("Track " + (tracks.size() + 1))) {
+                        label = targetId + " / " + field;
+                    }
+                    var track = new MovieSequence.Track(label, selectedKind, targetId, field);
+                    if (value.type().equals("boolean")) {
+                        track.interpolation = MovieSequence.Interpolation.STEP;
+                    }
+                    track.put(new MovieSequence.Key(0, new float[]{value.initial()}, ""));
+                    movie.tracks.add(track);
+                    return;
+                }
+                if (target.isEnabled() && target.getSelectedItem() == null) {
+                    throw new IllegalArgumentException("Select an existing target node");
+                }
                 String selectedTarget = Objects.toString(target.getSelectedItem(), ".");
                 if (selectedKind == MovieSequence.Kind.CLIP && targets.getOrDefault(selectedTarget, new String[0]).length == 0) {
                     throw new IllegalArgumentException("Choose a target containing animation clips");
                 }
-                movie.tracks.add(new MovieSequence.Track(name.getText().trim(), selectedKind, selectedTarget,
-                        Objects.toString(parameter.getSelectedItem(), "")));
+                MovieSequence.Track added = new MovieSequence.Track(name.getText().trim(), selectedKind,
+                        camera.isSelected() ? MoviePath.CAMERA : selectedTarget, Objects.toString(parameter.getSelectedItem(), ""));
+                if (added.path != null) {
+                    added.put(new MovieSequence.Key(0, new float[]{0}, "LINEAR"));
+                    if (movie.frames > 1) {
+                        added.put(new MovieSequence.Key(movie.frames - 1, new float[]{1}, "LINEAR"));
+                    }
+                }
+                movie.tracks.add(added);
             });
-            list.setSelectedIndex(tracks.size() - 1);
+            if (movie.tracks.size() > previousCount) {
+                list.setSelectedIndex(tracks.size() - 1);
+                if (list.getSelectedValue().path != null) {
+                    bottom.setSelectedComponent(paths);
+                }
+            }
         }
     }
 
@@ -350,7 +438,19 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
             return;
         }
         int at = Math.min((Integer) cursor.getValue(), movie.frames - 1);
-        if (track.kind == MovieSequence.Kind.CAMERA) {
+        if (track.path != null) {
+            var key = track.keys.get(at);
+            if (key == null) {
+                key = new MovieSequence.Key(at, new float[]{MoviePath.progress(track, at)}, "LINEAR");
+            }
+            keyDialog(track, key, track.keys.containsKey(at));
+        } else if (track.kind == MovieSequence.Kind.FPP) {
+            var previous = track.keys.floorEntry(at);
+            var property = filters.get(track.target + "." + track.parameter);
+            float value = previous == null ? (property == null ? 0 : property.initial()) : previous.getValue().values[0];
+            keyDialog(track, track.keys.getOrDefault(at, new MovieSequence.Key(at, new float[]{value}, "")),
+                    track.keys.containsKey(at));
+        } else if (track.kind == MovieSequence.Kind.CAMERA) {
             SceneApplication app = SceneApplication.getApplication();
             long capturedRevision = revision;
             app.enqueue(() -> {
@@ -403,7 +503,9 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
     }
 
     private void keyDialog(MovieSequence.Track track, MovieSequence.Key old, boolean replace) {
-        MovieKeyEditor editor = new MovieKeyEditor(track.kind, old, movie.frames, targets.getOrDefault(track.target, new String[0]));
+        String id = track.target + "." + track.parameter;
+        MovieKeyEditor editor = new MovieKeyEditor(track.kind, old, movie.frames,
+                targets.getOrDefault(track.target, new String[0]), filters.get(id), id);
         if (confirm(editor, "Edit keyframe")) {
             change(() -> {
                 MovieSequence.Key next = editor.key();
@@ -432,7 +534,6 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
             return;
         }
         String before = movie.encode();
-        int selected = list.getSelectedIndex();
         try {
             action.run();
             movie.validate();
@@ -441,7 +542,6 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
             dirty = true;
             invalidatePreview();
             refresh();
-            list.setSelectedIndex(Math.min(selected, tracks.size() - 1));
         } catch (Exception failure) {
             try {
                 movie = MovieSequence.decode(before);
@@ -469,6 +569,7 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
 
     private void refresh() {
         updating = true;
+        int selected = list.getSelectedIndex();
         source.setText(movie.source);
         source.setToolTipText(movie.source);
         fps.setValue(movie.fps);
@@ -478,6 +579,7 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
         }
         tracks.clear();
         movie.tracks.forEach(tracks::addElement);
+        list.setSelectedIndex(Math.min(selected, tracks.size() - 1));
         updating = false;
         showKeys();
         timeline.revalidate();
@@ -488,16 +590,50 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
         keys.setRowCount(0);
         MovieSequence.Track track = list.getSelectedValue();
         if (track != null) {
-            track.keys.values().forEach(key -> keys.addRow(new Object[] { key.frame, join(key.values), key.text }));
+            track.keys.values().forEach(key -> keys.addRow(new Object[] { key.frame,
+                    track.path == null ? join(key.values) : String.format(Locale.ROOT, "%.2f%%", key.values[0] * 100),
+                    key.text }));
         }
+        keyTable.getColumnModel().getColumn(2).setHeaderValue(track != null && track.path != null
+                ? "Ease to next key" : "Clip / CUT");
+        keyTable.getTableHeader().repaint();
+        paths.refresh(track, assets == null ? null : assets.getFileObject(movie.source), (Integer) cursor.getValue());
     }
 
     private void invalidatePreview() {
+        stopPlayback();
         revision++;
         MovieRenderSession old = renderer;
         renderer = null;
         if (old != null) {
             old.close();
+            worker.post(() -> {
+                try {
+                    old.awaitClosed();
+                } catch (Exception failure) {
+                    EventQueue.invokeLater(() -> error(failure));
+                }
+            });
+        }
+    }
+
+    private void outputSettings() {
+        if (assets == null || exporting) {
+            return;
+        }
+        var width = number(movie.width, 16, 8192);
+        var height = number(movie.height, 16, 8192);
+        var wav = new JTextField(movie.soundtrack, 34);
+        if (confirm(form("Output width", width, "Output height", height,
+                "Preview WAV (asset path)", wav), "Movie output and sound")) {
+            change(() -> {
+                movie.width = (Integer) width.getValue();
+                movie.height = (Integer) height.getValue();
+                movie.soundtrack = wav.getText().trim().replace('\\', '/');
+                if (!movie.soundtrack.isEmpty() && assets.getFileObject(movie.soundtrack) == null) {
+                    throw new IllegalArgumentException("WAV asset not found");
+                }
+            });
         }
     }
 
@@ -505,13 +641,70 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
         if (timer.isRunning()) {
             stopPlayback();
         } else if (assets != null && !exporting) {
+            if ((Integer) cursor.getValue() == movie.frames - 1) {
+                cursor.setValue(0);
+            }
             timer.setDelay(Math.max(1, 1000 / movie.fps));
             timer.start();
             preview();
+            if (!movie.soundtrack.isEmpty()) {
+                openSoundtrack(assets.getFileObject(movie.soundtrack), ++audioRequest);
+            }
+        }
+    }
+
+    private void openSoundtrack(FileObject wav, long request) {
+        worker.post(() -> {
+            javax.sound.sampled.Clip clip = null;
+            try {
+                if (wav == null || wav.getSize() > 67108864) {
+                    throw new IllegalArgumentException("Choose a local PCM WAV up to 64 MiB");
+                }
+                try (var stream = javax.sound.sampled.AudioSystem.getAudioInputStream(FileUtil.toFile(wav))) {
+                    clip = javax.sound.sampled.AudioSystem.getClip();
+                    clip.open(stream);
+                }
+                var ready = clip;
+                EventQueue.invokeLater(() -> {
+                    if (request != audioRequest || closed || !timer.isRunning()) {
+                        ready.close();
+                    } else {
+                        soundtrack = ready;
+                        syncSoundtrack((Integer) cursor.getValue());
+                    }
+                });
+            } catch (Exception error) {
+                if (clip != null) {
+                    clip.close();
+                }
+                EventQueue.invokeLater(() -> {
+                    if (request == audioRequest) {
+                        status.setText("Silent preview — " + error.getMessage());
+                    }
+                });
+            }
+        });
+    }
+
+    private void syncSoundtrack(int frame) {
+        if (soundtrack != null) {
+            long position = frame * 1000000L / movie.fps;
+            if (position >= soundtrack.getMicrosecondLength()) {
+                soundtrack.stop();
+            } else if (!soundtrack.isRunning() || Math.abs(position - soundtrack.getMicrosecondPosition()) > 125000L) {
+                soundtrack.setMicrosecondPosition(position);
+                soundtrack.start();
+            }
         }
     }
 
     private void stopPlayback() {
+        audioRequest++;
+        if (soundtrack != null) {
+            soundtrack.stop();
+            soundtrack.close();
+            soundtrack = null;
+        }
         if (timer != null) {
             timer.stop();
         }
@@ -529,21 +722,31 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
             try {
                 MovieRenderSession session = renderer;
                 if (session == null) {
-                    session = new MovieRenderSession(MovieSequence.decode(text), folder, 960, 540);
+                    var snapshot = MovieSequence.decode(text);
+                    float scale = Math.min(960f / snapshot.width, 540f / snapshot.height);
+                    session = new MovieRenderSession(snapshot, folder, Math.max(16, Math.round(snapshot.width * scale)),
+                            Math.max(16, Math.round(snapshot.height * scale)));
                     session.open();
                     if (version != revision || closed) {
                         session.close();
+                        session.awaitClosed();
                         return;
                     }
                     renderer = session;
                 }
                 var pixels = session.render(requested, false).get(60, java.util.concurrent.TimeUnit.SECONDS);
+                var catalog = session.filters();
+                var missing = session.missingFilters();
                 EventQueue.invokeLater(() -> {
                     if (version == revision && !closed) {
+                        filters = catalog;
                         int width = Math.max(320, Math.min(960, image.getWidth() - 12));
-                        image.setIcon(new ImageIcon(pixels.getScaledInstance(width, width * 540 / 960, Image.SCALE_SMOOTH)));
+                        syncSoundtrack(requested);
+                        width = Math.min(width, Math.max(16, image.getHeight() - 12) * pixels.getWidth() / pixels.getHeight());
+                        image.setIcon(new ImageIcon(pixels.getScaledInstance(Math.max(1, width), -1, Image.SCALE_SMOOTH)));
                         image.setText("");
-                        status.setText("Frame " + requested + " / " + (movie.frames - 1) + " — SDR preview");
+                        status.setText("Frame " + requested + " / " + (movie.frames - 1)
+                                + (missing.isEmpty() ? " — SDR preview" : " — Unavailable FPP " + missing));
                     }
                 });
             } catch (Exception failure) {
@@ -633,6 +836,11 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
                         return;
                     }
                     movie = next;
+                    paths.stop();
+                    filters = Map.of();
+                    targets.clear();
+                    terrains.clear();
+                    parameterNames.clear();
                     assets = selected;
                     document = path;
                     dirty = false;
@@ -653,7 +861,7 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
             return;
         }
         stopPlayback();
-        JSpinner width = number(1920, 16, 8192), height = number(1080, 16, 8192);
+        JSpinner width = number(movie.width, 16, 8192), height = number(movie.height, 16, 8192);
         JSpinner first = number(0, 0, movie.frames - 1), last = number(movie.frames - 1, 0, movie.frames - 1), warm = number(16, 0, 10000);
         if (!confirm(form("Width", width, "Height", height, "First frame", first, "Last frame inclusive", last, "Warm-up frames", warm), "Export PNG sequence")) {
             return;
@@ -674,6 +882,7 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
         FileObject folder = assets;
         int w = (Integer) width.getValue(), h = (Integer) height.getValue(), warmup = (Integer) warm.getValue();
         exporting = true;
+        paths.stop();
         invalidatePreview();
         cancel.set(false);
         JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this), "Exporting movie");
@@ -705,6 +914,7 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
     @Override
     public void close() {
         closed = true;
+        paths.stop();
         stopPlayback();
         cancel.set(true);
         invalidatePreview();
@@ -736,7 +946,7 @@ final class MovieEditorPanel extends JPanel implements AutoCloseable {
         return panel;
     }
 
-    private static void button(JPanel panel, String label, Runnable action) {
+    private static void button(JComponent panel, String label, Runnable action) {
         JButton button = new JButton(label);
         button.addActionListener(event -> action.run());
         panel.add(button);

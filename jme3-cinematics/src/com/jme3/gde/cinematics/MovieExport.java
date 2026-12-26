@@ -35,6 +35,9 @@ final class MovieExport {
             }
             for (int at = 0; at <= last && !cancel.get(); at++) {
                 var image = session.render(at, at == 0 && warmup == 0).get(60, TimeUnit.SECONDS);
+                if (!session.missingFilters().isEmpty()) {
+                    throw new IllegalStateException("Missing FPP properties " + session.missingFilters());
+                }
                 if (at >= first) {
                     Path destination = file(directory, at);
                     // Encode before publishing so a failed frame never looks complete.

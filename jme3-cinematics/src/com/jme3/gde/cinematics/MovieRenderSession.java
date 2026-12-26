@@ -1,13 +1,19 @@
 package com.jme3.gde.cinematics;
 
 import com.jme3.app.SimpleApplication;
+import com.jme3.anim.AnimComposer;
+import com.jme3.cinematic.MovieAppState;
+import com.jme3.foliage.FoliageInteractionState;
+import com.jme3.foliage.FoliageInteractorControl;
 import com.jme3.gde.core.assets.ProjectAssetManager;
 import com.jme3.gde.core.scene.PreviewPanelsContext;
 import com.jme3.system.*;
 import com.jme3.texture.*;
 import com.jme3.util.*;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.openide.filesystems.FileObject;
@@ -16,6 +22,16 @@ import org.openide.filesystems.FileObject;
  * One private context, fixed simulation time and bounded requests. Idle contexts
  * block instead of spinning another SDK render loop. Never shares uploaded assets
  * with SceneApplication. All scene operations occur on this context thread.
+ * The SDK and games use the same MovieAppState evaluator. Preview owns the
+ * scene copy and advances by frame. Game playback uses the application clock.
+ * <pre>{@code
+ * // 第一步：给角色节点添加 FoliageInteractorControl，草材质开启 FoliageInteraction，保存场景。
+ * // 第二步：绑定已保存场景并播放。预览和导出自动管理交互场，跳帧时清空旧足迹。
+ * // 第三步：游戏中在已有场景上播放，结束后自动恢复。游戏自行管理交互场。
+ * MovieAppState movie = MovieAppState.load(assetManager, "Movies/Run.j3o", jungle, cam);
+ * stateManager.attach(movie);
+ * movie.play();
+ * }</pre>
  */
 final class MovieRenderSession extends SimpleApplication implements AutoCloseable {
 
@@ -37,6 +53,7 @@ final class MovieRenderSession extends SimpleApplication implements AutoCloseabl
     private final CompletableFuture<Void> ready = new CompletableFuture<>();
 
     private final CompletableFuture<Void> terminated = new CompletableFuture<>();
+    private volatile Thread renderThread;
 
     private final FixedClock clock;
 
@@ -44,7 +61,28 @@ final class MovieRenderSession extends SimpleApplication implements AutoCloseabl
 
     private ByteBuffer pixels;
 
-    private MoviePlayback playback;
+    private MovieAppState playback;
+    private FoliageInteractionState foliage;
+    private MoviePostProcessing post;
+    private volatile java.util.Map<String, MoviePostProcessing.Value> catalog = java.util.Map.of();
+    private volatile java.util.List<String> missing = java.util.List.of();
+
+    java.util.Map<String, MoviePostProcessing.Value> filters() {
+        return catalog;
+    }
+
+    java.util.List<String> missingFilters() {
+        return missing;
+    }
+
+    private void releasePost() {
+        if (post != null) {
+            post.close();
+            post = null;
+        }
+    }
+
+    private int previousFrame = -1;
 
     private com.jme3.scene.Spatial movieScene;
 
@@ -88,6 +126,7 @@ final class MovieRenderSession extends SimpleApplication implements AutoCloseabl
 
     @Override
     public void simpleInitApp() {
+        renderThread = Thread.currentThread();
         try {
             setDisplayFps(false);
             setDisplayStatView(false);
@@ -109,15 +148,33 @@ final class MovieRenderSession extends SimpleApplication implements AutoCloseabl
     }
 
     private void reload() {
+        releasePost();
         if (playback != null) {
-            playback.close();
+            playback.stop();
+            playback = null;
+        }
+        if (foliage != null) {
+            stateManager.detach(foliage);
+            foliage = null;
         }
         if (movieScene != null) {
             movieScene.removeFromParent();
         }
         movieScene = assetManager.loadModel(sequence.source);
         rootNode.attachChild(movieScene);
-        playback = new MoviePlayback(sequence, movieScene, cam);
+        // Untracked composers must stay still in the fixed-frame preview.
+        movieScene.depthFirstTraversal(spatial -> {
+            AnimComposer composer = spatial.getControl(AnimComposer.class);
+            if (composer != null) {
+                composer.setEnabled(false);
+            }
+            if (foliage == null && spatial.getControl(FoliageInteractorControl.class) != null) {
+                foliage = new FoliageInteractionState(movieScene);
+                stateManager.attach(foliage);
+            }
+        });
+        playback = MovieAppState.fromSequence(sequence.encode(), movieScene, cam);
+        previousFrame = -1;
         clock.reset();
     }
 
@@ -141,16 +198,73 @@ final class MovieRenderSession extends SimpleApplication implements AutoCloseabl
             if (request.reset || playback == null) {
                 reload();
             }
-            playback.seek(request.frame, () -> closed.get() || request.result.isCancelled());
+            playback.seekFrame(request.frame, () -> closed.get() || request.result.isCancelled());
+            if (foliage != null && previousFrame >= 0
+                    && request.frame != previousFrame && request.frame != previousFrame + 1) {
+                // A non-contiguous seek must not stamp a path across the skipped interval.
+                foliage.setEnabled(false);
+                foliage.setEnabled(true);
+            }
             clock.frame = request.frame;
+            boolean opening = post == null && sequence.tracks.stream().anyMatch(t ->
+                    (t.kind == MovieSequence.Kind.CAMERA || MoviePath.CAMERA.equals(t.target))
+                    && !t.keys.isEmpty() && request.frame >= t.keys.firstKey());
+            var shot = opening ? cam.clone() : null;
+            if (post != null) {
+                if (request.frame != previousFrame && (request.frame != previousFrame + 1
+                        || sequence.tracks.stream().anyMatch(t -> t.kind == MovieSequence.Kind.CAMERA
+                        && t.keys.containsKey(request.frame) && "CUT".equals(t.keys.get(request.frame).text)))) {
+                    resetHistory();
+                }
+                post.apply(request.frame);
+            }
             super.update();
+            if (post == null) {
+                // WorldSettings installs its filter chain during the first prepareRender.
+                post = new MoviePostProcessing(sequence, viewPort);
+                catalog = post.values();
+                missing = post.missing();
+                if (!missing.isEmpty()) {
+                    java.util.logging.Logger.getLogger(getClass().getName()).warning("Missing FPP bindings " + missing);
+                }
+                // A source scene's Start marker can replace the camera during initialization.
+                if (shot != null) {
+                    cam.copyFrom(shot);
+                    resetHistory();
+                }
+                if (opening || sequence.tracks.stream().anyMatch(t -> t.kind == MovieSequence.Kind.FPP && !t.keys.isEmpty())) {
+                    post.apply(request.frame);
+                    super.update();
+                }
+            }
+            previousFrame = request.frame;
             pixels.clear();
-            renderer.readFrameBufferWithFormat(output, pixels, Image.Format.BGRA8);
-            BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_4BYTE_ABGR);
-            Screenshots.convertScreenShot(pixels, image);
+            // Match the attachment on Vulkan and GL. Convert bottom-up RGBA to top-down ARGB.
+            renderer.readFrameBufferWithFormat(output, pixels, Image.Format.RGBA8);
+            pixels.clear().order(ByteOrder.BIG_ENDIAN);
+            BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+            int[] argb = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+            for (int y = height - 1; y >= 0; y--) {
+                int row = y * width;
+                for (int x = 0; x < width; x++) {
+                    argb[row + x] = post.outputColor(Integer.rotateRight(pixels.getInt(), 8));
+                }
+            }
             request.result.complete(image);
         } catch (Throwable error) {
             request.result.completeExceptionally(error);
+        }
+    }
+
+    private void resetHistory() {
+        for (var processor : viewPort.getProcessors()) {
+            if (processor instanceof com.jme3.post.FilterPostProcessor fpp) {
+                for (var filter : fpp.getFilterList()) {
+                    if (filter instanceof com.jme3.post.filters.TemporalAAFilter taa) {
+                        taa.resetHistory();
+                    }
+                }
+            }
         }
     }
 
@@ -181,8 +295,9 @@ final class MovieRenderSession extends SimpleApplication implements AutoCloseabl
     @Override
     public void destroy() {
         try {
+            releasePost();
             if (playback != null) {
-                playback.close();
+                playback.stop();
             }
             super.destroy();
         } finally {
@@ -192,10 +307,19 @@ final class MovieRenderSession extends SimpleApplication implements AutoCloseabl
 
     void awaitClosed() throws Exception {
         terminated.get(30, TimeUnit.SECONDS);
+        // SDL releases the video subsystem after the created flag is cleared.
+        // Reopening an offscreen window during that teardown races the callbacks.
+        Thread owner = renderThread;
+        if (owner != null && owner != Thread.currentThread()) {
+            owner.join(30000);
+            if (owner.isAlive()) {
+                throw new TimeoutException("Movie render thread did not exit");
+            }
+        }
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         while (getContext().isCreated()) {
             if (System.nanoTime() >= deadline) {
-                throw new TimeoutException("Movie OpenGL context did not close");
+                throw new TimeoutException("Movie rendering context did not close");
             }
             Thread.sleep(10);
         }

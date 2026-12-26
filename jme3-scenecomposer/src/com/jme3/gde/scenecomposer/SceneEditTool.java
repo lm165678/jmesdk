@@ -164,16 +164,16 @@ public abstract class SceneEditTool {
     }
 
     public void doUpdateToolsTransformation() {
-        boolean hasSelection = toolController.getSelectedSpatial() != null;
+        boolean hasSelection = toolController.getTransformTarget() != null;
         Spatial.CullHint visibility = hasSelection ? Spatial.CullHint.Inherit : Spatial.CullHint.Always;
         if (axisMarker.getLocalCullHint() != visibility) {
             axisMarker.setCullHint(visibility);
         }
         if (hasSelection) {
-            axisMarker.setLocalTranslation(toolController.getSelectedSpatial().getWorldTranslation());
+            axisMarker.setLocalTranslation(toolController.getTransformTarget().getWorldTranslation());
             switch (transformType) {
                 case local ->
-                    axisMarker.setLocalRotation(toolController.getSelectedSpatial().getWorldRotation());
+                    axisMarker.setLocalRotation(toolController.getTransformTarget().getWorldRotation());
                 case global ->
                     axisMarker.setLocalRotation(Quaternion.IDENTITY);
                 case camera -> {
@@ -433,7 +433,7 @@ public abstract class SceneEditTool {
      */
     protected Vector3f pickAxisMarker(Camera cam, Vector2f mouseLoc, AxisMarkerPickType pickType) {
         if (pickType == null || axisMarker == null || axisMarker.getParent() == null
-                || toolController.getSelectedSpatial() == null) {
+                || toolController.getTransformTarget() == null) {
             return null;
         }
 

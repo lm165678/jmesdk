@@ -25,7 +25,8 @@ import org.openide.util.Lookup;
 
 /**
  * 第一步：打开场景，在 SceneComposer 展开 Volumetric Fog 并勾选 Enabled（默认关闭）。
- * 第二步：填写场景雾参数并点击 Apply。Density 为 0 时仍可在 Spawn 添加局部雾。
+ * 第二步：设置 Grid pixel size 和 Depth slices，例如 8 和 64，点击 Apply。
+ * 设回 0 和 48 恢复默认分辨率。Density 为 0 时仍可在 Spawn 添加局部雾。
  * 第三步：选择散射颜色并确认，预览立即更新。取消不修改颜色，其他待编辑参数仍需 Apply。
  * 第四步：保存 J3O。取消勾选立即恢复以前的渲染，重新勾选沿用已保存的雾参数。
  * Apply 和 Restore defaults 均可一次撤销。场景修改由预览渲染线程执行。
@@ -38,6 +39,8 @@ final class EditorVolumetricFogPanel extends JPanel implements SceneListener {
     private final JSpinner falloff = spinner(DEFAULTS.falloff(), 0d, null, 0.01d, "0.######");
     private final JSpinner height = spinner(DEFAULTS.height(), null, null, 0.25d, "0.######");
     private final JSpinner distance = spinner(DEFAULTS.distance(), 0.01d, null, 5d, "0.######");
+    private final JSpinner gridPixelSize = new JSpinner(new SpinnerNumberModel(DEFAULTS.gridPixelSize(), 0, 64, 1));
+    private final JSpinner depthSlices = new JSpinner(new SpinnerNumberModel(DEFAULTS.depthSlices(), 8, 128, 1));
     private final JSpinner anisotropy = spinner(DEFAULTS.anisotropy(), -0.95d, 0.95d, 0.05d, "0.##");
     private final JButton colorPicker = new JButton("Choose…");
     private final JButton defaults = new JButton("Restore defaults");
@@ -53,6 +56,10 @@ final class EditorVolumetricFogPanel extends JPanel implements SceneListener {
         addField("Height falloff", falloff, "Decrease the global density with height above Base height. 0 gives uniform density.");
         addField("Base height", height, "World Y coordinate for the entered global density.");
         addField("Max distance", distance, "Reduce the distance to concentrate volume samples near the camera.");
+        addField("Grid pixel size", gridPixelSize,
+                "0 = automatic (default). 1 to 64 pixels per cell, at most 512 cells per axis. Smaller costs more.");
+        addField("Depth slices", depthSlices,
+                "8 to 128 slices over Max distance. More slices use more GPU time and memory. Default 48.");
         addField("Anisotropy", anisotropy, "0 scatters evenly. Positive values emphasize light travelling towards the camera.");
         JLabel scatteringColor = new JLabel("Scattering color");
         scatteringColor.setLabelFor(colorPicker);
@@ -109,8 +116,11 @@ final class EditorVolumetricFogPanel extends JPanel implements SceneListener {
 
     private void applyFields() {
         try {
+            gridPixelSize.commitEdit();
+            depthSlices.commitEdit();
             Settings values = new Settings(enabled.isSelected(), value(density), value(falloff), value(height),
-                    value(distance), value(anisotropy), color.clone());
+                    value(distance), (Integer) gridPixelSize.getValue(), (Integer) depthSlices.getValue(),
+                    value(anisotropy), color.clone());
             // Use exactly the engine's validation before enqueueing any scene edit.
             values.write(new WorldSettings());
             submit(settings -> values);
@@ -203,10 +213,12 @@ final class EditorVolumetricFogPanel extends JPanel implements SceneListener {
         falloff.setValue((double) settings.falloff());
         height.setValue((double) settings.height());
         distance.setValue((double) settings.distance());
+        gridPixelSize.setValue(settings.gridPixelSize());
+        depthSlices.setValue(settings.depthSlices());
         anisotropy.setValue((double) settings.anisotropy());
         showColor(settings);
         for (var control : new java.awt.Component[]{enabled, density, falloff, height, distance, anisotropy,
-                colorPicker, apply, defaults}) {
+                gridPixelSize, depthSlices, colorPicker, apply, defaults}) {
             control.setEnabled(editable);
         }
     }
@@ -268,16 +280,18 @@ final class EditorVolumetricFogPanel extends JPanel implements SceneListener {
     }
 
     private record Settings(boolean enabled, float density, float falloff, float height, float distance,
-                            float anisotropy, ColorRGBA color) {
+                            int gridPixelSize, int depthSlices, float anisotropy, ColorRGBA color) {
         private static Settings read(WorldSettings world) {
             return new Settings(world.isVolumetricFogEnabled(), world.getVolumetricFogDensity(),
                     world.getVolumetricFogHeightFalloff(), world.getVolumetricFogBaseHeight(),
-                    world.getVolumetricFogMaxDistance(), world.getVolumetricFogAnisotropy(),
+                    world.getVolumetricFogMaxDistance(), world.getVolumetricFogGridPixelSize(),
+                    world.getVolumetricFogGridSizeZ(), world.getVolumetricFogAnisotropy(),
                     world.getVolumetricFogColor().clone());
         }
 
         private Settings withColor(ColorRGBA value) {
-            return new Settings(enabled, density, falloff, height, distance, anisotropy, value);
+            return new Settings(enabled, density, falloff, height, distance, gridPixelSize, depthSlices,
+                    anisotropy, value);
         }
 
         private void write(WorldSettings world) {
@@ -285,6 +299,8 @@ final class EditorVolumetricFogPanel extends JPanel implements SceneListener {
             world.setVolumetricFogHeightFalloff(falloff);
             world.setVolumetricFogBaseHeight(height);
             world.setVolumetricFogMaxDistance(distance);
+            world.setVolumetricFogGridPixelSize(gridPixelSize);
+            world.setVolumetricFogGridSizeZ(depthSlices);
             world.setVolumetricFogAnisotropy(anisotropy);
             world.setVolumetricFogColor(color);
             world.setVolumetricFogEnabled(enabled);

@@ -72,6 +72,11 @@ public class ToolPopup extends AbstractAction implements Presenter.Popup {
             if (sources.size() == 1) {
                 var single = new ToolPopup((AbstractSceneExplorerNode) selected[0]);
                 result = (JMenu) single.getPopupPresenter();
+                var source = sources.get(0);
+                if (source instanceof com.jme3.scene.instancing.FastInstancedNode
+                        || source instanceof com.jme3.scene.Geometry) {
+                    result.add(new com.jme3.gde.core.scene.instances.FastInstanceAction(source));
+                }
             } else {
                 result.add(new com.jme3.gde.core.scene.instances.InstanceSceneAction(true, sources));
             }

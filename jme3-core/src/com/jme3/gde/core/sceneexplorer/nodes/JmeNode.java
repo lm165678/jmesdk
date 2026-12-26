@@ -59,6 +59,8 @@ import org.openide.actions.RenameAction;
 import org.openide.awt.Actions;
 import org.openide.loaders.DataObject;
 import org.openide.nodes.Sheet;
+import com.jme3.gde.core.scene.instances.FastInstanceProperties;
+import com.jme3.scene.instancing.FastInstancedNode;
 import org.openide.util.Exceptions;
 import org.openide.util.actions.SystemAction;
 import org.openide.util.datatransfer.PasteType;
@@ -72,6 +74,7 @@ public class JmeNode extends JmeSpatial {
 
     private static Image smallImage = IconList.node.getImage();
     private Node node;
+    private FastInstanceProperties fastInstances;
 
     public JmeNode() {
     }
@@ -79,6 +82,20 @@ public class JmeNode extends JmeSpatial {
     public JmeNode(Node spatial, JmeSpatialChildren children) {
         super(spatial, children);
         this.node = spatial;
+        if (spatial instanceof FastInstancedNode layer) {
+            fastInstances = new FastInstanceProperties(layer, children.readOnly,
+                    () -> firePropertyChange(null, null, null));
+        }
+    }
+
+    /** Selection shared by this wrapper's Properties sheet and the viewport. */
+    public FastInstanceProperties getFastInstances() {
+        return fastInstances;
+    }
+
+    @Override
+    public boolean canDestroy() {
+        return (fastInstances == null || fastInstances.id() < 0) && super.canDestroy();
     }
 
     @Override
@@ -101,6 +118,9 @@ public class JmeNode extends JmeSpatial {
         Node obj = node;//getLookup().lookup(Spatial.class);
         if (obj == null) {
             return sheet;
+        }
+        if (fastInstances != null) {
+            fastInstances.install(sheet);
         }
         sheet.put(set);
         FogVolume fog = obj.getControl(FogVolume.class);

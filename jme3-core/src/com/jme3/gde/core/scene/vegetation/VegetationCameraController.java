@@ -34,7 +34,7 @@ final class VegetationCameraController extends AbstractCameraController {
     private final Geometry outline;
     private VegetationEditorPanel.Settings settings;
     private VegetationStroke stroke;
-    private final List<VegetationSelectionEdit> selections = new ArrayList<>();
+    private final List<AbstractUndoableSceneEdit> selections = new ArrayList<>();
     private Vector3f lastDab;
     private float elapsed;
     private boolean armed;
@@ -45,6 +45,7 @@ final class VegetationCameraController extends AbstractCameraController {
     VegetationCameraController(SceneRequest scene, Consumer<String> status, Runnable exit) {
         super(SceneApplication.getApplication().getCamera(), SceneApplication.getApplication().getInputManager());
         this.scene = scene;
+        VegetationStroke.prepareSurfaces(scene.getRootNode());
         this.status = status;
         this.exit = exit;
         undo = java.util.Objects.requireNonNull(Lookup.getDefault().lookup(SceneUndoRedoManager.class), "Scene undo service is unavailable");
@@ -181,19 +182,27 @@ final class VegetationCameraController extends AbstractCameraController {
             if (settings.mode() == 0) {
                 if (stroke == null) {
                     stroke = new VegetationStroke(root, settings.types(), settings.collectionSize(), System.nanoTime(),
-                            () -> scene.getDataObject().setModified(true));
+                            () -> scene.getDataObject().setModified(true), settings.fastCellSize());
                 }
                 stroke.dab(hit, settings.radius(), settings.strength());
                 status.accept(java.text.MessageFormat.format(WorldEditorMessages.text("vegetationStrokeCount"), stroke.getPlacementCount()));
             } else {
-                var types = new java.util.HashSet<String>();
-                settings.types().forEach(type -> types.add(type.type().getId()));
                 VegetationSelectionEdit.Mode mode = VegetationSelectionEdit.Mode.values()[settings.mode() - 1];
-                VegetationSelectionEdit edit = VegetationSelectionEdit.prepare(root, types, hit, settings.radius(), mode,
-                        () -> scene.getDataObject().setModified(true));
-                if (edit.getPlacementCount() > 0) {
-                    edit.sceneRedo();
-                    selections.add(edit);
+                Runnable dirty = () -> scene.getDataObject().setModified(true);
+                if (settings.fastCellSize() > 0) {
+                    var edit = FastVegetation.select(root, settings, hit, mode, dirty);
+                    if (edit.count() > 0) {
+                        edit.sceneRedo();
+                        selections.add(edit);
+                    }
+                } else {
+                    var types = new java.util.HashSet<String>();
+                    settings.types().forEach(type -> types.add(type.type().getId()));
+                    VegetationSelectionEdit edit = VegetationSelectionEdit.prepare(root, types, hit, settings.radius(), mode, dirty);
+                    if (edit.getPlacementCount() > 0) {
+                        edit.sceneRedo();
+                        selections.add(edit);
+                    }
                 }
             }
             lastDab = hit;
@@ -220,7 +229,7 @@ final class VegetationCameraController extends AbstractCameraController {
             undo.addEdit(this, withRefresh(finished));
         }
         if (!selections.isEmpty()) {
-            List<VegetationSelectionEdit> edits = List.copyOf(selections);
+            List<AbstractUndoableSceneEdit> edits = List.copyOf(selections);
             selections.clear();
             undo.addEdit(this, withRefresh(new AbstractUndoableSceneEdit() {
                 @Override
@@ -232,7 +241,7 @@ final class VegetationCameraController extends AbstractCameraController {
 
                 @Override
                 public void sceneRedo() {
-                    for (VegetationSelectionEdit edit : edits) {
+                    for (AbstractUndoableSceneEdit edit : edits) {
                         edit.sceneRedo();
                     }
                 }

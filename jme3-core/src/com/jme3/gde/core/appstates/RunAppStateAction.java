@@ -249,7 +249,7 @@ public class RunAppStateAction implements ContextAwareAction {
         try {
             assert (config.className != null);
             AppState state = (AppState) app.getClassByName(config.className).getDeclaredConstructor().newInstance();
-            app.getStateManager().attach(state);
+            app.previewState(state);
             AppStateExplorerTopComponent.openExplorer();
         } catch (InstantiationException | IllegalAccessException | IllegalArgumentException | NoSuchMethodException | SecurityException | InvocationTargetException ex) {
             DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message("Error creating AppState, is the project compiled?\nAlso make sure it has an empty constructor!\n" + ex.getMessage()));

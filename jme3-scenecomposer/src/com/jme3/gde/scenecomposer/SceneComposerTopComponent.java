@@ -1663,6 +1663,8 @@ private void jToggleSelectGeomActionPerformed(java.awt.event.ActionEvent evt) {/
                 }
             }
             toolController.setSelectedSpatials(selection);
+            toolController.setFastProperties(nodes.length == 1 && first instanceof JmeNode layer
+                    && !layer.isReadOnly() ? layer.getFastInstances() : null);
         }
         if (first instanceof JmeSpatial jmeSpatial) {
             selectSpatial(jmeSpatial.getLookup().lookup(Spatial.class));

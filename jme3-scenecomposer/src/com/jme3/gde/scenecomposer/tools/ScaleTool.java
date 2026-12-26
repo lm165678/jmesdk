@@ -55,7 +55,7 @@ public class ScaleTool extends SceneEditTool {
         if (!pressed) {
             endScale();
         } else {
-            if (toolController.getSelectedSpatial() == null) {
+            if (toolController.getTransformTarget() == null) {
                 return;
             }
             if (pickedMarker == null) {
@@ -65,12 +65,12 @@ public class ScaleTool extends SceneEditTool {
                 }
 
                 if (pickedMarker.equals(QUAD_XY) || pickedMarker.equals(QUAD_XZ) || pickedMarker.equals(QUAD_YZ)) {
-                    pickManager.initiatePick(toolController.getSelectedSpatial(), camera.getRotation(),
+                    pickManager.initiatePick(toolController.getTransformTarget(), camera.getRotation(),
                             SceneComposerToolController.TransformationType.camera, camera, screenCoord);
                 } else {
                     Vector3f worldAxis = axisMarker.getWorldRotation().mult(pickedMarker);
                     axisDrag = AxisTranslationDrag.forScale(camera, axisMarker.getWorldTranslation(), worldAxis, screenCoord);
-                    Spatial selected = toolController.getSelectedSpatial();
+                    Spatial selected = toolController.getTransformTarget();
                     if (selected instanceof LightProbeGizmo probe && !probe.supportsRotation()) {
                         // A sphere has one radius, including when the handles use camera axes.
                         localScaleAxis = new Vector3f(.5f, .5f, .5f);
@@ -79,7 +79,7 @@ public class ScaleTool extends SceneEditTool {
                     }
                 }
                 group = GroupTransformGesture.begin(toolController);
-                startScale = toolController.getSelectedSpatial().getLocalScale().clone();
+                startScale = toolController.getTransformTarget().getLocalScale().clone();
                 lastScale = startScale.clone();
                 wasDragging = true;
             }
@@ -120,7 +120,7 @@ public class ScaleTool extends SceneEditTool {
             } else {
                 toolController.updateSelectedScale(scale, pickedMarker);
             }
-            Spatial selected = toolController.getSelectedSpatial();
+            Spatial selected = toolController.getTransformTarget();
             lastScale = selected instanceof LightProbeGizmo ? selected.getLocalScale() : scale;
             updateToolsTransformation();
         }
@@ -141,7 +141,7 @@ public class ScaleTool extends SceneEditTool {
                 actionPerformed(edit);
             }
         } else if (wasDragging && !startScale.equals(lastScale)) {
-            actionPerformed(new ScaleUndo(toolController.getSelectedSpatial(), startScale, lastScale));
+            actionPerformed(new ScaleUndo(toolController.getTransformTarget(), startScale, lastScale));
         }
         resetDrag();
     }
@@ -161,7 +161,7 @@ public class ScaleTool extends SceneEditTool {
                 group.cancel();
                 group = null;
             } else {
-                toolController.getSelectedSpatial().setLocalScale(startScale);
+                toolController.getTransformTarget().setLocalScale(startScale);
             }
             resetDrag();
             updateToolsTransformation();

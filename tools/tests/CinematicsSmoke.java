@@ -94,6 +94,7 @@ public final class CinematicsSmoke {
         }
         System.out.println("MOVIE_DOCUMENT_SEEK_CUT_PASS");
         graphChecks();
+        CinematicsPathSmoke.check(work);
         if(args.length>1 && args[1].equals("--native")) {
             DesktopAssetManager assets=new DesktopAssetManager(true);
             Node scene=new Node("Movie fixture");
@@ -107,6 +108,7 @@ public final class CinematicsSmoke {
             BinaryExporter.getInstance().save(scene,folder.resolve("scene.j3o").toFile());
             LocalFileSystem fs=new LocalFileSystem();
             fs.setRootDirectory(folder.toFile());
+            CinematicsPathSmoke.render(fs.getRoot());
             Path output=work.resolve("frames-"+System.nanoTime());
             MovieExport.run(movie,fs.getRoot(),output,256,144,1,3,2,new AtomicBoolean(),at->{
             });
@@ -143,15 +145,29 @@ public final class CinematicsSmoke {
             require(Files.exists(cancelled.resolve("frame-000000.png"))
                     && !Files.exists(cancelled.resolve("frame-000001.png"))
                     && Files.readString(cancelled.resolve("movie-settings.txt")).contains("cancelled=true"), "Cancellation retains only completed frames");
+            var fade = new MovieSequence.Track("Blackout", MovieSequence.Kind.FPP, "Output", "FadeToBlack");
+            fade.put(new MovieSequence.Key(1, new float[]{1}, ""));
+            movie.tracks.add(fade);
             var session = new MovieRenderSession(movie, fs.getRoot(), 256, 144);
             try (session) {
                 session.open();
-                session.render(0, true).get(60, java.util.concurrent.TimeUnit.SECONDS);
+                var dark = session.render(1, true).get(60, java.util.concurrent.TimeUnit.SECONDS);
+                var clear = session.render(0, false).get(60, java.util.concurrent.TimeUnit.SECONDS);
+                boolean visible = false;
+                for (int y = 0; y < dark.getHeight(); y++) {
+                    for (int x = 0; x < dark.getWidth(); x++) {
+                        require((dark.getRGB(x, y) & 0xffffff) == 0, "Output fade did not reach black");
+                        visible |= (clear.getRGB(x, y) & 0xff0000) > 0x800000;
+                    }
+                }
+                require(visible, "Rewind before output fade must reveal the scene");
+                System.out.println("MOVIE_OUTPUT_FADE_REWIND_PASS");
                 var bean = java.lang.management.ManagementFactory.getThreadMXBean();
                 Map<Long, Long> before = new HashMap<>();
                 for (long id : bean.getAllThreadIds()) {
-                    var info = bean.getThreadInfo(id);
-                    if (info != null && info.getThreadName().contains("jME3 Main")) {
+                    var info = bean.getThreadInfo(id, 32);
+                    if (info != null && Arrays.stream(info.getStackTrace()).anyMatch(frame ->
+                            frame.getClassName().equals(MovieRenderSession.class.getName()))) {
                         before.put(id, bean.getThreadCpuTime(id));
                     }
                 }

@@ -1,5 +1,9 @@
 #import "Common/ShaderLib/GLSLCompat.glsllib"
 
+#ifdef DIRECT_SELECTION
+    uniform vec4 m_SelectionColor;
+#endif
+
 #ifdef HAS_COLORMAP
     uniform sampler2D m_ColorMap;
     uniform float m_AlphaDiscardThreshold;
@@ -12,5 +16,9 @@ void main() {
             discard;
         }
     #endif
-    gl_FragColor = vec4(1.0);
+    #ifdef DIRECT_SELECTION
+        gl_FragColor = m_SelectionColor;
+    #else
+        gl_FragColor = vec4(1.0);
+    #endif
 }

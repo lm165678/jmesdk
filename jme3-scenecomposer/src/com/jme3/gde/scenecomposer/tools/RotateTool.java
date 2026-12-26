@@ -95,7 +95,7 @@ public class RotateTool extends SceneEditTool {
             finishDrag();
             return;
         }
-        Spatial selected = toolController.getSelectedSpatial();
+        Spatial selected = toolController.getTransformTarget();
         if (selected == null || drag != null) {
             return;
         }
@@ -125,7 +125,7 @@ public class RotateTool extends SceneEditTool {
                 actionPerformed(edit);
             }
         } else if (drag != null && !startRotate.equals(lastRotate)) {
-            actionPerformed(new RotateUndo(toolController.getSelectedSpatial(), startRotate, lastRotate));
+            actionPerformed(new RotateUndo(toolController.getTransformTarget(), startRotate, lastRotate));
         }
         drag = null;
         pickedMarker = null;
@@ -179,7 +179,7 @@ public class RotateTool extends SceneEditTool {
                 group.cancel();
                 group = null;
             } else {
-                toolController.getSelectedSpatial().setLocalRotation(startRotate);
+                toolController.getTransformTarget().setLocalRotation(startRotate);
             }
             drag = null;
             setDefaultAxisMarkerColors();

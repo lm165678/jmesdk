@@ -58,7 +58,12 @@ tools/tests/AnimationEditorSmoke.java
 jme3-core/src/com/jme3/gde/core/scene/instances/InstanceSceneEdit.java
 jme3-core/src/com/jme3/gde/core/scene/instances/InstanceSceneAction.java
 tools/tests/InstanceSceneEditSmoke.java
+jme3-core/src/com/jme3/gde/core/scene/instances/FastInstanceAction.java
+jme3-core/src/com/jme3/gde/core/scene/instances/FastInstanceProperties.java
+tools/tests/FastInstanceEditingSmoke.java
 jme3-core/src/com/jme3/gde/core/scene/vegetation/VegetationStroke.java
+jme3-core/src/com/jme3/gde/core/scene/vegetation/FastVegetation.java
+tools/tests/FastVegetationSmoke.java
 tools/tests/VegetationStrokeSmoke.java
 jme3-core/src/com/jme3/gde/core/scene/vegetation/VegetationSelectionEdit.java
 jme3-core/src/com/jme3/gde/core/scene/vegetation/VegetationTypeStorage.java

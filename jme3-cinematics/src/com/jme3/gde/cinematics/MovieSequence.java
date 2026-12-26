@@ -45,7 +45,11 @@ public final class MovieSequence {
         FLOAT,
         BOOLEAN,
         TRIGGER,
-        CLIP
+        CLIP,
+        /** World-space waypoints and time keys with normalized distance. See {@link MoviePath}. */
+        PATH,
+        /** SDK viewport filter property. The core v1 player ignores this extension. */
+        FPP
     }
 
     public enum Interpolation {
@@ -54,6 +58,11 @@ public final class MovieSequence {
     }
 
     public String source = "";
+
+    /** Output aspect and optional project-relative PCM WAV for SDK preview. */
+    public int width = 1920;
+    public int height = 1080;
+    public String soundtrack = "";
 
     public int fps = 24;
 
@@ -86,6 +95,9 @@ public final class MovieSequence {
 
         public final String parameter;
 
+        /** Only present on a PATH track. Geometry is independent of the progress keys. */
+        public final MoviePath path;
+
         public Interpolation interpolation = Interpolation.LINEAR;
 
         public final NavigableMap<Integer, Key> keys = new TreeMap<>();
@@ -93,6 +105,7 @@ public final class MovieSequence {
         public Track(String name, Kind kind, String target, String parameter) {
             this.name = name;
             this.kind = Objects.requireNonNull(kind);
+            this.path = kind == Kind.PATH ? new MoviePath() : null;
             this.target = Objects.requireNonNull(target);
             this.parameter = Objects.requireNonNull(parameter);
         }
@@ -103,6 +116,14 @@ public final class MovieSequence {
     }
 
     public void validate() {
+        if (width < 16 || height < 16 || width > 8192 || height > 8192 || (long) width * height > 33554432) {
+            throw new IllegalArgumentException("Invalid movie resolution");
+        }
+        if (!soundtrack.isEmpty() && (!soundtrack.toLowerCase(Locale.ROOT).endsWith(".wav")
+                || soundtrack.contains(":") || soundtrack.startsWith("/") || soundtrack.contains("\\")
+                || Arrays.asList(soundtrack.split("/")).contains(".."))) {
+            throw new IllegalArgumentException("Use a project-relative WAV asset");
+        }
         if (source.isBlank() || fps < 1 || fps > 240 || frames < 1 || frames > 10000000 || tracks.size() > 256) {
             throw new IllegalArgumentException("Choose a source scene, FPS 1..240 and a valid frame count.");
         }
@@ -115,7 +136,17 @@ public final class MovieSequence {
                     && track.parameter.isBlank()) {
                 throw new IllegalArgumentException("Choose an existing animation graph parameter");
             }
-            String binding = track.kind == Kind.CAMERA ? "CAMERA" : track.kind + ":" + track.target + ":" + track.parameter;
+            if (track.path != null) {
+                track.path.validate(track);
+            }
+            if (track.kind == Kind.FPP && (track.target.isBlank() || track.parameter.isBlank())) {
+                throw new IllegalArgumentException("Choose a filter and property");
+            }
+            String binding = switch (track.kind) {
+                case CAMERA -> "CAMERA";
+                case TRANSFORM, PATH -> "POSITION:" + track.target;
+                default -> track.kind + ":" + track.target + ":" + track.parameter;
+            };
             if (!bindings.add(binding)) {
                 throw new IllegalArgumentException("Duplicate binding: " + binding);
             }
@@ -128,6 +159,9 @@ public final class MovieSequence {
                     if (!Float.isFinite(value)) {
                         throw new IllegalArgumentException("Non-finite key: " + track.name);
                     }
+                }
+                if (track.path != null) {
+                    MoviePath.validateKey(key);
                 }
                 if ((track.kind == Kind.CAMERA || track.kind == Kind.TRANSFORM) && key.values[3] * key.values[3] + key.values[4] * key.values[4] + key.values[5] * key.values[5] + key.values[6] * key.values[6] < 0.000001f) {
                     throw new IllegalArgumentException("Quaternion must be nonzero");
@@ -157,18 +191,32 @@ public final class MovieSequence {
         validate();
         Properties properties = new Properties();
         properties.setProperty("version", "1");
+        properties.setProperty("width", Integer.toString(width));
+        properties.setProperty("height", Integer.toString(height));
+        properties.setProperty("soundtrack", soundtrack);
         properties.setProperty("source", source);
         properties.setProperty("fps", Integer.toString(fps));
         properties.setProperty("frames", Integer.toString(frames));
-        properties.setProperty("tracks", Integer.toString(tracks.size()));
+        // Keep the core v1 track array contiguous. Preserve editor ordering separately.
+        int base = 0;
+        int post = 0;
         for (int i = 0; i < tracks.size(); i++) {
             Track track = tracks.get(i);
-            String prefix = "track." + i + ".";
+            String prefix;
+            if (track.kind == Kind.FPP) {
+                prefix = "post." + post++ + ".";
+                properties.setProperty(prefix + "index", Integer.toString(i));
+            } else {
+                prefix = "track." + base++ + ".";
+            }
             properties.setProperty(prefix + "name", track.name);
             properties.setProperty(prefix + "kind", track.kind.name());
             properties.setProperty(prefix + "target", track.target);
             properties.setProperty(prefix + "parameter", track.parameter);
             properties.setProperty(prefix + "interpolation", track.interpolation.name());
+            if (track.path != null) {
+                track.path.write(properties, prefix + "path.");
+            }
             properties.setProperty(prefix + "keys", Integer.toString(track.keys.size()));
             int j = 0;
             for (Key key : track.keys.values()) {
@@ -181,6 +229,10 @@ public final class MovieSequence {
                 }
                 properties.setProperty(field + "values", values.toString());
             }
+        }
+        properties.setProperty("tracks", Integer.toString(base));
+        if (post > 0) {
+            properties.setProperty("postTracks", Integer.toString(post));
         }
         StringWriter writer = new StringWriter();
         try {
@@ -200,13 +252,20 @@ public final class MovieSequence {
             }
             MovieSequence result = new MovieSequence();
             result.source = properties.getProperty("source", "");
+            result.width = Integer.parseInt(properties.getProperty("width", "1920"));
+            result.height = Integer.parseInt(properties.getProperty("height", "1080"));
+            result.soundtrack = properties.getProperty("soundtrack", "");
             result.fps = Integer.parseInt(properties.getProperty("fps"));
             result.frames = Integer.parseInt(properties.getProperty("frames"));
             int count = count(properties, "tracks", 256);
-            for (int i = 0; i < count; i++) {
-                String prefix = "track." + i + ".";
+            int post = properties.containsKey("postTracks") ? count(properties, "postTracks", 256 - count) : 0;
+            for (int i = 0; i < count + post; i++) {
+                String prefix = i < count ? "track." + i + "." : "post." + (i - count) + ".";
                 Track track = new Track(properties.getProperty(prefix + "name"), Kind.valueOf(properties.getProperty(prefix + "kind")), properties.getProperty(prefix + "target"), properties.getProperty(prefix + "parameter"));
                 track.interpolation = Interpolation.valueOf(properties.getProperty(prefix + "interpolation"));
+                if (track.path != null) {
+                    track.path.read(properties, prefix + "path.");
+                }
                 int keys = count(properties, prefix + "keys", 100000);
                 for (int j = 0; j < keys; j++) {
                     String field = prefix + "key." + j + ".";
@@ -220,7 +279,11 @@ public final class MovieSequence {
                         throw new IllegalArgumentException("Duplicate key frame");
                     }
                 }
-                result.tracks.add(track);
+                if ((i >= count) != (track.kind == Kind.FPP)) {
+                    throw new IllegalArgumentException("Wrong movie track section");
+                }
+                int index = i < count ? i : count(properties, prefix + "index", i);
+                result.tracks.add(index, track);
             }
             result.validate();
             return result;

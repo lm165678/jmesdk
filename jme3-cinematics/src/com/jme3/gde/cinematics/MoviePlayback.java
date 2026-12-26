@@ -29,6 +29,8 @@ final class MoviePlayback implements AutoCloseable {
 
     private final Map<AnimComposer, AnimationGraphPlayer> players = new IdentityHashMap<>();
 
+    private final Map<MovieSequence.Track, PathSampler> paths = new LinkedHashMap<>();
+
     private int current = -1;
 
     MoviePlayback(MovieSequence sequence, Spatial scene, Camera camera) {
@@ -38,6 +40,19 @@ final class MoviePlayback implements AutoCloseable {
         this.camera = camera;
         cameraRest = camera.clone();
         collect(scene, ".");
+        // Parent routes precede their children. A tracking camera always sees this frame's pose.
+        sequence.tracks.stream().filter(track -> track.path != null)
+                .sorted(Comparator.comparingInt((MovieSequence.Track track) ->
+                        track.target.equals(MoviePath.CAMERA) ? Integer.MAX_VALUE : track.target.length()))
+                .forEach(track -> {
+                    if (!track.target.equals(MoviePath.CAMERA)) {
+                        target(track.target);
+                    }
+                    if (track.path.facing == MoviePath.Facing.LOOK_AT) {
+                        target(track.path.lookAt);
+                    }
+                    paths.put(track, new PathSampler(track.path, scene));
+                });
         for (Spatial target : targets.values()) {
             rest.put(target, target.getLocalTransform().clone());
             AnimComposer composer = target.getControl(AnimComposer.class);
@@ -56,7 +71,7 @@ final class MoviePlayback implements AutoCloseable {
             }
         }
         for (MovieSequence.Track track : sequence.tracks) {
-            if (track.kind != MovieSequence.Kind.CAMERA) {
+            if (track.kind != MovieSequence.Kind.CAMERA && track.kind != MovieSequence.Kind.FPP && track.path == null) {
                 Spatial target = target(track.target);
                 if (track.kind != MovieSequence.Kind.TRANSFORM) {
                     AnimComposer composer = target.getControl(AnimComposer.class);
@@ -177,6 +192,9 @@ final class MoviePlayback implements AutoCloseable {
 
     private void apply(int frame) {
         for (MovieSequence.Track track : sequence.tracks) {
+            if (track.path != null) {
+                continue;
+            }
             Map.Entry<Integer, MovieSequence.Key> entry = track.keys.floorEntry(frame);
             if (entry == null) {
                 continue;
@@ -239,6 +257,9 @@ final class MoviePlayback implements AutoCloseable {
         for (AnimationGraphPlayer player : players.values()) {
             player.interpolate((double) frame / sequence.fps);
         }
+        for (var route : paths.entrySet()) {
+            applyPath(route.getKey(), route.getValue(), frame);
+        }
         for (Spatial target : targets.values()) {
             SkinningControl skin = target.getControl(SkinningControl.class);
             if (skin != null) {
@@ -250,6 +271,52 @@ final class MoviePlayback implements AutoCloseable {
             updateRoot = updateRoot.getParent();
         }
         updateRoot.updateGeometricState();
+    }
+
+    private void applyPath(MovieSequence.Track track, PathSampler sampler, int frame) {
+        MoviePath path = track.path;
+        if (path.points.isEmpty() || (!track.keys.isEmpty() && frame < track.keys.firstKey())) {
+            return;
+        }
+        float progress = MoviePath.progress(track, frame);
+        Vector3f position = sampler.position(progress);
+        boolean shot = MoviePath.CAMERA.equals(track.target);
+        Spatial actor = shot ? null : target(track.target);
+        Node parent = shot ? null : actor.getParent();
+        if (shot) {
+            camera.setLocation(position);
+        } else {
+            actor.setLocalTranslation(parent == null ? position : parent.worldToLocal(position, null));
+        }
+        if (path.facing == MoviePath.Facing.KEEP) {
+            return;
+        }
+        Vector3f direction = path.facing == MoviePath.Facing.LOOK_AT
+                ? target(path.lookAt).getWorldTranslation().add(0, path.lookHeight, 0).subtractLocal(position)
+                : sampler.tangent(progress);
+        if (!shot && !path.terrain.isEmpty()) {
+            direction.y = 0;
+        }
+        if (direction.lengthSquared() < 1e-10f) {
+            // A stationary point or coincident aim must not depend on the previous seek.
+            if (shot) {
+                camera.setRotation(cameraRest.getRotation());
+            } else {
+                actor.setLocalRotation(rest.get(actor).getRotation());
+            }
+            return;
+        }
+        direction.normalizeLocal();
+        Vector3f up = Math.abs(direction.y) > .9999f ? Vector3f.UNIT_Z : Vector3f.UNIT_Y;
+        if (shot) {
+            camera.lookAtDirection(direction, up);
+        } else {
+            Quaternion rotation = new Quaternion().lookAt(direction, up);
+            if (path.yaw != 0) {
+                rotation.multLocal(new Quaternion().fromAngleAxis(path.yaw * FastMath.DEG_TO_RAD, Vector3f.UNIT_Y));
+            }
+            actor.setLocalRotation(parent == null ? rotation : parent.getWorldRotation().inverse().multLocal(rotation));
+        }
     }
 
     private static Quaternion rotation(float[] value) {

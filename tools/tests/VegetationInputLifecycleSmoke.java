@@ -59,6 +59,12 @@ public final class VegetationInputLifecycleSmoke {
         set(app, "stateManager", new com.jme3.app.state.AppStateManager(app));
         set(app, "taskQueue", new java.util.concurrent.ConcurrentLinkedQueue<>());
         set(app, "rootNode", root);
+        // The constructor-free fixture still needs both preview guards around queued scene tasks.
+        for (String field : List.of("giPreview", "vtPreview")) {
+            var ctor = SceneApplication.class.getDeclaredField(field).getType().getDeclaredConstructor();
+            ctor.setAccessible(true);
+            set(app, field, ctor.newInstance());
+        }
         var singleton = SceneApplication.class.getDeclaredField("application");
         singleton.setAccessible(true);
         Object previous = singleton.get(null);
@@ -86,6 +92,18 @@ public final class VegetationInputLifecycleSmoke {
             check(count(root) > 0 && HISTORY.edits.isEmpty(), "Pressed brush did not create an unfinished stroke");
             controller.onAction("MouseButtonLeft", false, .016f);
             check(HISTORY.edits.size() == 1, "Mouse release did not commit one undo edit");
+            int original = count(root);
+            for (int mode : new int[]{0, 1}) {
+                controller.configure(new VegetationEditorPanel.Settings(4, 1, 128, mode, true, List.of(brush), 8));
+                controller.onAction("MouseButtonLeft", true, .016f);
+                controller.update(.1f);
+                controller.onAction("MouseButtonLeft", false, .016f);
+                var layer = (com.jme3.scene.instancing.FastInstancedNode) root.getChild("Plant (Fast)");
+                check(layer != null && layer.getCellSize() == 8 && (layer.getInstanceCount() > 0) == (mode == 0),
+                        "Input did not reach fast paint/erase");
+                check(count(root) == original && HISTORY.edits.size() == 2 + mode, "Brush modes crossed");
+            }
+            controller.configure(settings);
             controller.onKeyEvent(new KeyInputEvent(KeyInput.KEY_LSHIFT, (char) 0, true, false));
             controller.onKeyEvent(new KeyInputEvent(KeyInput.KEY_RSHIFT, (char) 0, true, false));
             controller.onKeyEvent(new KeyInputEvent(KeyInput.KEY_LSHIFT, (char) 0, false, false));

@@ -112,6 +112,10 @@ public class SelectTool extends SceneEditTool {
 
     private boolean pickSelection(Vector2f point, JmeNode root, boolean additive) {
         var collision = pickSceneSelection(camera, point, root);
+        if (!additive && toolController.pickFastInstance(camera, point,
+                collision == null ? Float.POSITIVE_INFINITY : collision.getDistance())) {
+            return false;
+        }
         var probe = toolController.pickReflectionProbe(camera, point,
                 collision == null ? Float.POSITIVE_INFINITY : collision.getDistance());
         if (probe != null) {

@@ -31,40 +31,12 @@
  */
 package com.jme3.gde.core.sceneexplorer.nodes.actions.impl;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.EnumSet;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Set;
-import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.DeclaredType;
-import javax.lang.model.type.TypeKind;
-import javax.lang.model.type.TypeMirror;
+import com.jme3.gde.core.scene.ProjectExtensionIndex;
 import javax.swing.JPanel;
-import org.netbeans.api.java.classpath.ClassPath;
-import org.netbeans.api.java.project.JavaProjectConstants;
-import org.netbeans.api.java.source.ClassIndex;
-import org.netbeans.api.java.source.ClassIndex.NameKind;
-import org.netbeans.api.java.source.ClassIndex.SearchScope;
-import org.netbeans.api.java.source.ClasspathInfo;
-import org.netbeans.api.java.source.CompilationController;
-import org.netbeans.api.java.source.ElementHandle;
-import org.netbeans.api.java.source.JavaSource;
-import org.netbeans.api.java.source.JavaSource.Phase;
-import org.netbeans.api.java.source.Task;
 import org.netbeans.api.project.Project;
-import org.netbeans.api.project.ProjectUtils;
-import org.netbeans.api.project.SourceGroup;
-import org.netbeans.api.project.Sources;
-import org.openide.filesystems.FileObject;
-import org.openide.util.Exceptions;
 
 @SuppressWarnings({"unchecked", "rawtypes"})
 public final class NewCustomControlVisualPanel1 extends JPanel {
-
-    Project proj;
 
     /**
      * Creates new form NewCustomControlVisualPanel1
@@ -82,103 +54,18 @@ public final class NewCustomControlVisualPanel1 extends JPanel {
         return jTextField1.getText();
     }
 
-    private void scanControls() {
-        List<String> sources = getSources();
-        jList1.setListData(sources.toArray());
-    }
+    private int search;
 
-    private List<String> getSources() {
-        Project root = ProjectUtils.rootOf(proj);
-        Set<Project> containedProjects = ProjectUtils.getContainedProjects(root, true);
-        List<Project> projects = new ArrayList<>();
-        projects.add(root);
-        if (containedProjects != null) {
-            projects.addAll(containedProjects);
-        }
-        if (projects.isEmpty()) {
-            return Collections.emptyList();
-        }
-
-        Set<String> list = new HashSet<>();
-        for (Project project : projects) {
-            Sources sources = project.getLookup().lookup(Sources.class);
-            if (sources == null) {
-                continue;
-            }
-
-            SourceGroup[] groups = sources.getSourceGroups(JavaProjectConstants.SOURCES_TYPE_JAVA);
-            if (groups == null) {
-                continue;
-            }
-
-            for (SourceGroup sourceGroup : groups) {
-                FileObject rootFolder = sourceGroup.getRootFolder();
-                final ClasspathInfo cpInfo = ClasspathInfo.create(ClassPath.getClassPath(rootFolder, ClassPath.BOOT),
-                        ClassPath.getClassPath(rootFolder, ClassPath.COMPILE),
-                        ClassPath.getClassPath(rootFolder, ClassPath.SOURCE));
-
-                Set<SearchScope> set = EnumSet.of(ClassIndex.SearchScope.SOURCE);
-                Set<ElementHandle<TypeElement>> types = cpInfo.getClassIndex().getDeclaredTypes("", NameKind.PREFIX, set);
-                for (Iterator<ElementHandle<TypeElement>> it = types.iterator(); it.hasNext();) {
-                    final ElementHandle<TypeElement> elementHandle = it.next();
-                    JavaSource js = JavaSource.create(cpInfo);
-                    try {
-                        js.runUserActionTask(new Task<CompilationController>() {
-                            @Override
-                            public void run(CompilationController control)
-                                    throws Exception {
-                                control.toPhase(Phase.RESOLVED);
-                                //TODO: check with proper casting check.. gotta get TypeMirror of Control interface..
-                                //                                    TypeUtilities util = control.getTypeUtilities();//.isCastable(Types., null)
-                                //                                    util.isCastable(null, null);
-                                TypeElement elem = elementHandle.resolve(control);
-                                if (elem == null) {
-                                    return;
-                                }
-
-                                String elementName = elem.getQualifiedName().toString();
-
-                                if (list.contains(elementName)) /* No duplicates */ {
-                                    return;
-                                }
-
-                                do {
-                                    //Check if it implements control interface
-                                    for (TypeMirror typeMirror : elem.getInterfaces()) {
-                                        String interfaceName = typeMirror.toString();
-                                        if ("com.jme3.scene.control.Control".equals(interfaceName) && !list.contains(elementName)) {
-                                            list.add(elementName);
-                                            break;
-                                        }
-                                    }
-                                    //Check if it is an AbstractControl
-                                    String className = elem.toString();
-                                    if ("com.jme3.scene.control.AbstractControl".equals(className) && !list.contains(elementName)) {
-                                        list.add(elementName);
-                                    }
-
-                                    TypeMirror superClass = elem.getSuperclass();
-                                    if (superClass == null || superClass.getKind() == TypeKind.NONE) {
-                                        break;
-                                    }
-
-                                    elem = (TypeElement) ((DeclaredType) superClass).asElement(); // Iterate deeper
-                                } while (elem != null);
-                            }
-                        }, false);
-                    } catch (Exception ioe) {
-                        Exceptions.printStackTrace(ioe);
-                    }
+    public void load(Project project) {
+        int ticket = ++search;
+        jList1.setListData(new Object[0]);
+        if (project != null) {
+            ProjectExtensionIndex.find(project, "com.jme3.scene.control.Control", names -> {
+                if (ticket == search) {
+                    jList1.setListData(names.toArray());
                 }
-            }
+            });
         }
-
-        return new ArrayList<>(list);
-    }
-
-    public void load(Project proj) {
-        this.proj = proj;
-        scanControls();
     }
 
     /**
