@@ -12,9 +12,12 @@ import javax.swing.*;
  * 已保存的场景恢复原有选择；不支持 HDR 时自动使用 SDR。
  * 第二步：保存 J3O。游戏加载并挂载场景后，自动应用所选输出。
  * 第三步：Windows 兼容视口选 HDR 时直接预览。选 SDR 或跟随应用设置恢复 SDR 预览。
- * 第四步：使用 TAA 或 FSR2 时，在 Post processing 设置 Opaque velocity pass。
+ * 第四步：使用 TAA 或时序超分时，在 Post processing 设置 Opaque velocity pass。
  * 默认 GBufferPass，选择 Separate Pass 单独绘制不透明物体速度，切回可恢复。
- * 保存 J3O 会记住两种时间重建方式共用的选择。
+ * 保存 J3O 会记住时序重建方式共用的选择。
+ * 第一步：选择 OpenGL 或 Vulkan，重启 SDK 后展开 Post processing 的 Upscaling。
+ * 第二步：在支持的设备上选择 SGSR2 或 Vulkan FSR3，调整内部渲染比例。SGSR2 不使用 RCAS 锐化。
+ * 第三步：保存 J3O。不支持的预览环境只会暂停超分，选择 Off 恢复原生分辨率。
  * 第一步：在 Exposure 中启用滤镜。旧场景缺少此项时默认开启。
  * 第二步：选择自动测光或关闭自动测光后手动调整 EV。关闭滤镜会保留测光设置。
  */
@@ -31,6 +34,7 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
     });
     private boolean postProcessingSupported = true;
     private boolean upscalingSupported = true;
+    private final JComboBox<UpscaleMode> upscaleMode = new JComboBox<>();
     private boolean separateLegacyTaaVelocity;
     private final JComboBox<String> opaqueVelocityPass = new JComboBox<>(new String[]{
         EditorMessages.text("PostOpaqueVelocityPassBase"),
@@ -90,11 +94,15 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         });
         stack.add(global);
         JPanel upscaling = section(stack, "Upscaling");
-        JComboBox<String> upscaleMode = new JComboBox<>(new String[]{EditorMessages.text("PostAAOff"), "FSR1", "FSR2"});
+        loadUpscaling(java.util.Map.of());
         inputs.put("Upscaling", upscaleMode);
         defaults.put("Upscaling", 0d);
         row(upscaling, "Upscaling", upscaleMode);
-        upscaleMode.addActionListener(event -> send("Upscaling", upscaleMode.getSelectedIndex()));
+        upscaleMode.addActionListener(event -> {
+            if (upscaleMode.getSelectedItem() instanceof UpscaleMode mode && mode.available()) {
+                send("Upscaling", mode.id());
+            }
+        });
         number(upscaling, "UpscalingScale", 2d / 3d, .25, 1, .01);
         number(upscaling, "UpscalingSharpness", .2, 0, 1, .05);
         JPanel exposure = section(stack, "Exposure");
@@ -260,6 +268,34 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         rows.add(input);
     }
 
+    // SGSR2 can be available without FSR3, so the menu index is not the saved ID.
+    private record UpscaleMode(int id, String label, boolean available) {
+        @Override
+        public String toString() {
+            return available ? label : label + " (" + EditorMessages.text("SdfGiOFF") + ")";
+        }
+    }
+
+    private void loadUpscaling(java.util.Map<String, Double> values) {
+        int saved = values.getOrDefault("Upscaling", 0d).intValue();
+        var model = new DefaultComboBoxModel<UpscaleMode>();
+        for (var mode : java.util.List.of(
+                new UpscaleMode(0, EditorMessages.text("PostAAOff"), true),
+                new UpscaleMode(1, "FSR1", true),
+                new UpscaleMode(2, "FSR2", true),
+                new UpscaleMode(3, "FSR3 (Vulkan)", values.getOrDefault("Fsr3Supported", 0d) != 0),
+                new UpscaleMode(4, "SGSR2", values.getOrDefault("Sgsr2Supported", 0d) != 0))) {
+            if (mode.available()) {
+                model.addElement(mode);
+            }
+            // Preserve an unavailable saved selection without offering it in the menu.
+            if (mode.id() == saved) {
+                model.setSelectedItem(mode);
+            }
+        }
+        upscaleMode.setModel(model);
+    }
+
     private void updateModeControls() {
         inputs.get("SrgbOutputDithering").setEnabled(((JCheckBox) inputs.get("ShaderSrgbOutput")).isSelected());
         if (!inputs.containsKey("FilmLutTonemap")) {
@@ -267,8 +303,9 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         }
         int aaMode = ((JComboBox<?>) inputs.get("AntiAliasing")).getSelectedIndex();
         boolean legacy = ((JCheckBox) inputs.get("LegacyPipeline")).isSelected();
-        boolean temporalUpscaling = ((JComboBox<?>) inputs.get("Upscaling")).getSelectedIndex() == 2;
-        boolean anyUpscaling = ((JComboBox<?>) inputs.get("Upscaling")).getSelectedIndex() != 0;
+        var mode = (UpscaleMode) upscaleMode.getSelectedItem();
+        boolean temporalUpscaling = mode.available() && mode.id() >= 2;
+        boolean anyUpscaling = mode.available() && mode.id() != 0;
         boolean enabled = ((JCheckBox) inputs.get("Enabled")).isSelected();
         opaqueVelocityPass.setEnabled(postProcessingSupported && enabled && !legacy
                 && (temporalUpscaling ? upscalingSupported : aaMode == 2));
@@ -284,7 +321,7 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         }
         inputs.get("Upscaling").setEnabled(!legacy && upscalingSupported);
         inputs.get("UpscalingScale").setEnabled(!legacy && upscalingSupported && anyUpscaling);
-        inputs.get("UpscalingSharpness").setEnabled(!legacy && upscalingSupported && anyUpscaling);
+        inputs.get("UpscalingSharpness").setEnabled(!legacy && upscalingSupported && anyUpscaling && mode.id() != 4);
         inputs.get("AntiAliasing").setEnabled(!legacy && !temporalUpscaling);
         ((java.awt.CardLayout) aaCards.getLayout()).show(aaCards, Integer.toString(legacy || temporalUpscaling ? 0 : aaMode));
         aaCards.revalidate();
@@ -342,7 +379,9 @@ final class EditorPostProcessingPanel extends JPanel implements com.jme3.gde.cor
         try {
             inputs.forEach((key, input) -> {
                 double value = values.getOrDefault(key, defaults.get(key));
-                if (input instanceof JCheckBox box) {
+                if (input == upscaleMode) {
+                    loadUpscaling(values);
+                } else if (input instanceof JCheckBox box) {
                     box.setSelected(value != 0);
                 } else if (input instanceof JComboBox<?> combo) {
                     double fallback = key.equals("AntiAliasing")

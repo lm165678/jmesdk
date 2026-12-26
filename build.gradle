@@ -68,6 +68,9 @@ dependencies {
     if (localEngineModules.contains('jme3-foliage-materials')) {
         corelibs dep("org.jmonkeyengine:jme3-foliage-materials:$jmeVersion-$jmeVersionTag", false, true)
     }
+    if (localEngineModules.contains('jme3-frame-gen')) {
+        corelibs dep("org.jmonkeyengine:jme3-frame-gen:$jmeVersion-$jmeVersionTag", false, true)
+    }
     if (localEngineModules.contains('jme3-virtual-texturing')) {
         corelibs dep("org.jmonkeyengine:jme3-virtual-texturing:$jmeVersion-$jmeVersionTag", false, true)
     }
@@ -960,6 +963,24 @@ tasks.register('verifyLocalEngine') {
                 'Common/MatDefs/Fur/FurDeformation.glsllib',
                 'Common/MatDefs/Fur/FurDepth.vert',
                 'Common/MatDefs/Fur/FurDepth.frag'
+            ]
+        }
+        if (localEngineModules.contains('jme3-frame-gen')) {
+            required['jme3-frame-gen'] = [
+                'META-INF/services/com.jme3.renderer.upscaling.TemporalUpscalingBackend',
+                'com/jme3/post/filters/UpscalingPass.class',
+                'com/jme3/renderer/lwjgl/upscaling/Fsr2OpenGLBackend.class',
+                'com/jme3/renderer/vulkan/Fsr2VulkanBackend.class',
+                'com/jme3/renderer/vulkan/Fsr3VulkanBackend.class',
+                'Common/MatDefs/Post/Upscaling/Fsr1Easu.j3md',
+                'Common/MatDefs/Post/Upscaling/Fsr1Rcas.j3md',
+                'Common/MatDefs/Post/Upscaling/Sgsr2Convert.j3md',
+                'Common/MatDefs/Post/Upscaling/Sgsr2Convert.frag',
+                'Common/MatDefs/Post/Upscaling/Sgsr2Upscale.j3md',
+                'Common/MatDefs/Post/Upscaling/Sgsr2Upscale.frag',
+                'Common/FidelityFX/FSR2/ffx_fsr2_accumulate_pass.glsl',
+                'Common/FidelityFX/FSR2/maximum_bias.bin',
+                'Common/FidelityFX/FSR3/ffx_fsr3upscaler_accumulate_pass.glsl'
             ]
         }
         required.each { module, entries ->

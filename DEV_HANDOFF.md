@@ -1,3 +1,42 @@
+## Optional jme3-frame-gen library, FSR3 and SGSR2 preview
+
+Based on SDK `0696ffcd469d` on `master` and engine
+`01c2880ceb8d` on `dev_feature_rendering_mats` with the matching module split.
+The export script includes `jme3-frame-gen` when the engine declares it.
+The SDK uses the export manifest to include the JAR in the viewer runtime
+and the JAR and sources in project libraries. The new module owns
+`com.jme3.post.filters.UpscalingPass` and its engine tests. SDK imports stay
+unchanged. Projects using this filter must include the new library when
+updating to the split engine. Older exports without this module keep their
+existing dependencies. The local engine verifier checks the filter class,
+both FSR1 material definitions, the temporal upscaling service descriptor,
+FSR2 OpenGL and Vulkan providers, the FSR3 Vulkan provider and representative
+shader resources, including both SGSR2 material definitions and fragments.
+
+SceneComposer keeps Off/FSR1/FSR2 at 0/1/2. Upscaling mode 3 selects FSR3
+when the active Vulkan provider supports it. Mode 4 selects the two-pass
+SGSR2 fragment implementation on desktop OpenGL or Vulkan with GLSL 4.30,
+RGBA16F color targets and half-float texture filtering. Menu entries carry
+their saved IDs so hiding FSR3 on OpenGL leaves SGSR2 at 4. Both modes
+share the FSR2 velocity selector and AA bypass. SGSR2 disables the RCAS
+control and preserves its value. These settings do not enable frame generation.
+
+The editor queries support on the render thread. A saved FSR3 or SGSR2
+selection on an unsupported renderer shows Disabled in viewer and temporarily
+suspends the filter, preserving the saved algorithm and enabled preference
+with the matching engine. A legacy engine without the enum can retain the
+editor's numeric setting but cannot write an active filter with that algorithm.
+Use the matching export before editing those scenes. Games still need a
+supported renderer when replaying an active filter.
+
+Isolated javac passed for EditorPostProcessing and EditorPostProcessingPanel
+against both the previous FSR1/2 libraries and current engine classes. No
+SDK export, build, packaging, installation or launch was performed. The
+next user-owned build should refresh the matching engine export and SDK
+together. Verify Add Library, live FSR2/FSR3/SGSR2/Off switching, velocity and
+AA restoration, J3O save/reopen on both backends, and unsupported preview
+handling in the SDK.
+
 ## Paired SDK and engine revisions for Cinematics and foliage
 
 Use SDK `ba189376b0a7` on `master` with engine `cff0d5dba2c0` on

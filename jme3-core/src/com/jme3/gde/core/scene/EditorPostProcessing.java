@@ -9,8 +9,13 @@ import com.jme3.renderer.deferred.ScreenSpaceShadowFilter;
 import com.jme3.math.Vector3f;
 import com.jme3.texture.Image;
 import com.jme3.renderer.Caps;
+import com.jme3.renderer.upscaling.TemporalUpscalingBackend;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.ServiceConfigurationError;
+import java.util.ServiceLoader;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Scene-owned HDR configuration with render-thread-only preview GPU state. Tone mapping
@@ -43,16 +48,16 @@ import java.util.Map;
  * 这两项随 WorldSettings 保存。新场景的 Game display output 默认选择 SDR。
  * 选择 HDR (scRGB) 可在兼容的 Windows 3DViewer 中预览，游戏输出保存到 WorldSettings。
  * 新链支持曲线选择、饱和度、对比度和 RGB Gain，最后由呈现阶段编码一次。
- * Upscaling 默认 Off；选择 FSR1/FSR2 并调整 Render resolution scale，GUI 保持输出尺寸。
- * FSR2 自动旁路普通 TAA/FXAA，关闭后恢复原选择；FSR1 保留前置抗锯齿。
+ * Upscaling 默认 Off。FSR1 保留前置抗锯齿，FSR2、Vulkan FSR3 和 SGSR2 自动旁路 TAA/FXAA。
+ * 不支持时只暂停预览，保留场景的算法编号。关闭超分后恢复原选择。
  * 超分配置随 FPP 写入 WorldSettings，标准游戏挂载场景后恢复；需要配套 LWJGL3 引擎。
  * LWJGL3 和 Vulkan 的 SimpleApplication 窗口在场景挂载后使用已保存的两项设置。
  * 未保存的项沿用 AppSettings，移除场景后恢复应用设置或下一优先级场景的设置。
  * 抗锯齿分组选择 Off / FXAA / TAA；切换保留参数，TAA 从新历史开始。
  * 选择 TAA 后默认启用 HDR weighting，取消后恢复线性混合并重置历史。
- * 选择 TAA 或 FSR2 后，在 Post processing 的 Opaque velocity pass 选择速度生成方式。
+ * 选择 TAA 或时序超分后，在 Post processing 的 Opaque velocity pass 选择速度生成方式。
  * 默认 GBufferPass；选择 Separate Pass 重新绘制不透明物体的速度，切回可恢复。
- * 保存场景后 TAA 和 FSR2 共用新选择；旧场景原有的 TAA 选项保留到首次切换。
+ * 保存场景后 TAA 和时序超分共用新选择，旧场景原有的 TAA 选项保留到首次切换。
  * 第八步：保存场景将 WorldSettings 写入 J3O；游戏加载并挂到 rootNode 后自动恢复。
  * 第九步：Exposure 勾选 Histogram adaptation，ToneMap 勾选 Film / combined LUT。
  * 新模式使用亮度上下限和 Film 参数；Combine LUTs 分组调节 Gamma、Offset 和分区增益。
@@ -61,6 +66,9 @@ import java.util.Map;
  * </pre>
  */
 final class EditorPostProcessing {
+    // Older engine exports only define FSR1 and FSR2.
+    private static final UpscalingPass.Algorithm FSR3 = optionalAlgorithm("FSR3");
+    private static final UpscalingPass.Algorithm SGSR2 = optionalAlgorithm("SGSR2");
     private final SceneApplication app;
     private final Map<String, Double> options = new LinkedHashMap<>();
     private SceneRequest owner;
@@ -83,14 +91,32 @@ final class EditorPostProcessing {
     private boolean enabled = true;
     private boolean lit = true;
     private boolean supported = true;
+    private boolean upscalingSupported = true;
+    private Boolean fsr3Supported;
+    private boolean sgsr2Supported;
+    private Filter.CaptureSuspension unavailableUpscaling;
     private DisplayOutput gameDisplayOutput = DisplayOutput.Sdr;
 
     EditorPostProcessing(SceneApplication app) {
         this.app = app;
     }
 
+    private static UpscalingPass.Algorithm optionalAlgorithm(String name) {
+        for (var algorithm : UpscalingPass.Algorithm.values()) {
+            if (algorithm.name().equals(name)) {
+                return algorithm;
+            }
+        }
+        return null;
+    }
+
     private void create() {
         var caps = app.getRenderer().getCaps();
+        upscalingSupported = caps.contains(Caps.GLSL430);
+        // SGSR2 uses a half-float motion target and filtered scene history.
+        sgsr2Supported = SGSR2 != null && upscalingSupported
+                && caps.contains(Caps.HalfFloatColorBufferRGBA) && caps.contains(Caps.HalfFloatTextureFilter)
+                && (PreviewRgi.active() == PreviewRgi.Backend.OpenGL || PreviewRgi.active() == PreviewRgi.Backend.Vulkan);
         supported = caps.contains(Caps.HalfFloatColorBufferRGBA)
                 || caps.contains(Caps.FloatColorBufferRGBA);
         if (!supported) {
@@ -117,6 +143,66 @@ final class EditorPostProcessing {
         filter.setEnabled(active);
         filters.put(key, filter);
         processor.addFilter(filter);
+    }
+
+    private boolean supportsFsr3() {
+        if (FSR3 == null || !supported || !upscalingSupported || app == null
+                || PreviewRgi.active() != PreviewRgi.Backend.Vulkan) {
+            return false;
+        }
+        if (fsr3Supported == null) {
+            fsr3Supported = findFsr3Provider();
+        }
+        return fsr3Supported;
+    }
+
+    private boolean findFsr3Provider() {
+        try {
+            for (TemporalUpscalingBackend backend : ServiceLoader.load(TemporalUpscalingBackend.class)) {
+                try (backend) {
+                    if (FSR3.name().equals(backend.getAlgorithmId()) && backend.supports(app.getRenderer())) {
+                        return true;
+                    }
+                }
+            }
+        } catch (ServiceConfigurationError | LinkageError error) {
+            Logger.getLogger(EditorPostProcessing.class.getName()).log(Level.WARNING,
+                    "FSR3 preview provider unavailable", error);
+        }
+        return false;
+    }
+
+    private void configureUpscaling(int mode) {
+        UpscalingPass upscale = (UpscalingPass) filters.get("Upscaling");
+        UpscalingPass.Algorithm algorithm = switch (mode) {
+            case 0, 1 -> UpscalingPass.Algorithm.FSR1;
+            case 2 -> UpscalingPass.Algorithm.FSR2;
+            case 3 -> FSR3;
+            case 4 -> SGSR2;
+            default -> null;
+        };
+        if (algorithm != null) {
+            upscale.setAlgorithm(algorithm);
+        }
+        // Suspend only the preview. WorldSettings serializes the user's enabled preference.
+        boolean active = mode != 0 && algorithm != null;
+        boolean available = upscalingSupported && (mode != 3 || supportsFsr3()) && (mode != 4 || sgsr2Supported);
+        if (active && !available) {
+            if (unavailableUpscaling == null) {
+                unavailableUpscaling = upscale.suspendForCapture();
+            }
+        } else {
+            releaseUpscalingSuspension();
+        }
+        upscale.setEnabled(active);
+        ((TemporalAAFilter) filters.get("TAA")).resetHistory();
+    }
+
+    private void releaseUpscalingSuspension() {
+        if (unavailableUpscaling != null) {
+            unavailableUpscaling.close();
+            unavailableUpscaling = null;
+        }
     }
 
     void configure(String option, double value) {
@@ -147,10 +233,7 @@ final class EditorPostProcessing {
             create();
         }
         if (processor != null && option.equals("Upscaling")) {
-            UpscalingPass upscale = (UpscalingPass) filters.get("Upscaling");
-            upscale.setAlgorithm(value == 2 ? UpscalingPass.Algorithm.FSR2 : UpscalingPass.Algorithm.FSR1);
-            upscale.setEnabled(value != 0);
-            ((TemporalAAFilter) filters.get("TAA")).resetHistory();
+            configureUpscaling((int) value);
         } else if (processor != null && option.equals("UpscalingScale")) {
             ((UpscalingPass) filters.get("Upscaling")).setRenderScale((float) value);
         } else if (processor != null && option.equals("UpscalingSharpness")) {
@@ -407,6 +490,8 @@ final class EditorPostProcessing {
     Map<String, Double> options() {
         Map<String, Double> snapshot = new LinkedHashMap<>(options);
         snapshot.put("PostProcessingSupported", supported ? 1d : 0d);
+        snapshot.put("Fsr3Supported", supportsFsr3() ? 1d : 0d);
+        snapshot.put("Sgsr2Supported", sgsr2Supported ? 1d : 0d);
         snapshot.put("GameDisplayOutput", gameDisplayOutput == DisplayOutput.Hdr ? 2d
                 : gameDisplayOutput == DisplayOutput.Sdr ? 1d : 0d);
         return snapshot;
@@ -444,6 +529,9 @@ final class EditorPostProcessing {
                 app.getViewPort().removeProcessor(chain);
             }
         }
+        releaseUpscalingSuspension();
+        fsr3Supported = null;
+        sgsr2Supported = false;
         processor = null;
         legacyProcessor = null;
         filters.clear();

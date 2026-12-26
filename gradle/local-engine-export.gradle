@@ -23,6 +23,10 @@ gradle.projectsEvaluated {
     if (engine.findProject(':jme3-common-mats') != null) {
         modules.add('jme3-common-mats')
     }
+    // Older engines bundle their temporal upscalers with the rendering backends.
+    if (engine.findProject(':jme3-frame-gen') != null) {
+        modules.add('jme3-frame-gen')
+    }
     // Test data is maintained upstream separately; overlay this fork's baked assets.
     def testData = engine.configurations.create('sdkExportTestData')
     engine.dependencies.add(testData.name, engine.libs.jme3.testdata)
