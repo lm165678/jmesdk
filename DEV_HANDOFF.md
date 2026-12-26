@@ -1,7 +1,6 @@
 ## Optional jme3-frame-gen library, FSR3 and SGSR2 preview
 
-Based on SDK `0696ffcd469d` on `master` and engine
-`01c2880ceb8d` on `dev_feature_rendering_mats` with the matching module split.
+Use engine `06d0a3afc87d` with SDK `68a08dd46f31` for this module split.
 The export script includes `jme3-frame-gen` when the engine declares it.
 The SDK uses the export manifest to include the JAR in the viewer runtime
 and the JAR and sources in project libraries. The new module owns
