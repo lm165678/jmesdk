@@ -35,7 +35,9 @@ import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
  * ViewerFrameGeneration frames = new ViewerFrameGeneration(view, upscale);
  * // 第二步：每次面板呈现时交由同一个 AWT 宿主处理，工具和 GUI 仍只绘制一次。
  * FrameResult result = frames.present(host, panel, revision, manager, target, output);
- * // 第三步：切换算法、关闭场景或更换设备前解除绑定，恢复单帧呈现。
+ * // 第三步：更新 FPS 文本时采样已有计数，返回零时仍显示渲染帧率。
+ * double presentedFps = frames.samplePresentedFps(System.nanoTime());
+ * // 第四步：切换算法、关闭场景或更换设备前解除绑定，恢复单帧呈现。
  * frames.close();
  * }</pre>
  */
@@ -44,6 +46,7 @@ public final class ViewerFrameGeneration implements SceneProcessor, AutoCloseabl
     private final ViewPort scene;
     private final UpscalingPass pass;
     private final Runnable detach;
+    private final Fsr3PresentRate presentRate = new Fsr3PresentRate();
     private RenderManager manager;
     private SrgbPresentation composition;
     private VulkanDrv driver;
@@ -101,6 +104,19 @@ public final class ViewerFrameGeneration implements SceneProcessor, AutoCloseabl
 
     public boolean matches(ViewPort view, UpscalingPass upscaler) {
         return scene == view && pass == upscaler && scene.getProcessors().contains(this);
+    }
+
+    /**
+     * Samples successful original and generated presents for the FPS text on
+     * the device thread. Returns zero while inactive or warming up.
+     */
+    public double samplePresentedFps(long nowNanos) {
+        if (!active) {
+            presentRate.reset();
+            return 0d;
+        }
+        presentRate.sample(nowNanos, presented, generated);
+        return presentRate.fps(nowNanos);
     }
 
     /** Only successfully submitted panel presents are counted, including the first original. */

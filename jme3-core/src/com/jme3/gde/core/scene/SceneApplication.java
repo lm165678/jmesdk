@@ -813,6 +813,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
 
     private volatile int previewFrameLimit = 60;
     private volatile double measuredPreviewFps;
+    private volatile double presentedPreviewFps;
     private long fpsSampleStart;
     private int fpsSampleFrames;
 
@@ -878,8 +879,25 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
         return previewFrameLimit;
     }
 
+    /** Returns the visible preview's update rate, excluding generated frames. */
     public double getMeasuredPreviewFps() {
         return measuredPreviewFps;
+    }
+
+    /**
+     * Returns successful panel presents per second while generating frames,
+     * or zero when hidden, warming up or inactive. Safe for the EDT.
+     * This display metric never drives the preview timer or frame cap.
+     * <pre>{@code
+     * // 第一步：在 3D Viewer 选择 Vulkan 和 FSR3，勾选帧生成。
+     * SceneApplication app = SceneApplication.getApplication();
+     * // 第二步：读取呈现帧率，关闭帧生成或样本不可用时显示渲染帧率。
+     * double presented = app.getPresentedPreviewFps();
+     * double display = presented > 0 ? presented : app.getMeasuredPreviewFps();
+     * }</pre>
+     */
+    public double getPresentedPreviewFps() {
+        return presentedPreviewFps;
     }
 
     public SceneApplication() {
@@ -1141,8 +1159,13 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                 SceneAudioPreview.updateListener(listener, cam);
                 secondCounter += tpf;
                 int fps = (int) timer.getFrameRate();
-                if (secondCounter >= 1.0f) {
-                    fpsText.setText("Frames per second: " + fps);
+                double presented = !hidden && context instanceof PreviewPanelsContext panels
+                        ? panels.samplePresentedFps(panel, sampleNow) : 0d;
+                boolean changed = (presentedPreviewFps > 0) != (presented > 0);
+                presentedPreviewFps = presented;
+                if (secondCounter >= 1.0f || changed) {
+                    fpsText.setText("Frames per second: " + (presented > 0
+                            ? Math.round(presented) + " (FG)" : Integer.toString(fps)));
                     secondCounter = 0.0f;
                 }
                 flushEditorCollision();

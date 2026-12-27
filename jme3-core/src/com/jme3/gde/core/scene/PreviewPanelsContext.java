@@ -122,6 +122,11 @@ public final class PreviewPanelsContext extends AwtPanelsContext {
         }
     }
 
+    double samplePresentedFps(AwtPanel panel, long nowNanos) {
+        ViewerFrameGeneration frames = panel instanceof ViewerPanel viewer ? viewer.frames : null;
+        return frames == null ? 0d : frames.samplePresentedFps(nowNanos);
+    }
+
     void frameGenerationStatus(AwtPanel panel, Map<String, Double> values) {
         int reason = panel instanceof ViewerPanel viewer ? viewer.reason() : 2;
         values.put("FrameGenerationReason", (double) reason);

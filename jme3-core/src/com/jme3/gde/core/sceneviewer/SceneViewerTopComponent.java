@@ -433,6 +433,16 @@ public final class SceneViewerTopComponent extends TopComponent {
         return com.jme3.gde.core.util.EditorMessages.text(key);
     }
 
+    static void updateFpsLabel(javax.swing.JLabel label, double render, double presented) {
+        int width = presented > 0 ? label.getFontMetrics(label.getFont()).stringWidth("8888.8 FPS (FG)") + 6 : 82;
+        if (label.getPreferredSize().width != width) {
+            label.setPreferredSize(new java.awt.Dimension(width, 28));
+            label.setMaximumSize(label.getPreferredSize());
+        }
+        label.setText(String.format(java.util.Locale.ROOT,
+                presented > 0 ? "%.1f FPS (FG)" : "%.1f FPS", presented > 0 ? presented : render));
+    }
+
     private void installRenderPathSelector() {
         javax.swing.JToolBar controls = new javax.swing.JToolBar();
         controls.setFloatable(false);
@@ -614,7 +624,7 @@ public final class SceneViewerTopComponent extends TopComponent {
         fps.setToolTipText("Measured preview frames/second, including rendering and AWT transfer (0.5s average).");
         jToolBar1.add(fps);
         javax.swing.Timer fpsTimer = new javax.swing.Timer(500, event -> {
-            fps.setText(String.format(java.util.Locale.ROOT, "%.1f FPS", app.getMeasuredPreviewFps()));
+            updateFpsLabel(fps, app.getMeasuredPreviewFps(), app.getPresentedPreviewFps());
             var mode = (Mode) modes.getSelectedItem();
             if (mode != null && (mode.usesLitPath() || mode == Mode.Normals
                     || mode == Mode.Wireframe
