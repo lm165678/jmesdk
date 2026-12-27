@@ -32,6 +32,22 @@
   incremental changes by default. Verify class and shader origins and
   isolate fresh outputs. Separate warmed FPS from readbacks and profiling.
   Distinguish CPU submission, GPU rendering and window presentation.
+- Identify both sides of every chart, table and image comparison with the
+  implementation revision or verified artifact, feature state and run ID.
+  Show the scene, warm-up, capture order, preceding phases and frame index.
+  Define each metric, tolerance and denominator. Distinguish same-build
+  repeats, version changes and switch changes.
+- For a full retest, use a fresh, uniquely identified capture set. Keep
+  earlier evidence separate. For history-sensitive rendering, collect
+  fresh-process phase controls as well as the original continuous sequence.
+  On unexpected differences, retain the outlier, repeat both sides under
+  the original conditions, check same-build variation and report unresolved
+  discrepancies. Do not substitute a cleaner run or infer a cause from FPS.
+- Provide aligned, draggable before/after images with a difference view,
+  per-frame and whole-sequence counts, and links to original captures and
+  measurements for each case. Before delivery, open the actual local report
+  from its plain file path, test the controls and verify the linked assets.
+  State any missing coverage or failed checks in the report and reply.
 
 - The user owns SDK builds. Do not export/build/package/install/launch the SDK unless explicitly requested. Use targeted compilation or isolated diagnostic programs for verification; do not replace installed SDK modules.
 - Keep rendering feature switches in the engine's checked-in .j3md and GLSL

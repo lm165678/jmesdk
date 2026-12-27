@@ -1,3 +1,14 @@
+## 2026-12-27 Rendering comparison and report verification
+
+Documentation only. The shared acceptance rules now require explicit
+version, switch, run and phase labels, matched same-build controls for
+anomalies, aligned sliders and a local file check before delivery.
+The engine's docs/RayFlux-Serial-Recheck-20261227.md records a fresh
+offscreen comparison using the existing SDK libraries. Engine implementation
+`74d13337d705` and SDK implementation `83a877b6bef3` were unchanged.
+No SDK build, installation or launch was performed. The offscreen checks
+do not measure SDK viewer FPS or Windows presentation.
+
 ## 2026-12-27 FSR3 viewer callback visibility in NetBeans
 
 Pair this SDK change with the existing engine export `ca1fa5d4f353`.
