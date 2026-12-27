@@ -1,3 +1,29 @@
+## 2026-12-27 Viewer FPS text with FSR3
+
+Pair SDK `847982bb7aaa` with engine `426801e84f39`. The baselibs viewer
+uses the package-local display sampler in the updated jme3-frame-gen JAR.
+The device thread reads successful panel presents and generation activity.
+The stats text and the EDT toolbar show the half-second present rate with
+`(FG)` while active. Requests, warmup, fallback and closure retain the normal
+render FPS. Existing frame counters, measured preview FPS, tpf, frame cap,
+interpolation and presentation code are unchanged. No frame pacing change.
+
+Targeted compilation of the four viewer classes and eight headless EDT label
+checks passed. AW01 and reverse-order AW02 used fresh standalone panels,
+600x400, SDK `9e3921aee439` versus the updated classes. After 180 warmup
+frames each active run recorded 360 generated and 720 accepted presents in
+360 updates. Vulkan with FG showed old/new updates per second of 228.88/234.65
+and 179.00/161.91, and accepted rates of 457.75/469.31 and 358.01/323.82.
+FG off gave 296.76/376.71 and 215.70/247.20 updates per second. OpenGL did
+not switch to FG. RGB was identical across 36 matched version comparisons,
+12 switch comparisons and 36 same-version repeats at panel frames 570–572.
+Timings varied across runs. These runs do not establish a performance
+change or monitor scanout. Keep Windows P0 CPU, GPU and presentation checks
+separate. No scene rendering changes or GI benchmarks. The user owns SDK
+export, build and launch. A complete IDE run with the paired JAR is pending.
+Local diagnostics are in `build/fg-fps-1227` and the offline report is
+`frame-gen-fps-1227/index.html` in the session visualizations folder.
+
 ## 2026-12-27 Rendering comparison and report verification
 
 Documentation only. The shared acceptance rules now require explicit
