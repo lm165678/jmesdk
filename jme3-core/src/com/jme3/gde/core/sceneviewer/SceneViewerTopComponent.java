@@ -728,6 +728,16 @@ public final class SceneViewerTopComponent extends TopComponent {
         javax.swing.JCheckBoxMenuItem gbuffer = new javax.swing.JCheckBoxMenuItem("GBuffer", app.isGBufferVisible());
         gbuffer.setToolTipText(ui("GBufferTip"));
         gbuffer.addActionListener(event -> app.setGBufferVisible(gbuffer.isSelected()));
+        var tiled = new javax.swing.JCheckBoxMenuItem("TileBasedShadows", app.isTileBasedShadowPreview());
+        var atlas = new javax.swing.JCheckBoxMenuItem("TileBasedShadowMap", app.isTileBasedShadowMapVisible());
+        tiled.setToolTipText("Use a tiled depth atlas for shadow-casting point and spot lights in this viewer.");
+        atlas.setToolTipText("Show the live atlas. Cyan marks point faces, orange marks spot lights. Enable TileBasedShadows first.");
+        java.awt.event.ActionListener previewShadows = event ->
+                app.setTileBasedShadowPreview(tiled.isSelected(), atlas.isSelected());
+        tiled.addActionListener(previewShadows);
+        atlas.addActionListener(previewShadows);
+        giMenu.add(tiled);
+        giMenu.add(atlas);
         giMenu.add(gbuffer);
         gi.addActionListener(event -> {
             showGi.setSelected(app.isGiVolumesVisible());
@@ -735,6 +745,8 @@ public final class SceneViewerTopComponent extends TopComponent {
             sdfGi.refresh();
             applyGi.setSelected(app.isGiPreviewEnabled());
             gbuffer.setSelected(app.isGBufferVisible());
+            tiled.setSelected(app.isTileBasedShadowPreview());
+            atlas.setSelected(app.isTileBasedShadowMapVisible());
             vtPages.setToolTipText(modes.getSelectedItem() == pages && !app.getVtPreviewStatus().isBlank()
                     ? app.getVtPreviewStatus() : "Show VT page boundaries and virtual X,Y coordinates over Lit.");
             applyGi.setToolTipText(app.getGiPreviewStatus());

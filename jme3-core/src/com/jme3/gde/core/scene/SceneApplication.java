@@ -173,6 +173,41 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     private Spatial pbrSky;
     private com.jme3.light.SkyLight thumbnailLightProbe;
 
+    private volatile boolean tileBasedShadowPreview;
+    private volatile boolean tileBasedShadowMapVisible;
+    private com.jme3.shadow.TiledShadowDebug tileBasedShadowDebug;
+
+    public boolean isTileBasedShadowPreview() {
+        return tileBasedShadowPreview;
+    }
+
+    public boolean isTileBasedShadowMapVisible() {
+        return tileBasedShadowMapVisible;
+    }
+
+    /**
+     * Session-only viewer options, both off by default. Called from the EDT.
+     * 第一步：在 Visualize 中打开 TileBasedShadows，并让点光或聚光投射阴影。
+     * 第二步：勾选 TileBasedShadowMap 查看当前主视口的图集。
+     * 第三步：取消图集勾选停止调试绘制，取消阴影勾选恢复普通局部光阴影。
+     * No scene settings, materials or light flags are changed by the preview.
+     */
+    public void setTileBasedShadowPreview(boolean enabled, boolean showAtlas) {
+        tileBasedShadowPreview = enabled;
+        tileBasedShadowMapVisible = showAtlas;
+        enqueue(() -> {
+            renderManager.getShadowManager(viewPort).setTileBasedShadowsEnabled(enabled);
+            if (showAtlas && tileBasedShadowDebug == null) {
+                tileBasedShadowDebug = new com.jme3.shadow.TiledShadowDebug(assetManager, viewPort);
+                guiViewPort.addProcessor(tileBasedShadowDebug);
+            } else if (!showAtlas && tileBasedShadowDebug != null) {
+                guiViewPort.removeProcessor(tileBasedShadowDebug);
+                tileBasedShadowDebug = null;
+            }
+            return null;
+        });
+    }
+
     private volatile boolean gBufferVisible;
     private com.jme3.gde.core.scene.processors.GBufferPreview gBufferPreview;
 
