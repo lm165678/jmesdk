@@ -173,39 +173,73 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     private Spatial pbrSky;
     private com.jme3.light.SkyLight thumbnailLightProbe;
 
-    private volatile boolean tileBasedShadowPreview;
+    /** Session-only local shadow policy. Project is the default on scene open. */
+    public enum ShadowPreviewMode {
+        Project, Traditional, Tiled
+    }
+
+    private volatile ShadowPreviewMode shadowPreviewMode = ShadowPreviewMode.Project;
+    private volatile boolean projectTileBasedShadows;
     private volatile boolean tileBasedShadowMapVisible;
     private com.jme3.shadow.TiledShadowDebug tileBasedShadowDebug;
 
+    public ShadowPreviewMode getShadowPreviewMode() {
+        return shadowPreviewMode;
+    }
+
+    /** Requested preview path before device capability and light visibility checks. */
     public boolean isTileBasedShadowPreview() {
-        return tileBasedShadowPreview;
+        return shadowPreviewMode == ShadowPreviewMode.Project
+                ? projectTileBasedShadows : shadowPreviewMode == ShadowPreviewMode.Tiled;
     }
 
     public boolean isTileBasedShadowMapVisible() {
         return tileBasedShadowMapVisible;
     }
 
-    /**
-     * Session-only viewer options, both off by default. Called from the EDT.
-     * 第一步：在 Visualize 中打开 TileBasedShadows，并让点光或聚光投射阴影。
-     * 第二步：勾选 TileBasedShadowMap 查看当前主视口的图集。
-     * 第三步：取消图集勾选停止调试绘制，取消阴影勾选恢复普通局部光阴影。
-     * No scene settings, materials or light flags are changed by the preview.
-     */
+    /** Explicit preview override retained for existing callers. */
     public void setTileBasedShadowPreview(boolean enabled, boolean showAtlas) {
-        tileBasedShadowPreview = enabled;
+        setTileBasedShadowPreview(enabled ? ShadowPreviewMode.Tiled : ShadowPreviewMode.Traditional, showAtlas);
+    }
+
+    /**
+     * Called on the EDT. Preview overrides never change project settings or lights.
+     * 第一步：在 Visualize → TileBasedShadows 选择跟随项目、普通或分块阴影。
+     * 第二步：项目已启用或临时选择分块时，勾选 TileBasedShadowMap 查看左下角图集。
+     * 第三步：切到普通时隐藏图集，切回分块可继续对比。跟随项目恢复最新配置。
+     */
+    public void setTileBasedShadowPreview(ShadowPreviewMode mode, boolean showAtlas) {
+        shadowPreviewMode = java.util.Objects.requireNonNull(mode);
         tileBasedShadowMapVisible = showAtlas;
-        enqueue(() -> {
-            renderManager.getShadowManager(viewPort).setTileBasedShadowsEnabled(enabled);
-            if (showAtlas && tileBasedShadowDebug == null) {
-                tileBasedShadowDebug = new com.jme3.shadow.TiledShadowDebug(assetManager, viewPort);
-                guiViewPort.addProcessor(tileBasedShadowDebug);
-            } else if (!showAtlas && tileBasedShadowDebug != null) {
-                guiViewPort.removeProcessor(tileBasedShadowDebug);
-                tileBasedShadowDebug = null;
-            }
+        enqueuePreviewTask(() -> {
+            applyShadowPreview();
             return null;
         });
+    }
+
+    private void applyShadowPreview() {
+        var shadows = renderManager.getShadowManager(viewPort);
+        if (shadowPreviewMode == ShadowPreviewMode.Project) {
+            shadows.clearTileBasedShadowsOverride();
+        } else {
+            shadows.setTileBasedShadowsEnabled(shadowPreviewMode == ShadowPreviewMode.Tiled);
+        }
+        boolean show = tileBasedShadowMapVisible && shadows.isTileBasedShadowsEnabled();
+        if (show && tileBasedShadowDebug == null) {
+            tileBasedShadowDebug = new com.jme3.shadow.TiledShadowDebug(assetManager, viewPort);
+            guiViewPort.addProcessor(tileBasedShadowDebug);
+        } else if (!show && tileBasedShadowDebug != null) {
+            guiViewPort.removeProcessor(tileBasedShadowDebug);
+            tileBasedShadowDebug = null;
+        }
+    }
+
+    private void resetProjectRenderSettings() {
+        ProjectRenderSettings.apply(viewPort, new java.util.Properties());
+        projectTileBasedShadows = false;
+        shadowPreviewMode = ShadowPreviewMode.Project;
+        tileBasedShadowMapVisible = false;
+        applyShadowPreview();
     }
 
     private volatile boolean gBufferVisible;
@@ -296,7 +330,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
     /**
      * Reload the open project's render defaults after Apply. IO stays off
      * the EDT and the render thread. A later selection supersedes pending IO.
-     * 第一步：在项目属性 → Render 下选择 DepthPrePass 或 SDFGI。第二步：应用后刷新当前场景。
+     * 第一步：在项目属性 → Render 下选择 Shadows、DepthPrePass 或 RayFlux。第二步：应用后刷新当前场景。
      */
     public void refreshRenderSettings(org.netbeans.api.project.Project project) {
         enqueue(() -> {
@@ -319,6 +353,8 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
                 enqueuePreviewTask(() -> {
                     if (currentSceneRequest == request && version == renderSettingsVersion) {
                         ProjectRenderSettings.apply(viewPort, renderDefaults);
+                        projectTileBasedShadows = viewPort.isProjectTileBasedShadowsEnabled();
+                        applyShadowPreview();
                         sdfGiPreview.configure(sdfgi);
                     }
                     return null;
@@ -1391,8 +1427,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             if (manager != null) {
                 assetManager = manager;
             }
-            viewPort.setProjectDepthPrePassMode(null);
-            viewPort.setProjectGpuLodThresholdScale(1f);
+            resetProjectRenderSettings();
             loadRenderSettings(request);
             Spatial model = request.getRootNode();
             sdfGiPreview.open(model);
@@ -1503,8 +1538,7 @@ public class SceneApplication extends LegacyApplication implements LookupProvide
             editorPostProcessing.close();
             clearScenePreviewEnvironment();
             renderSettingsVersion++;
-            viewPort.setProjectDepthPrePassMode(null);
-            viewPort.setProjectGpuLodThresholdScale(1f);
+            resetProjectRenderSettings();
             giPreview.close();
             vtPreview.close();
             sdfGiPreview.close();

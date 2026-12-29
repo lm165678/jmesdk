@@ -64,6 +64,9 @@ public final class RenderPropertiesSmoke {
             updated.setEnabled(true);
             updated.setSmoothDistanceTransition(true);
             updated.writeTo(gi);
+            Properties shadows = new Properties();
+            shadows.setProperty(ProjectRenderSettings.TILE_BASED_SHADOWS, "true");
+            Settings.merge(file, saved.changes(shadows).values());
             Settings depthChanges = saved.changes(depth);
             Settings giChanges = saved.changes(gi);
             Properties async = new Properties();
@@ -99,6 +102,12 @@ public final class RenderPropertiesSmoke {
             Settings.merge(file, new Settings(root, result).changes(lod).values());
             Properties merged = ProjectAssetProperties.properties(file);
             check(ProjectRenderSettings.gpuLodThresholdScale(merged) == 1.25f, "Missing LOD multiplier");
+            check("true".equals(merged.getProperty(ProjectRenderSettings.TILE_BASED_SHADOWS)),
+                    "Other pages overwrote the local shadow policy");
+            shadows.setProperty(ProjectRenderSettings.TILE_BASED_SHADOWS, "false");
+            Settings.merge(file, new Settings(root, merged).changes(shadows).values());
+            check("false".equals(ProjectAssetProperties.properties(file)
+                    .getProperty(ProjectRenderSettings.TILE_BASED_SHADOWS)), "Shadow setting not restored");
             check("false".equals(merged.getProperty(ProjectRenderSettings.VULKAN_ASYNC_COMPUTE)),
                     "LOD edit overwrote the newer queue setting");
         } finally {
@@ -138,7 +147,7 @@ public final class RenderPropertiesSmoke {
         Category render = RenderPropertiesProvider.renderCategory();
         check(render.getName().equals("jmeRender"), "Root category changed");
         List<String> names = Arrays.stream(render.getSubcategories()).map(Category::getDisplayName).toList();
-        check(names.equals(List.of("PSO", "Vt", "DepthPrePass", "GPU Scene LOD", "RayFlux", "Async Compute")),
+        check(names.equals(List.of("PSO", "Vt", "DepthPrePass", PsoPropertiesPanelProvider.message("Render.shadows.category"), "GPU Scene LOD", "RayFlux", "Async Compute")),
                 "Unexpected pages " + names);
         var overview = (JScrollPane) provider.createComponent(render, Lookup.EMPTY);
         var text = (JTextArea) overview.getViewport().getView();

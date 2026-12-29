@@ -43,6 +43,8 @@ import static com.jme3.gde.core.j2seproject.PsoPropertiesPanelProvider.message;
  * 第二步：点 Apply 只保存当前页，OK 保存各页修改。取消勾选可恢复默认单队列。
  * 第三步：重启游戏以重新创建设备。队列设置不更改正在运行的 3DViewer。
  * DepthPrePass 和 RayFlux 会刷新预览。选 Auto 恢复自动深度预绘制，选 Disabled 强制关闭。
+ * 第一步：Render → Shadows 勾选 TileBasedShadows，点光与聚光共用分块图集。
+ * 第二步：Apply 后 3DViewer 默认跟随项目，游戏重启时读取。取消勾选恢复普通阴影。
  * 第一步：Render → GPU Scene LOD 勾选倍率，输入 1.25。第二步：应用后重启游戏。
  * 第三步：取消勾选恢复默认 1，场景单独指定的倍率保持生效。
  */
@@ -54,6 +56,7 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
         PSO("jmePso", "Pso", new PsoPropertiesPanelProvider()::createComponent),
         VT("jmeVT", "Vt", new VirtualTexturePropertiesProvider()::createComponent),
         DEPTH("jmeDepthPrePass", "Render.depth", Panel::new),
+        SHADOWS("jmeShadows", "Render.shadows", Panel::new),
         LOD("jmeGpuLod", "Render.lod", Panel::new),
         SDFGI("jmeSdfGi", "Render.sdfgi", Panel::new),
         ASYNC("jmeAsyncCompute", "Render.async", Panel::new);
@@ -167,6 +170,7 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
     private static final class Panel extends JPanel {
         private final JComboBox<String> modes;
         private final JCheckBox asyncCompute;
+        private final JCheckBox tiledShadows;
         private final JCheckBox lodEnabled;
         private final JTextField lodScale = new JTextField("1.0", 7);
         private final JButton apply = new JButton(message("Vt.apply"));
@@ -185,6 +189,7 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
             JPanel controls = new JPanel(new BorderLayout(8, 8));
             JPanel fields = new JPanel(new FlowLayout(FlowLayout.LEADING));
             asyncCompute = Page.ASYNC.id.equals(category.getName()) ? new JCheckBox(message("Render.async")) : null;
+            tiledShadows = Page.SHADOWS.id.equals(category.getName()) ? new JCheckBox(message("Render.shadows")) : null;
             lodEnabled = Page.LOD.id.equals(category.getName()) ? new JCheckBox(message("Render.lod")) : null;
             if (lodEnabled != null) {
                 modes = null;
@@ -211,10 +216,10 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
                         validateFields();
                     }
                 });
-            } else if (asyncCompute != null) {
+            } else if (asyncCompute != null || tiledShadows != null) {
                 modes = null;
                 sdfgi = null;
-                fields.add(asyncCompute);
+                fields.add(tiledShadows != null ? tiledShadows : asyncCompute);
             } else if (Page.DEPTH.id.equals(category.getName())) {
                 sdfgi = null;
                 modes = new JComboBox<>();
@@ -275,6 +280,9 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
                     }
                     values.setProperty(ProjectRenderSettings.GPU_LOD_SCALE, Float.toString(scale));
                 }
+            } else if (tiledShadows != null) {
+                values.setProperty(ProjectRenderSettings.TILE_BASED_SHADOWS,
+                        Boolean.toString(tiledShadows.isSelected()));
             } else if (asyncCompute != null) {
                 values.setProperty(ProjectRenderSettings.VULKAN_ASYNC_COMPUTE,
                         Boolean.toString(asyncCompute.isSelected()));
@@ -294,6 +302,8 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
             if (lodEnabled != null) {
                 lodEnabled.setEnabled(editable);
                 lodScale.setEnabled(editable && lodEnabled.isSelected());
+            } else if (tiledShadows != null) {
+                tiledShadows.setEnabled(editable);
             } else if (asyncCompute != null) {
                 asyncCompute.setEnabled(editable);
             } else if (sdfgi == null) {
@@ -337,6 +347,10 @@ public final class RenderPropertiesProvider implements ProjectCustomizer.Composi
                             lodEnabled.setSelected(Boolean.parseBoolean(value.trim()));
                             lodScale.setText(Float.toString(ProjectRenderSettings.gpuLodThresholdScale(loaded.values())));
                             hint.setText(message("Render.lod.hint"));
+                        } else if (tiledShadows != null) {
+                            String value = loaded.values().getProperty(ProjectRenderSettings.TILE_BASED_SHADOWS, "");
+                            tiledShadows.setSelected(Boolean.parseBoolean(value.trim()));
+                            hint.setText(message("Render.shadows.hint"));
                         } else if (asyncCompute != null) {
                             String value = loaded.values().getProperty(ProjectRenderSettings.VULKAN_ASYNC_COMPUTE, "");
                             asyncCompute.setSelected(Boolean.parseBoolean(value.trim()));

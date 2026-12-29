@@ -1,3 +1,48 @@
+## 2026-12-29 Project local shadows and 3DViewer overrides
+
+Pair the working trees based on engine `861c39dbdc68` and SDK `b046e6f2ea90`.
+The prior entries below describe earlier UI and evidence. Project Properties →
+Render → Shadows writes `tileBasedShadows` to `assets/Render/project.properties`.
+Absent or invalid values retain traditional point and spot shadows. The main
+game viewport reads this at startup. Directional cascades, RayFlux and the
+backend implementations are unchanged. Visualize → TileBasedShadows groups
+Follow project (default), Traditional shadows, Tiled shadows and the independent
+TileBasedShadowMap checkbox. The render thread attaches the lower-left overlay
+only for a tiled request. An unavailable atlas shows a reason. Switching to
+traditional temporarily hides it. Following the project clears the viewport
+override. Opening another scene resets the preview and overlay. No game
+project or J3O was edited. The user owns SDK export, build and launch.
+
+Isolated checks passed for 7 engine tests, SDK project settings, Swing menu
+and TestTiledShadows on four paths each in OpenGL and Vulkan. W1 GL and W2
+Vulkan AWT used isolated host adapters. In each run frame 47 (project on,
+follow) and 95 (project off, force tiled) with atlas enabled differed at
+0/360,000 pixels. Top 64 rows stayed unchanged at 800×450 and 368×220.
+Both received 57/57 AWT acknowledgments. W2 logged direct buffer cleanup
+warnings and a null graphics warning after the last acknowledgment. Full
+NetBeans UI, cleanup and the Windows P0 presentation benchmark remain untested.
+
+Local engine report `build/tb-project-1798513426181/index.html` contains
+captures, comparisons, raw timings, class origins and phase controls. R1
+Vulkan 640×360, 180 warm-up frames, still → move → rotate, 18 matched frames.
+Columns give median still FPS for 861c39dbdc68 core jar off / working tree
+off / working tree on. Last two columns count pixel-frames with max RGB8
+delta > 2 out of 4,147,200 per adjacent pair.
+
+| R1 scene | Jar off | New off | New on | Jar → off | Off → on |
+|---|---:|---:|---:|---:|---:|
+| TestSDFGI1 | 111.4 | 93.8 | 106.2 | 0 | 0 |
+| TestSDFGI2 | 60.2 | 63.8 | 64.3 | 3815 | 3813 |
+| TestScene5 | 144.2 | 116.3 | 133.9 | 0 | 0 |
+| JungleFoliage | 74.4 | 61.1 | 54.6 | 11 | 30 |
+| TestShadow | 189.8 | 205.1 | 248.6 | 0 | 0 |
+
+Only TestShadow logged an active local atlas at first capture (point
+intensity 30 and scene services disabled in memory). TestScene5 lacked external
+lightmaps. R2 off/on counts were 50 for TestSDFGI2 and 37 for JungleFoliage.
+Same-build variation and independent history controls differ as well. Keep
+the outliers. Flicker and performance attribution remain unresolved.
+
 ## 2026-12-29 TileBasedShadows and live atlas inspection
 
 Pair engine `dc5b7b0a9941` with SDK `2719b8e5adc2`. Both Visualize
