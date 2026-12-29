@@ -1,3 +1,11 @@
+## 2026-12-29 Paired project shadow settings
+
+Use engine `8c6af3619731` on `dev_feature_tb_shadow_map` with SDK
+`a9bf5bde6880` on `master` (NBM 3083). These revisions include the
+project setting, preview overrides and lower-left atlas display described
+below. The engine root file `tilebasedShadowMap待优化.md` preserves the
+discussion of six proposed optimizations. These are future work.
+
 ## 2026-12-29 Project local shadows and 3DViewer overrides
 
 Pair the working trees based on engine `861c39dbdc68` and SDK `b046e6f2ea90`.
