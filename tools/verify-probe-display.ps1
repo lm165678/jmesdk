@@ -17,6 +17,7 @@ $classpath = (@($classes, "$EngineRoot/jme3-core/build/classes/java/main",
     "$EngineRoot/jme3-core/src/main/resources", "$EngineRoot/jme3-desktop/build/classes/java/main",
     "$sdkRoot/jme3-core/src") + $jars) -join ';'
 $sources = @(
+    'jme3-core/src/com/jme3/gde/core/scene/PreviewVulkanTargets.java',
     'jme3-core/src/com/jme3/gde/core/scene/GiPreview.java',
     'jme3-core/src/com/jme3/gde/core/scene/ProbeLightmapAssets.java',
     'jme3-scenecomposer/src/com/jme3/gde/scenecomposer/EditorGiStreamingPanel.java',

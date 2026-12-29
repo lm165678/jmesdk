@@ -165,7 +165,7 @@ public final class LightmapRegenerationSmoke extends SimpleApplication {
                 EditorLightmapPanel panel = new EditorLightmapPanel(() -> { }, callback -> {
                     calls[0]++;
                     completion[0] = callback;
-                });
+                }, (request, bake, report, finished) -> false);
                 var button = (javax.swing.JButton) field(EditorLightmapPanel.class, "regenerate").get(panel);
                 require(!button.isEnabled(), "No-scene button disabled");
                 field(EditorLightmapPanel.class, "scene").set(panel, request);

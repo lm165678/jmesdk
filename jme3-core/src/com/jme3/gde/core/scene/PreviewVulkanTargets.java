@@ -33,14 +33,16 @@ final class PreviewVulkanTargets {
         this.targets = targets;
     }
 
+    static boolean usesLegacyAdapter(Renderer renderer) {
+        return renderer instanceof RGIRenderer facade && facade.getRGI() != null
+                && facade.getRGI().getClass().getName().equals("com.jme3.renderer.vulkan.VulkanLegacyAdapter");
+    }
+
     static PreviewVulkanTargets open(Renderer renderer) {
-        if (!(renderer instanceof RGIRenderer facade)) {
+        if (!usesLegacyAdapter(renderer)) {
             return null;
         }
-        Object adapter = facade.getRGI();
-        if (!adapter.getClass().getName().equals("com.jme3.renderer.vulkan.VulkanLegacyAdapter")) {
-            return null;
-        }
+        Object adapter = ((RGIRenderer) renderer).getRGI();
         // No public import enumeration in this engine revision. Remove this
         // lookup when the adapter handles NativeObject.dispose() directly.
         try {

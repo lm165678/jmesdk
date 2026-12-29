@@ -45,6 +45,7 @@ installers/linux-aarch64/jdk-aarch64_linux.tar.gz
 
 # Runtime copies come from tracked native-bundles; commit the bundle, not these outputs.
 /jme3-core/release/lib/xatlas/
+/jme3-core/release/lib/lightmapper/
 /jme3-core/release/lib/spirv-cross/
 
 # Recreated by engine dependency export / copyTestSources; source lives in the engine.

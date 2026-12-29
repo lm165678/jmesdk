@@ -260,7 +260,7 @@ public final class SceneComposerTopComponent extends TopComponent implements
                 new InspectorSection("Spawn", spawnPanel, true),
                 new InspectorSection(ui("WorldSetting"), world, true),
                 new InspectorSection("Baked Lightmaps", new EditorLightmapPanel(
-                        this::clearSceneLightmaps, this::regenerateSceneLightmaps)),
+                        this::clearSceneLightmaps, this::regenerateSceneLightmaps, this::bakeRadiosity)),
                 new InspectorSection("GPU Scene LOD", new EditorGpuLodPanel()),
                 new InspectorSection("Volumetric Fog", new EditorVolumetricFogPanel()),
                 new InspectorSection(ui("PostProcessing"), new EditorPostProcessingPanel(), true),
@@ -285,7 +285,27 @@ public final class SceneComposerTopComponent extends TopComponent implements
         setPreferredSize(new java.awt.Dimension(310, 640));
     }
 
-    /** Recompose existing Probe data; the task owns the bake queue, not scene Mobility. */
+    /** Reserve one undo edit for the entire radiosity result. */
+    private boolean bakeRadiosity(SceneRequest request,
+            com.jme3.gde.core.scene.lightmapper.RadiosityBake job,
+            java.util.function.BiConsumer<Integer, String> report,
+            java.util.function.Consumer<String> finished) {
+        SceneEditorController editor = editorController;
+        if (request != currentRequest || editor == null || request.getJmeNode() == null
+                || request.getJmeNode().isReadOnly()) {
+            return false;
+        }
+        SceneLightmapRegenEdit[] edit = new SceneLightmapRegenEdit[1];
+        return job.start(() -> edit[0] = new SceneLightmapRegenEdit(request.getRootNode(),
+                () -> editor.setNeedsSave(true)), receivers -> {
+            edit[0].captureResult(receivers);
+            Lookup.getDefault().lookup(SceneUndoRedoManager.class).addEdit(this, edit[0]);
+            editor.setNeedsSave(true);
+            SwingUtilities.invokeLater(() -> request.getJmeNode().refresh(true));
+        }, report, finished);
+    }
+
+    /** Recompose existing Probe data without changing scene mobility. */
     private void regenerateSceneLightmaps(Runnable finished) {
         SceneRequest request = currentRequest;
         SceneEditorController editor = editorController;
@@ -334,7 +354,7 @@ public final class SceneComposerTopComponent extends TopComponent implements
             return;
         }
         Confirmation confirm = new Confirmation(
-                "Clear all baked Lightmap references from the open scene? UV2, probes and asset files are kept.",
+                "Clear all Probe GI and Radiosity Lightmap references from this scene? UV2, probes and asset files are kept.",
                 "Clear Scene Lightmaps", NotifyDescriptor.OK_CANCEL_OPTION);
         if (DialogDisplayer.getDefault().notify(confirm) != NotifyDescriptor.OK_OPTION
                 || currentRequest != request || BakeGiProbeVolumeAction.isBakeInProgress()) {

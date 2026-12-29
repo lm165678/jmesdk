@@ -1,6 +1,9 @@
 package com.jme3.gde.scenecomposer;
 
 import com.jme3.environment.gi.ProbeLightmapControl;
+import com.jme3.environment.gi.GiProbeVolume;
+import com.jme3.gde.core.scene.lightmapper.RadiosityBake;
+import com.jme3.scene.Node;
 import com.jme3.gde.core.assets.LightmapUvGenerator;
 import com.jme3.gde.core.undoredo.AbstractUndoableSceneEdit;
 import com.jme3.scene.Geometry;
@@ -35,9 +38,26 @@ final class SceneLightmapRegenEdit extends AbstractUndoableSceneEdit {
     private final Map<Geometry, Binding> original = new IdentityHashMap<>();
     private final List<Change> changes = new ArrayList<>();
     private final Runnable markModified;
+    private final Spatial root;
+    private final GiProbeVolume originalMetadata;
+    private GiProbeVolume resultMetadata;
+
+    private void replaceMetadata(GiProbeVolume from, GiProbeVolume to) {
+        if (from == to) {
+            return;
+        }
+        if (from != null && from.getParent() == root) {
+            from.removeFromParent();
+        }
+        if (to != null) {
+            ((Node) root).attachChild(to);
+        }
+    }
 
     SceneLightmapRegenEdit(Spatial root, Runnable markModified) {
         this.markModified = markModified;
+        this.root = root;
+        originalMetadata = RadiosityBake.directMetadata(root);
         root.depthFirstTraversal(spatial -> {
             if (spatial instanceof Geometry geometry) {
                 original.put(geometry, Binding.capture(geometry));
@@ -53,6 +73,7 @@ final class SceneLightmapRegenEdit extends AbstractUndoableSceneEdit {
                 changes.add(new Change(geometry, before, after));
             }
         }
+        resultMetadata = RadiosityBake.directMetadata(root);
         original.clear();
     }
 
@@ -62,6 +83,7 @@ final class SceneLightmapRegenEdit extends AbstractUndoableSceneEdit {
 
     @Override
     public void sceneUndo() {
+        replaceMetadata(resultMetadata, originalMetadata);
         for (Change change : changes) {
             change.before().apply(change.geometry());
         }
@@ -70,6 +92,7 @@ final class SceneLightmapRegenEdit extends AbstractUndoableSceneEdit {
 
     @Override
     public void sceneRedo() {
+        replaceMetadata(originalMetadata, resultMetadata);
         for (Change change : changes) {
             change.after().apply(change.geometry());
         }

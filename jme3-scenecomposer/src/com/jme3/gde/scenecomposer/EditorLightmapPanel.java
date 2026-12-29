@@ -31,7 +31,10 @@ final class EditorLightmapPanel extends JPanel implements SceneListener {
     private boolean regenerating;
     private final JButton regenerate = new JButton("Apply / Regen Lightmaps");
 
-    EditorLightmapPanel(Runnable clear, java.util.function.Consumer<Runnable> applyRegeneration) {
+    private final RadiosityBakePanel offline;
+
+    EditorLightmapPanel(Runnable clear, java.util.function.Consumer<Runnable> applyRegeneration,
+            RadiosityBakePanel.Start start) {
         super(new BorderLayout(0, 4));
         useMipmaps.setEnabled(false);
         useMipmaps.setToolTipText("Use prebaked mip levels when available. Older maps continue using their original resolution.");
@@ -42,11 +45,16 @@ final class EditorLightmapPanel extends JPanel implements SceneListener {
         useDirectional.addActionListener(event -> apply(useDirectional.isSelected(),
                 WorldSettings::isDirectionalLightmapEnabled, WorldSettings::setDirectionalLightmapEnabled));
         JPanel options = new JPanel(new GridLayout(0, 1));
+        var baker = new javax.swing.JComboBox<>(new String[]{"Probe GI", "Radiosity"});
+        var select = new JPanel(new GridLayout(1, 2));
+        select.add(new javax.swing.JLabel("Baker"));
+        select.add(baker);
+        options.add(select);
         options.add(useMipmaps);
         options.add(useDirectional);
         add(options, BorderLayout.NORTH);
         JButton clearLightmaps = new JButton("Clear Scene Lightmaps...");
-        clearLightmaps.setToolTipText("Remove baked Lightmap references from the entire open J3O.");
+        clearLightmaps.setToolTipText("Clear Probe GI and Radiosity Lightmap references. Keep UV2, probes and files. Ctrl+Z restores the bindings.");
         clearLightmaps.addActionListener(event -> clear.run());
         regenerate.setEnabled(false);
         regenerate.setToolTipText("Recompose one Lightmap per receiver using existing Probe data and current Volume intensities. Mobility and Probe data are kept.");
@@ -58,10 +66,21 @@ final class EditorLightmapPanel extends JPanel implements SceneListener {
                 regenerate.setEnabled(scene != null && isDisplayable());
             });
         });
-        JPanel actions = new JPanel(new GridLayout(0, 1, 0, 4));
-        actions.add(regenerate);
-        actions.add(clearLightmaps);
-        add(actions, BorderLayout.CENTER);
+        offline = new RadiosityBakePanel(start, busy -> {
+            baker.setEnabled(!busy);
+            clearLightmaps.setEnabled(!busy);
+        });
+        // Keep only the selected panel in the layout. A CardLayout reserves
+        // the height of the full bake inspector even in the small probe panel.
+        add(regenerate, BorderLayout.CENTER);
+        add(clearLightmaps, BorderLayout.SOUTH);
+        baker.addActionListener(event -> {
+            remove(regenerate);
+            remove(offline);
+            add(baker.getSelectedIndex() == 0 ? regenerate : offline, BorderLayout.CENTER);
+            revalidate();
+            repaint();
+        });
     }
 
     private void apply(boolean enabled, Predicate<WorldSettings> current, BiConsumer<WorldSettings, Boolean> update) {
@@ -103,6 +122,7 @@ final class EditorLightmapPanel extends JPanel implements SceneListener {
             EventQueue.invokeLater(() -> {
                 if (isDisplayable() && app.getCurrentSceneRequest() == request) {
                     scene = editable ? request : null;
+                    offline.setScene(scene);
                     regenerate.setEnabled(editable && !regenerating);
                     useMipmaps.setSelected(mipmaps);
                     useMipmaps.setEnabled(editable);

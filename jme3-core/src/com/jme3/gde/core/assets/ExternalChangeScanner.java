@@ -98,6 +98,11 @@ public class ExternalChangeScanner implements AssetDataPropertyChangeListener,
         this.assetDataObject = assetDataObject;
 
         assetData = assetDataObject.getLookup().lookup(AssetData.class);
+        // Generated Lightmaps have no source model to reimport. Attaching a
+        // deletion listener here would retain a scanner for every texture.
+        if (RadiosityFiles.isGenerated(assetDataObject.getPrimaryFile().getPath())) {
+            return;
+        }
         if (assetData != null) {
             String path = assetData.getProperty("ORIGINAL_PATH");
             if (path != null) {

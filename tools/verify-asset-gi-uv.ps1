@@ -50,6 +50,7 @@ $relative = @(
     'jme3-core/src/com/jme3/gde/core/assets/SkinnedPreviewBounds.java',
     'jme3-core/src/com/jme3/gde/core/assets/ModelConversionPreparation.java',
     'jme3-core/src/com/jme3/gde/core/scene/ProbeLightmapAssets.java',
+    'jme3-core/src/com/jme3/gde/core/scene/PreviewVulkanTargets.java',
     'jme3-core/src/com/jme3/gde/core/scene/GiPreview.java',
     'jme3-core/src/com/jme3/gde/core/scene/GiBakeReconstructionGuard.java',
     'jme3-core/src/com/jme3/gde/core/sceneexplorer/nodes/actions/impl/BakeGiProbeVolumeAction.java',

@@ -480,7 +480,8 @@ public final class ExternalAssetImport {
             boolean terrainWeights = relative != null
                     && (relative.toLowerCase(Locale.ROOT).startsWith("textures/terrain-alpha/")
                     || WorldAssetGuard.isManagedPath(event.getFile()));
-            if (relative == null || terrainWeights || Arrays.stream(relative.split("/")).anyMatch(part ->
+            if (relative == null || terrainWeights || RadiosityFiles.isGenerated(relative)
+                    || Arrays.stream(relative.split("/")).anyMatch(part ->
                     part.startsWith(".") || part.equals("dds") || part.endsWith(".textures"))) {
                 return;
             }
@@ -510,7 +511,8 @@ public final class ExternalAssetImport {
             }
         }
         @Override public void fileFolderCreated(FileEvent event) {
-            if (closed || WorldAssetGuard.isManagedPath(event.getFile())) {
+            if (closed || WorldAssetGuard.isManagedPath(event.getFile())
+                    || RadiosityFiles.isGenerated(event.getFile().getPath())) {
                 return;
             }
             WORK.post(() -> {

@@ -13,9 +13,13 @@ final class SceneLightmapEdit extends AbstractUndoableSceneEdit {
 
     private final List<Binding> bindings = new ArrayList<>();
     private final Runnable markModified;
+    private final com.jme3.environment.gi.GiProbeVolume metadata;
+    private final Spatial root;
 
     SceneLightmapEdit(Spatial root, Runnable markModified) {
         this.markModified = markModified;
+        this.root = root;
+        metadata = com.jme3.gde.core.scene.lightmapper.RadiosityBake.directMetadata(root);
         root.depthFirstTraversal(spatial -> {
             ProbeLightmapControl control = spatial.getControl(ProbeLightmapControl.class);
             if (control != null) {
@@ -25,11 +29,14 @@ final class SceneLightmapEdit extends AbstractUndoableSceneEdit {
     }
 
     int size() {
-        return bindings.size();
+        return bindings.size() + (metadata == null ? 0 : 1);
     }
 
     @Override
     public void sceneUndo() {
+        if (metadata != null) {
+            ((com.jme3.scene.Node) root).attachChild(metadata);
+        }
         for (Binding binding : bindings) {
             if (binding.receiver().getControl(ProbeLightmapControl.class) == null) {
                 binding.receiver().addControl(binding.control());
@@ -40,6 +47,9 @@ final class SceneLightmapEdit extends AbstractUndoableSceneEdit {
 
     @Override
     public void sceneRedo() {
+        if (metadata != null) {
+            metadata.removeFromParent();
+        }
         for (Binding binding : bindings) {
             binding.receiver().removeControl(binding.control());
         }

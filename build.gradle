@@ -873,6 +873,37 @@ def ufbxNatives = [
 def ufbxBundleDir = providers.gradleProperty('ufbxNativeBundles').getOrElse('native-bundles')
 def ufbxReleaseDir = file('jme3-autodesk/release/lib/ufbx')
 
+// SDK only. Never add these JARs to corelibs, game projects or the editor class loader.
+tasks.register('prepareLightmapperNatives') {
+    group = 'build setup'
+    def input = file('native-bundles/lightmapper')
+    def output = file('jme3-core/release/lib/lightmapper')
+    inputs.dir(input)
+    outputs.dir(output)
+    doLast {
+        def pins = new Properties()
+        new File(input, 'sha256.properties').withInputStream { pins.load(it) }
+        def expected = ['windows', 'macos', 'linux'].collectMany { os ->
+            ['x86_64', 'arm64'].collect { arch -> "lightmapper-natives-${os}-${arch}.jar".toString() }
+        }
+        if (pins.stringPropertyNames() != expected.toSet()) {
+            throw new GradleException('Incomplete SDK Lightmapper native manifest.')
+        }
+        expected.each { name ->
+            def jar = new File(input, name)
+            def hash = java.security.MessageDigest.getInstance('SHA-256').digest(jar.bytes).encodeHex().toString()
+            if (hash != pins.getProperty(name)) {
+                throw new GradleException("SDK Lightmapper checksum mismatch: ${name}")
+            }
+        }
+        copy {
+            from input
+            include expected + ['sha256.properties']
+            into output
+        }
+    }
+}
+
 tasks.register('prepareUfbxNatives') {
     group = 'build setup'
     description = 'Collects precompiled ufbx, xatlas and SPIRV-Cross JNI libraries for the SDK.'
@@ -1035,7 +1066,7 @@ tasks.register('verifyLocalEngine') {
 }
 
 tasks.register('buildSdk') {
-    dependsOn copyBaseLibs, copyProjectLibs, createProjectXml, createBaseXml, copyTestSources, checkPlatformConfig, verifyLocalEngine, prepareSdkPhysicsNatives, prepareTextureTools, prepareUfbxNatives
+    dependsOn copyBaseLibs, copyProjectLibs, createProjectXml, createBaseXml, copyTestSources, checkPlatformConfig, verifyLocalEngine, prepareSdkPhysicsNatives, prepareTextureTools, prepareUfbxNatives, prepareLightmapperNatives
     doLast {
         ant.propertyfile(file: "nbproject/project.properties") {
             entry(key: "plugins.version", value: "${jmeVersion}")

@@ -8,6 +8,10 @@ import com.jme3.post.WorldSettings;
 import com.jme3.renderer.Limits;
 import com.jme3.renderer.Renderer;
 import com.jme3.scene.*;
+import com.jme3.texture.Image;
+import com.jme3.texture.Texture2D;
+import com.jme3.util.NativeObject;
+import java.util.function.Consumer;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.logging.*;
@@ -44,6 +48,11 @@ final class GiPreview implements AutoCloseable {
     private int atlasMiB;
     private boolean spatialBricks;
     private boolean directionalLightmapsActive;
+    // The Vulkan importer retains sampled images until Renderer.deleteImage.
+    // Only observe private streamed textures. Never release shared scene materials.
+    private Renderer lightmapRenderer;
+    private final Queue<Image> retired = new ConcurrentLinkedQueue<>();
+    private final Consumer<NativeObject> onDiscard = image -> retired.add((Image) image);
     private volatile String status = "";
 
     GiProbeData getProbeData(GiProbeVolume volume) {
@@ -157,6 +166,20 @@ final class GiPreview implements AutoCloseable {
         lightmaps.addAll(current);
     }
 
+    private void watch(Texture2D texture) {
+        if (texture != null) {
+            texture.getImage().addDisposeListener(onDiscard);
+        }
+    }
+
+    // The observer can run while controls are being detached. Only release
+    // imports here on the render thread. The adapter defers in-flight GPU work.
+    private void releaseDiscarded() {
+        for (Image image; (image = retired.poll()) != null;) {
+            lightmapRenderer.deleteImage(image);
+        }
+    }
+
     // Render thread. Residency can change without a scene graph notification.
     void update(Spatial root, WorldSettings previewWorld, AssetManager assets, Renderer renderer, Vector3f camera) {
         indexScene(root);
@@ -164,14 +187,29 @@ final class GiPreview implements AutoCloseable {
             boolean mip = previewWorld != null && previewWorld.isLightmapMipEnabled()
                     && ProbeLightmapControl.supportsMipSampling(renderer);
             boolean directional = previewWorld != null && previewWorld.isDirectionalLightmapEnabled();
+            boolean observe = PreviewVulkanTargets.usesLegacyAdapter(renderer);
+            if (observe) {
+                lightmapRenderer = renderer;
+            }
             for (var lightmap : lightmaps) {
+                Geometry target = observe && lightmap.getSpatial() instanceof Geometry g ? g : null;
+                boolean needBase = target != null && target.getResidentProbeLightmap() == null;
+                boolean needDirection = target != null && directional && target.getResidentDirectionalLightmap() == null;
                 lightmap.updateResidency(assets, camera, true, mip);
                 if (directional || directionalLightmapsActive) {
                     lightmap.updateDirectionalResidency(assets, directional);
                 }
+                if (needBase) {
+                    watch(target.getResidentProbeLightmap());
+                    watch(lightmap.getDirectTexture());
+                }
+                if (needDirection) {
+                    watch(target.getResidentDirectionalLightmap());
+                }
             }
             directionalLightmapsActive = directional;
         }
+        releaseDiscarded();
 
         boolean hasBricks = false;
         boolean hasData = false;
@@ -339,6 +377,8 @@ final class GiPreview implements AutoCloseable {
         volumes.clear();
         lightmaps.forEach(ProbeLightmapControl::clearResidency);
         lightmaps.clear();
+        releaseDiscarded();
+        lightmapRenderer = null;
         directionalLightmapsActive = false;
         closeStream();
         status = "";

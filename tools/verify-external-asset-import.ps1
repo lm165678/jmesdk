@@ -20,6 +20,7 @@ try {
     $engine = '../jmonkeyengine'
     if (!(Test-Path $engine)) { $engine = '../JMESources' }
     $sources = @(
+        'jme3-core/src/com/jme3/gde/core/assets/RadiosityFiles.java',
         'jme3-core/src/com/jme3/gde/core/assets/ExternalAssetImport.java',
         'jme3-core/src/com/jme3/gde/core/assets/ImportBatchPrompt.java',
         'jme3-core/src/com/jme3/gde/core/assets/ModelConversionOptions.java',

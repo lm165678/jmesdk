@@ -1,3 +1,273 @@
+## TestLightmap2 · Sky visibility, High 512 and repeated previews
+
+SDK master af0ac262 plus local SDK changes, engine dev_feature_lightmap_baker
+feb371230 unchanged. No SDK build or launch, engine export or project changes.
+Windows x64 native JAR E32F990CB820, DLL 5BB9B7064A8E. Supersedes the older
+native artifacts below. Six SDK-only native JARs regenerated with SHA pins.
+Only Windows x64 executed. Rebuild SDK before testing the new worker.
+
+- OpenGL BVH pages previous-bounce radiance. Old D603E57A reproduced the GL
+  texture-buffer failure. Final TestLightmap2 High 512, 64 rays, three bounces,
+  Far 100 used 3 pages for 180355072 texels. Wall time 377.44 s with overlapping
+  diagnostics. BakedMaps and J3O roundtrip passed 688 energy and 688 direction
+  textures. The scene file stayed unchanged. No separate sky channel.
+- First pass transports direct-lit surfaces and emission. Only sky misses add
+  sky radiance. Far previously turned distant occluders into misses. All three
+  integrators now include the static scene for first-pass sky visibility only.
+  A short-range roof fixture went from 3.14159 to 0.04728 on GL BVH. Preview
+  Far 1000 output matched the previous paged worker byte for byte. The bright
+  floor is primarily runtime environment specular in the isolated Forward view.
+  Disabling live diffuse left 65730 ROI pixels unchanged. GI specular occlusion
+  is an opt-in heuristic. Do not claim directional reflection visibility.
+- Avoid a large cache copy and generated model imports. Release retired lightmap
+  images on the preview render thread for the Vulkan legacy adapter. TestLightmap2
+  swap6/new6 measured 0 changed pixels across 21 captures. First to sixth load
+  373.47 to 368.67 FPS old, 325.55 to 337.81 new. Direct buffers still grew
+  641.5 to 1050.2 MiB after the fix versus 636.7 to 1729.7 MiB before. Investigate
+  remaining growth separately. No SDK UI / Windows presentation performance claim.
+- Native tests and tools/verify-radiosity.ps1 passed, including all four cancellation
+  cases. See build/radiosity-qa-1798539/ship-high-2029/report/index.html on this
+  machine for captures and timings. TestSDFGI1 and TestScene5 matched, while
+  TestSDFGI2 rotation and JungleFoliage showed differences. Keep original and
+  repeated captures separate. No general flicker or performance parity claim.
+
+## TestLightmap2 · OpenGL BVH and shared cutouts
+
+SDK master af0ac262 plus local changes. Compatible engine dev_feature_lightmap_baker
+feb371230 unchanged. No engine export, SDK build, installation, launch or project
+edits. The SDK ships the six lightmapper native JARs and updated SHA-256 pins
+together with the sources. Windows x64 JAR 79a76a1c50b0 contains DLL D603E57A.
+MSVC on Windows x64 and Zig 0.14.1 on the other five targets. All six passed
+format, architecture, exported symbol and checksum checks. Only Windows x64 was
+executed. Linux, macOS and Windows ARM64 hardware still need testing.
+
+- SceneComposer > Baked Lightmaps > Radiosity > Integrator > OpenGL BVH.
+  Try Preview with 16 rays and one bounce. Increase rays to reduce noise.
+  Select OpenGL hemicube to restore the previous default, then rebake.
+  CPU BVH remains available. No implicit integrator changes. Old constructors
+  still select their original integrator. Changing mode invalidates reuse.
+- The old hemicube worker uploaded one RGBA32F cutout per mesh. The live
+  scene has 462 meshes using texture 6 (2048², opacity 1, cutoff 0.5).
+  Two contexts allocated 57.75 GiB for this one mask. The new path reuses a
+  single R8 mask per texture, opacity and cutoff in each context (8 MiB
+  total for these leaves), avoids redundant mask binds, and prepares frustum
+  planes once per sub-view. Per-mesh radiance still updates each bounce.
+- OpenGL BVH uses one private GL 3.2 context. GlBvh.h walks the CPU-built
+  tree in a fragment shader using texture buffers. It batches only covered
+  receiver texels, calculates directional moments alongside irradiance,
+  shares source opacity data, and reads a complete preceding bounce.
+  Direct lighting and scene preparation still use the CPU. This is software
+  BVH traversal on the GPU. Hardware RT extensions are unnecessary. Very
+  large tables may exceed GL_MAX_TEXTURE_BUFFER_SIZE or exact index limits.
+  Select CPU BVH or OpenGL hemicube if reported. GPU BVH uses the CPU-like
+  ray denoiser or optional GL softening. The closed-surface contact validity
+  test and topology fill are shared with GL hemicube.
+- Windows isolated QA ship-preview-1951 in build/radiosity-qa-1798539,
+  report/index.html and serial2/timings.csv. SDK smoke directory
+  build/radiosity-check-e853048cf84b4fe28758cd93661ab651, existing cluster
+  jme3-core 08dbf956b3a2. Sponza three-receiver sample roundtrips, AO, sky
+  and moments (max error 0.000001431), opacity thresholds and odd rows,
+  direct snapshots, multi-bounce, terrain, missing UV, UI state, undo and
+  cancellation in four modes passed. GPU BVH cancellation took 15 ms.
+- TestLightmap2 exported snapshot DF82FF8A, 688 meshes, 560071 triangles,
+  12746752 texels, RTX 5060 Ti driver 576.88. Old GL DLL AED2580B PID
+  76628 was still running after 888 s, no complete old GL image or timing.
+  Worker dedicated/shared memory sampled at 10.18/49.70 GiB. Patched
+  hemicube DLL 5EC65252 double-context gl-full took 690.49 s with competing
+  diagnostics. A 14-mesh real ivy subset produced identical raw maps and
+  directions between AED2580B and final D603E57A (0/720896 texels).
+- Final isolated serial2 runs from the packaged DLL, fresh processes with
+  no cache. GL BVH with softening gpuA 15.879 s and gpuB 15.933 s, without
+  softening gpuClear 15.768 s, CPU cpuA 51.693 s. Early runs with concurrent
+  workloads (100.76 s old CPU, 85.93 s CPU and 25.12 s GL BVH B840509F)
+  are not the serial baseline. Peak sampled GPU process memory in gpuA
+  was 279.81 MiB dedicated and 87.40 MiB shared. No SDK export, postprocessing or save in
+  these worker timings. FPS before and after, frame flicker and presentation
+  are inapplicable to offline output. No runtime renderer or live SDK retest.
+- CPU reference before and after and repeated GL BVH were byte-identical
+  (0/12746752 texels each). First serial B840509F had minor differences in
+  8541 direction texels when toggling GL softening. The final worker preserves
+  exact coverage through denoising, leaving 0 directional differences.
+  CPU vs gpuA had linear RGB MAE 0.002949 on 2855859 jointly valid texels
+  (126436 over 0.01 on any channel) with 34420 different coverage flags.
+  Hemicube vs gpuA had RGB MAE 0.010674 on 2853261 jointly valid texels,
+  10020 coverage differences. Do not assume visual parity across integrators.
+
+## TestLightmap2 · Missing material UVs in Radiosity
+
+SDK master af0ac262 plus working tree, engine dev_feature_lightmap_baker
+feb371230 unchanged. SDK-only Java export fix. Isolated diagnostics used
+cluster jme3-core 08dbf956b3a2 and Windows x64 worker JAR d6f7240cab17.
+
+- With TestGame/Scenes/TestLightmap2.j3o (SHA-256 prefix 9d83bc59ae8f),
+  receivers 235 through 240 of 690 have Position, Index and Normal only.
+  The same display name null_0 occurs on other, correctly mapped receivers.
+  The original export aborted at 235 with "needs float2 TexCoord".
+- The frozen snapshot now retains the six meshes with material constants,
+  mesh normals and generated UV2. Skip UV0-dependent maps before registering
+  images for those receivers only. Texture-based opacity, detail and emission
+  cannot be reconstructed without source UVs. Other meshes sharing a material
+  keep their maps. Report the fallback count on completion and log the first
+  ten receiver IDs. Malformed existing UV buffers still fail validation.
+- Local logs in build/radiosity-qa-1798539/ship-uv-1911/ include inspect.log
+  (old), export.log (new default export 690/690), cpu.log, gl.log, verify.log.
+  One bounce at minimum 64, 8 rays, 16 hemisphere. CPU BVH all 690 receivers
+  and 1380 texture round trips passed (29.44 s). Dual OpenGL isolated subset
+  of six affected receivers and one textured control passed 14 round trips
+  (19.84 s). All six generated 512 UV2 with 195659 covered texels each.
+  Timings include export, worker and readback. These runs differ in scope.
+  PBR and Lighting mixed-UV worker input matched the explicit constant-only
+  reference byte for byte. Terrain, cancel, options, clear/undo, direct and
+  single/dual three-receiver Sponza checks passed.
+- No baseline image exists because export previously failed. No image or FPS
+  comparison for this offline input change. Full-quality 690-mesh GL transport,
+  SDK viewer, runtime rendering suite and other OS targets were not run.
+  No game files modified. Owner rebuilds SDK, then runs Bake Lightmaps.
+
+## TestLightmap · OpenGL contact leaks on closed solids
+
+SDK master af0ac262 plus working tree, engine dev_feature_lightmap_baker
+feb37123 unchanged. Private Windows x64 worker DLL 12fda2418071 → aed2580bdc97,
+native JAR 70e1a9dec69d → d6f7240cab17. All six desktop native bundles
+regenerated with checksums. Only Windows x64 executed. SDK build, editor
+launch, project J3O and game assets left to the owner.
+
+- The two boxes touch the floor. A hemisphere above a covered floor texel
+  looked into a closed box. Its back faces had full validity, causing bright
+  interior samples to bleed into the bilinear footprint at the outside edge.
+  The OpenGL worker now checks each connected component independently, keeps
+  closed back faces in depth with zero RGB and validity, and distinguishes
+  rejected hemispheres from missing raster coverage. Never run the fallback
+  integrator on those rejections. After filtering, propagate energy and slope
+  from neighboring valid texels in breadth-first rings through original UV
+  topology. CPU BVH is unchanged. Components must be closed, outward wound
+  and weldable by exact position within one mesh. Sheets, cutout textures,
+  nonmanifold edges and inside-out rooms retain two-sided behavior.
+- Rebuild SDK and rebake in Radiosity / OpenGL hemicube. Existing UV2 is
+  sufficient, softening is optional. Native JAR hash invalidates cached
+  transport. No engine export, scene clearing or shader edits required.
+- Evidence under build/radiosity-qa-1798539/contact-baker-1747/
+  playback-contact-r1/index.html. The old 512 x 512 dual-GL bake reproduces
+  the saved cache byte for byte. Left contact strip in 1173 x 615, 1575
+  pixels, threshold Y > 70 in isolated Lightmap, 116 → 0. Lighting.j3md
+  peak Y 39.452 → 20.237 in both Vulkan and OpenGL. End-to-end worker
+  time single observations 13.045 → 16.804 s, soft 10.458 → 12.977 s.
+  Single and dual GL outputs identical. CPU old/new outputs identical.
+- Nine matched frames (1000 warm, 500 timed, 3 captures per still/move/light
+  phase). Any RGB change out of 6492555 pixels, aggregate offscreen FPS.
+  Vulkan vkOld/vkNew 102499, 1362.76 → 1346.57. OpenGL glOld/glNew 102621,
+  433.83 → 465.35 (repeat 390.07 → 428.72). Softening softOld/softNew
+  210429, 897.86 → 428.25 (repeat 395.76 → 417.57). CPU textures 0 changes,
+  408.81 → 554.59 (repeat 457.71 → 410.80). All repeated GL images matched.
+  Timing varies widely even for identical assets. CPU submission, GPU time
+  and presentation not measured independently. No FPS inference. Vulkan
+  printed buffer cleanup warnings in both runs. A separate continuous bright
+  edge at the wall is visible in lit playback. No full viewer, long-term
+  flicker, four runtime scene benchmarks or other OS/architecture runs.
+  File links and images validated. Chrome headless hung, in-app file URL
+  policy blocked interactive controls verification.
+- Worker regression CONTACT_VALIDITY_PASS covers a split-vertex closed
+  box mixed with an open floor, an open shell, inverted room and alpha mask.
+  Independent SDK smoke tests passed cancellation, terrain, direct, options,
+  clear/undo/redo and three Sponza sample receivers on one and two GL contexts.
+
+## TestLightmap · Radiosity sky integration and optional OpenGL softening
+
+SDK master af0ac262 plus this working tree. Engine dev_feature_lightmap_baker
+feb37123 unchanged. The current Windows x64 cluster core JAR used in the tests
+is 08dbf956b3a2a6e4a8b3d5991fa903a1d267de590467afff8fbc0ec2d0b0d235.
+The revision and cluster below describe earlier tests. No game assets, engine
+sources or installed SDK modules were changed. No editor launch or SDK build.
+
+- Old reuse of fixed BVH directions for a nonuniform sky correlated errors across
+  planar receivers. Sky radiance is now part of the first five-view hemicube
+  integration. CPU BVH uses deterministic sample shifts and guided reconstruction.
+  The reference for "keep CPU" is the user's first (already denoised) comparison.
+- Baked Lightmaps / Radiosity / OpenGL hemicube / Soften indirect (OpenGL) is off
+  by default. Toggle then Bake Lightmaps. Reuse UV2. The flag is part of the native
+  cache key. Final irradiance RGB only, no extra runtime pass. Disabled for CPU,
+  AO and direct-only. Smoothing can soften small contact details within a chart.
+- Rebuilt all six SDK-private native JARs and checked their pins and target headers.
+  Windows x64 JAR 70e1a9dec69d tested. Other architectures/OS not run. Native
+  SH integration, coverage and slope identity, dual contexts and CPU immunity passed.
+  A preliminary GL filter rounded alpha. Restoring original alpha fixed the byte check.
+  Isolated Swing options, terrain, clear/undo, cancellation, direct, and the three-mesh
+  Sponza single/dual smoke passed. The SDK owner must rebuild and rebake to use this.
+- Local evidence under build/radiosity-qa-1798539/cornell-1229-a/softening-r2/index.html.
+  TestLightmap.j3o, 512, three bounces, 64 rays. Compare a common scene re-export.
+  Old absolute brightness did not exactly match the user's cache. For old, off, on,
+  wall second-difference counts above .005 were 9310, 0, 0 of 55744, ceiling counts
+  11719, 484, 158 of 57418 (including real occlusion). GL wall time 15.95, 19.35,
+  22.34 s for one run each, not a speed comparison. Nine frames at 768 square,
+  old/off changed 2015700 of 5308416 pixel samples, MAE 0.1900/255. Off/on changed
+  334189, MAE 0.0361/255. CPU first/final 0 changed. Same-state GL repeats also
+  matched all nine frames. Aggregate offscreen FPS for old/off/on were
+  445.75 / 462.08 / 441.14, repeats 458.92 / 496.13 / 473.44. CPU-baked
+  texture playback 463.11 / 442.54 FPS. Assets, sliders and diff verified in Chrome.
+  1000 warmup and 500 timed frames per phase before captures. No CPU/GPU/present
+  split, no SDK Vulkan playback, no four-scene runtime sweep. Offline change only.
+  The standalone GL view retains a bright rim at the back wall unrelated to the
+  metric. Check the final look and contact softness in the user's own editor.
+
+## SDK-only Radiosity Lightmaps and terrain
+
+SDK working tree based on master af0ac262e3e7dfd907491c0c051e1b8be0b55619.
+Engine sources inspected at dev_feature_lightmap_baker feb371230cad8d191367749542ecd31d34548b17, unchanged.
+Diagnostics actually used the existing SDK cluster export 861c39d (dev_feature_tb_shadow_map),
+jme3-core-3.10.0-local-SNAPSHOT.jar SHA-256 b09f01e531c51c6c2335baccf4e68096d62816ce286fd6a4a5be46900e4b7f49,
+including Common/MatDefs/Light/PBRLighting.frag. No SDK build, export, installation or editor launch.
+See [usage, asset layout, platform recipe and limits](jme3-core/native/lightmapper/README.md).
+
+- SceneComposer Baked Lightmaps retains Probe GI as default. Radiosity uses the SDK-only
+  core.scene.lightmapper package and a private native process. It works without a probe grid.
+  TerrainPatch bakes the full LOD0 surface, samples the five built-in GBuffer techniques
+  and keeps the live LOD strip. Lighting uses the base irradiance. Optional direction and
+  static directional direct bands depend on material declarations. Sky radiance is integrated
+  into RGB, without a separate bent-sky band. Shadow-only export, additive AO, local-light
+  direct bands and pure Lightmap Only playback are not implemented.
+- Two OpenGL contexts is opt-in. Every context owns its GPU resources and joins the
+  whole-scene barrier after readback. CPU BVH is an alternative. The control and status
+  bars count completed work per mesh. Cancel terminates the private process before cleanup.
+  Clear Scene Lightmaps removes both workflows' bindings with undo/redo. Preserve shared UV2,
+  ordinary probe volumes and asset files. The cache reuses identical whole-scene transport,
+  not arbitrary local changes. Build only the native bundles with build-release.ps1.
+  Six pinned JARs cover Windows, Linux and macOS x86_64/arm64. The final Windows x86_64
+  native JAR is 9a930a3d1160. Other targets were cross-compiled and inspected only.
+- Standalone verification with tools/verify-radiosity.ps1 -GameAssets <TestGame/assets> -Playback,
+  run radiosity-check-46b42319eaba4586881335f26438d363 on Windows x64, JDK 25, RTX 5060 Ti.
+  White-sky GL and BVH checks, range/cone, cutout, two/three-bounce order,
+  dual context byte comparison, cancellation and stale/rollback tests passed.
+  Observed cancellation to worker exit in CPU/single GL/dual GL was 6/15/56 ms in this run.
+  No private worker directories remained. Mixed clear/undo/redo passed. Terrain after J3O reload
+  in GL 4.3, center green off/LOD0/LOD2 on constant 9x9 patches was 51/102/102 for Terrain and
+  HeightBasedTerrain, 0/50/50 for TerrainLighting and 0/49/49 for PBRTerrain and AdvancedPBRTerrain.
+  Lighting center red off/on was 0/163. No steep slope, patch boundary or custom shader claim.
+  Existing TestBakedDirectLightmap passed using the exported engine, including moving
+  casters/receivers. Actual SceneComposer combined direct-band publication remains untested.
+  Follow-up build/radiosity-qa-1798539/toggle.log uses an isolated two-light fixture after reload.
+  With a fixed Cast box and moving Receive quad the linear red channel under the box was
+  0.000000. Turning the fixed caster Off invalidated its snapshot and direct bands, producing
+  0.276363 in Forward and 0.276367 in TiledDeferredGPU. Disabling Receive alone also lit the
+  quad but kept the atlas active. Restoring Cast and Receive returned both to zero. Leave
+  casting enabled and let ShadowManager skip captured geometry in live shadow draws.
+- TestGame Sponza.gltf sample with three normal-mapped meshes, GL 16, two bounces,
+  64 minimum, mipmaps and reloaded textures. Single/dual 0.935/0.958 s and 1.360/0.994 s
+  including preparation and serialization. Identical raw hash 45e2f501dd2b1bc601f5ca662996d6c59fedb12b0c0467ac8d9408b98a34ccb2.
+  Do not assume consistent acceleration. Earlier native 1d81a3c75bed only, full CPU BVH
+  103/103 receivers, 95 safe mip chains, 739.596 s. The full run predates local-light and
+  scheduling changes. Legacy regeneration timed out while concurrent with full Sponza,
+  passed the assertions in isolation with an unrelated headless asset browser warning.
+- Report build/radiosity-qa-1798539/comparison-final-bf68d7dc/index.html, controls and links verified.
+  512x512 offscreen PBR plane, static, moving camera and rotating sun in order, 1000 warm-up,
+  500 timed frames then 1501–1503 readbacks per phase. Existing cluster/no binding vs
+  updated SDK/no binding vs updated/bound, 2533.46 / 2474.89 / 2350.62 FPS. Repeats
+  2370.73 / 2228.50 / 2260.11. RGB differences above zero, before vs off 0/2359296,
+  off vs on 1320186/2359296, same-state repeats 0. Earlier comparison-20261229-161601
+  with e330846ebeb4 had 400.56 / 411.43 / 397.08 FPS and 445.10 / 404.53 / 425.58,
+  unexplained cross-run timing variation. No inference of speedup, CPU/GPU split or presentation.
+  Only offline SDK authoring changed. No engine scene suite, Vulkan, full editor workflow or
+  non-Windows-x64 runtime verification. Recheck those paths before release.
+
 ## 2026-12-29 Paired project shadow settings
 
 Use engine `8c6af3619731` on `dev_feature_tb_shadow_map` with SDK

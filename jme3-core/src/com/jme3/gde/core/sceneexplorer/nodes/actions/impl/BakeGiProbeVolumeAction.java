@@ -83,10 +83,26 @@ public final class BakeGiProbeVolumeAction implements ToolAction {
     private static final Map<GiProbeVolume, BakeSession> BAKES = new WeakHashMap<>();
     private static final ArrayDeque<PendingBake> QUEUE = new ArrayDeque<>();
     private static BakeSession activeBake;
+    private static boolean offlineBake;
+
+    /** Reserve the shared editor bake queue on the EDT. Release in the completion callback. */
+    public static boolean beginOfflineBake() {
+        if (isBakeInProgress()) {
+            return false;
+        }
+        offlineBake = true;
+        return true;
+    }
+
+    /** Resume queued Probe GI jobs on the EDT after an offline job has stopped. */
+    public static void endOfflineBake() {
+        offlineBake = false;
+        startNextBake();
+    }
 
     /** Returns whether a bake owns the GI queue. Call from the Swing EDT before editing baked data. */
     public static boolean isBakeInProgress() {
-        return activeBake != null;
+        return activeBake != null || offlineBake;
     }
 
     @Override
@@ -520,7 +536,7 @@ public final class BakeGiProbeVolumeAction implements ToolAction {
     }
 
     private static void startNextBake() {
-        if (activeBake == null && !QUEUE.isEmpty()) {
+        if (!isBakeInProgress() && !QUEUE.isEmpty()) {
             PendingBake next = QUEUE.removeFirst();
             activeBake = next.session();
             activeBake.started();
