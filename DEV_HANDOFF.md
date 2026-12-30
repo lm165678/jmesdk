@@ -1,7 +1,7 @@
 ## 2026-12-30 · Lightmap indirect playback and compression
 
-SDK master LM1 on 3cf717b42 requires the matching engine LM1 on
-dev_feature_lightmap_baker 11bc37331. The engine validation record is
+SDK master cd03c40f5 requires the matching engine implementation on
+dev_feature_lightmap_baker e6595f5a6. The engine validation record is
 docs/validation/2026-12-30-lightmap-lm1.md. Core/VT test snapshot SHA-256
 starts da5bd5819384 (build/lm-11bc/new.json). The interactive evidence
 is local to the engine checkout under build/lm-11bc/report/index.html.
