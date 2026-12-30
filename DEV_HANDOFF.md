@@ -1,3 +1,62 @@
+## 2026-12-30 · SceneComposer MotionPath previews
+
+SDK master implementation 6d46ae22 (nbm.revision 3087), existing engine
+dev_feature_lightmap_baker a2b9aaf74 (cluster core SHA-256 79A4B33AA0C5).
+No engine source or project edits. No SDK export, build, installation or IDE launch.
+
+- Marker discovery skips MotionEvent subtrees. Expanding a path reads its
+  point references without waiting on the render thread or allocating meshes.
+  Select Motion Path or a waypoint in SceneExplorer to preview just the
+  primary path. Debug Shapes > Hide / Show still works. Clearing selection,
+  selecting another object or closing the editor releases the preview.
+- Boxes and curve use ShadowMode.Off under the request's editor tools
+  viewport. They never join the asset graph, main GPUScene or shadow casters.
+  The path and point coordinates remain editable and serializable.
+- Run tools/verify-motion-preview.ps1 -GameAssets <TestAndroidProject/assets>
+  -Jdk <JDK 25> against an existing cluster. Isolated javac and headless
+  regression passed. PointShadow240 round trips with the preview visible
+  before and after a move preserved 669 geometry nodes, 240 motions and 4080
+  points, with no debug objects. Add, delete, resize, hide and rapid selection
+  changes also passed. Original scene SHA-256 starts 6D2F1A31DF04.
+- A separate pre-push isolated smoke run with the current PointShadow240
+  asset E3F99068D81C also passed (240 paths, 4080 points, 669 meshes,
+  preview 0/18/0, edits and J3O round trips). Earlier marker timings below
+  used 6D2F1A31DF04. For the separate 240-caster diagnostic, see the engine
+  tilebasedShadowMap待优化.md and local SDK build/point240-analyze-261230-1125/report/index.html.
+  Geometry light sorting and filtering remain engine follow-ups.
+- Local evidence under SDK build/ (not packaged or transferred).
+  motion-preview-qa-261230d/control1 tested real controller calls with an
+  independent OpenGL/AWT renderer. Path, waypoint, second path, root, rapid
+  deselection gave 18, 18, 18, 0, 0 tool meshes. motion-awt-261230-104823/check2/index.html
+  compares AWT with OpenGL, 0/1555200 changed pixel positions. Both hides
+  restored the initial image (0/518400). The initial harness had disabled
+  input and hit a shutdown error. The rerun with input enabled exited cleanly.
+- path-perf-261230-104226/report/index.html compares the simulated old
+  all-path layout, empty tools, then the new preview for L049. Fixed
+  1172x645, TiledDeferredGPU + TileBasedShadowMap, warm 120, time 120,
+  separate GPU samples and 9 captures. Series A offscreen FPS old/none/one
+  Vulkan 19.17/128.51/133.86, OpenGL 21.19/126.13/136.53. Series B none/one
+  Vulkan 121.60/127.36, OpenGL 138.64/119.65. 56 shadow lights in view
+  (screenshot 58), 336 faces without cross-light MDI to 224 with MDI.
+  Max RGB8 difference >2 per 6803460 positions (VK/GL) old vs empty
+  3699309/3699348, empty vs one 58467/58466 including 58464 cyan marker
+  pixels. The few other differences remain unexplained. Frozen adjacent
+  comparisons 0/22678200 above tolerance. These are not full viewer FPS.
+- motion-qa-1f6a6f4b/index.html records the four unrelated GiPreview controls
+  (zero MotionEvents, 261230a before the final property EDT guard and add
+  dirty flag, unchanged preview class AD5DA896A15F). Initial A to B still,
+  moving and rotating-light FPS respectively, rounded:
+  SDFGI1 1724/2414/1941 to 1646/2459/1899, SDFGI2 668/657/665 to
+  606/662/639, TestScene5 723/956/1090 to 734/685/1109, JungleFoliage
+  653/773/121 to 555/778/122. Above tolerance 2334/21626880, all Jungle.
+  Repeated moving frame 326 pixel (51,64) differs by 47. Rotating light
+  also varies in same-build repeats. Cause unresolved. Ship fixture had
+  663 lightmap stream failures. See raw controls and limitations in report.
+- After the user rebuilds the SDK, verify end-to-end NetBeans selection,
+  wall time to open, long-running flicker and P0 Windows presentation.
+  No claim of complete editor, per-phase fresh-JVM or scanout coverage.
+
+
 ## TestLightmap2 · Sky visibility, High 512 and repeated previews
 
 SDK master af0ac262 plus local SDK changes, engine dev_feature_lightmap_baker
