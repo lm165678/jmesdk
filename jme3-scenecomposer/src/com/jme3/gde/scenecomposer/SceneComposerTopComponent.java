@@ -126,7 +126,8 @@ public final class SceneComposerTopComponent extends TopComponent implements
         }
         if (!selection.isEmpty()) {
             applySelection(selection);
-        } else if (toolController != null && !toolController.getSelectedSpatials().isEmpty()) {
+        } else if (toolController != null
+                && (toolController.hasSelectedPath() || !toolController.getSelectedSpatials().isEmpty())) {
             // Ctrl-deselecting the last tree row is explicit, unlike losing global lookup.
             var source = toolController;
             var explorer = (org.openide.explorer.ExplorerManager) event.getSource();
@@ -1673,6 +1674,7 @@ private void jToggleSelectGeomActionPerformed(java.awt.event.ActionEvent evt) {/
             editorController.setSelectedExplorerNode(first);
         }
         if (toolController != null) {
+            toolController.selectMotionPath(first);
             java.util.List<Spatial> selection = new java.util.ArrayList<>();
             for (AbstractSceneExplorerNode node : nodes) {
                 if (node instanceof JmeSpatial) {
@@ -1723,6 +1725,7 @@ private void jToggleSelectGeomActionPerformed(java.awt.event.ActionEvent evt) {/
             return;
         }
         selectionRevision++;
+        source.selectMotionPath(null);
         source.setSelectedSpatials(java.util.List.of());
         editorController.setSelectedExplorerNode(null);
         selectSpatial(null);

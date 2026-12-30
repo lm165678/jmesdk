@@ -32,17 +32,11 @@
 package com.jme3.gde.core.sceneexplorer.nodes;
 
 import com.jme3.cinematic.MotionPath;
-import com.jme3.cinematic.events.MotionEvent;
-import com.jme3.gde.core.scene.SceneApplication;
 import java.util.HashMap;
-import java.util.LinkedList;
 import java.util.List;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutionException;
 import org.openide.loaders.DataObject;
 import org.openide.nodes.Children;
 import org.openide.nodes.Node;
-import org.openide.util.Exceptions;
 
 /**
  * This Class is responsible for the management of all underlying MotionPaths as
@@ -87,27 +81,8 @@ public class JmeMotionPathChildren extends Children.Keys<Object> {
     }
 
     protected List<Object> createKeys() {
-        try {
-            return SceneApplication.getApplication().enqueue(new Callable<List<Object>>() {
-
-                @Override
-                public List<Object> call() throws Exception {
-                    List<Object> keys = new LinkedList<Object>();
-                    if (path != null) {
-                        keys.add(path);
-                    } else {
-                        keys.add(((MotionEvent) jmeMotionEvent.control).getPath());
-                    }
-
-                    return keys;
-                }
-            }).get();
-        } catch (InterruptedException ex) {
-            Exceptions.printStackTrace(ex);
-        } catch (ExecutionException ex) {
-            Exceptions.printStackTrace(ex);
-        }
-        return null;
+        MotionPath current = path != null ? path : jmeMotionEvent.getMotionEvent().getPath();
+        return current == null ? List.of() : List.of(current);
     }
 
     @Override

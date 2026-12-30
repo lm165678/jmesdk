@@ -32,16 +32,9 @@
 package com.jme3.gde.core.sceneexplorer.nodes;
 
 import com.jme3.gde.core.icons.IconList;
-import com.jme3.gde.core.scene.SceneApplication;
-import com.jme3.material.Material;
-import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
-import com.jme3.scene.Geometry;
-import com.jme3.scene.Spatial;
-import com.jme3.scene.shape.Box;
 import java.awt.Image;
 import java.io.IOException;
-import java.util.concurrent.Callable;
 import javax.swing.Action;
 import org.openide.actions.DeleteAction;
 import org.openide.actions.MoveDownAction;
@@ -66,108 +59,34 @@ public class JmeVector3f extends JmeSpatial {
     private JmeVector3fChildren parent;
     private JmeMotionPath jmeMotionPath;
     private Vector3f v;
-    private float extents;
 
     public JmeVector3f() {
         super();
     }
 
     public JmeVector3f(JmeVector3fChildren parent, JmeMotionPath jmeMotionPath, Vector3f vec) {
-        super();
-
+        super(new WaypointHandle(vec));
         v = vec;
         this.parent = parent;
         this.jmeMotionPath = jmeMotionPath;
-        spatial = generateBox();
-
-        getLookupContents().add(spatial);
+        ((WaypointHandle) spatial).owner = this;
         getLookupContents().add(vec);
-        getLookupContents().add(this);
-
         super.setDisplayName("Waypoint");
-        super.setName(spatial.getName());
-
-        attachBox(spatial, jmeMotionPath);
     }
 
-    /**
-     * GenerateBox will simply generate our {@link DebugBoxGeometry }
-     *
-     * @return the generated DebugBoxGeometry
-     */
-    private Geometry generateBox() {
-        extents = jmeMotionPath.getDebugBoxExtents();
-        DebugBoxGeometry geom = new DebugBoxGeometry("Waypoint", extents, this);
-
-        Material mat = new Material(SceneApplication.getApplication().getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md");
-        mat.setColor("Color", ColorRGBA.Cyan);
-        geom.setMaterial(mat);
-        geom.setInternalLocalTranslation(v);
-
-        return geom;
+    com.jme3.scene.Node previewHandle() {
+        return (WaypointHandle) spatial;
     }
 
-    /**
-     * AttachBox is the internal method simply used to attach the DebugBox to
-     * the Scene Graph.
-     *
-     * @param s The Spatial to attach
-     * @param jmeMotionPath The Parental Node to refresh.
-     */
-    protected void attachBox(final Spatial s, final JmeMotionPath jmeMotionPath) {
-        SceneApplication.getApplication().enqueue(new Callable<Void>() {
-            @Override
-            public Void call() throws Exception {
-                SceneApplication.getApplication().getRootNode().attachChild(s);
-                jmeMotionPath.refresh(true);
-                return null;
-            }
-        });
-    }
-
-    /**
-     * This detaches the DebugBox from the SceneGraph but also waits for this to
-     * happen.<br>This is because we want to reattach a new box and it's just
-     * better this way :P
-     *
-     * @param s The Spatial to detach
-     */
-    protected void detachBox(final Spatial s) {
-        SceneApplication.getApplication().enqueue(new Callable<Void>() {
-            @Override
-            public Void call() throws Exception {
-                s.removeFromParent();
-                return null;
-            }
-        });
-    }
-
-    /**
-     * This will trigger a rebuild of the whole Box.<br>It is used internally if
-     * the box dimensions have changed ({@link JmeMotionPath#setDebugBoxExtents(float)
-     * }).<br>Moving the Boxes around does NOT need a rebuild.
-     */
+    /** Refresh the boxes of the selected path without replacing the selection handle. */
     public void updateBox() {
-        getLookupContents().remove(spatial);
-        detachBox(spatial);
-        spatial = generateBox();
-        getLookupContents().add(spatial);
-        attachBox(spatial, jmeMotionPath);
+        jmeMotionPath.refreshPreview();
     }
 
-    /**
-     * This is called when the Vector v has been moved (without the setVector3f
-     * which is our callback).<br>This means it was moved by the Properties
-     * Dialog (see setXYZ())
-     */
+    /** Synchronize a property edit with the render-thread handle. */
     public void moveBox() {
-        SceneApplication.getApplication().enqueue(new Runnable() {
-            @Override
-            public void run() {
-                spatial.setLocalTranslation(v); // It's a bit redundant since it will call #setVector3f() but there's no other way.
-                // Plus it will invoke updateSpline() for us.
-            }
-        });
+        Vector3f position = v.clone();
+        jmeMotionPath.enqueuePreview(assets -> spatial.setLocalTranslation(position));
     }
 
     // <editor-fold desc="Just some Overrides for Node">
@@ -212,16 +131,12 @@ public class JmeVector3f extends JmeSpatial {
 
     @Override
     public void destroy() throws IOException {
-        detachBox(spatial);
-
-        /* These are mandatory:
-         * Without them the Node looks like it's undeletable
-         * (since it stays in the Motion Path and gets readded everytime)
-         */
-        parent.remove(new Node[]{this});
-        parent.refreshChildren(true);
-        jmeMotionPath.updateSpline(true);
-        super.destroy();
+        // This is a path entry, not a child of a JmeNode in the saved scene.
+        if (parent.remove(new Node[]{this})) {
+            jmeMotionPath.refreshChildren();
+            jmeMotionPath.updateSpline(true);
+            fireNodeDestroyed();
+        }
     }
     // </editor-fold>
 
@@ -333,35 +248,26 @@ public class JmeVector3f extends JmeSpatial {
         return null;
     }
 
-    private class DebugBoxGeometry extends Geometry {
+    /** A lightweight transform target. Only a selected path supplies its mesh. */
+    private static final class WaypointHandle extends com.jme3.scene.Node {
 
-        JmeVector3f self;
+        private JmeVector3f owner;
 
-        public DebugBoxGeometry(String s, float extents, JmeVector3f jme) {
-            super(s, new Box(extents, extents, extents));
-            self = jme;
+        WaypointHandle(Vector3f position) {
+            super("Waypoint");
+            super.setLocalTranslation(position);
         }
 
         @Override
         public void setLocalTranslation(float x, float y, float z) {
-            this.setLocalTranslation(new Vector3f(x, y, z));
+            setLocalTranslation(new Vector3f(x, y, z));
         }
 
         @Override
-        public void setLocalTranslation(Vector3f localTranslation) {
-            self.setVector3f(localTranslation);
-            self.jmeMotionPath.updateSpline(true); // This also triggers setModified() to have it saved.
-            super.setLocalTranslation(localTranslation);
-        }
-
-        /**
-         * Since the usual translation updates the spline and hence triggers
-         * setModified, we need an internal method (e.g. for the Constructor)
-         *
-         * @param localTranslation the translation to set.
-         */
-        public void setInternalLocalTranslation(Vector3f localTranslation) {
-            super.setLocalTranslation(localTranslation);
+        public void setLocalTranslation(Vector3f position) {
+            super.setLocalTranslation(position);
+            owner.setVector3f(position);
+            owner.jmeMotionPath.updateSpline(true);
         }
     }
 }

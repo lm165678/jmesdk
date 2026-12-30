@@ -31,19 +31,17 @@
  */
 package com.jme3.gde.core.sceneexplorer.nodes;
 
+import com.jme3.asset.AssetManager;
 import com.jme3.cinematic.MotionPath;
 import com.jme3.gde.core.icons.IconList;
 import com.jme3.gde.core.scene.SceneApplication;
 import com.jme3.gde.core.sceneexplorer.nodes.actions.MotionPathPopup;
-import com.jme3.material.Material;
-import com.jme3.math.ColorRGBA;
 import com.jme3.math.Spline;
-import com.jme3.scene.Geometry;
-import com.jme3.scene.Spatial;
-import com.jme3.scene.shape.Curve;
+import com.jme3.math.Vector3f;
 import java.awt.Image;
 import java.io.IOException;
-import java.util.concurrent.Callable;
+import java.util.ArrayList;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.swing.Action;
@@ -68,7 +66,9 @@ public class JmeMotionPath extends AbstractSceneExplorerNode {
     private MotionPath motionPath;
     private JmeMotionEvent motionEvent;
     private float debugBoxExtents = 0.5f;
-    private Spatial spatial;
+    private com.jme3.scene.Node previewParent;
+    private volatile boolean previewVisible;
+    private MotionPathPreview preview; // render thread only
 
     public JmeMotionPath() {
     }
@@ -84,8 +84,6 @@ public class JmeMotionPath extends AbstractSceneExplorerNode {
         super.setDisplayName("Motion Path");
         children.setJmeMotionPath(this);
         motionEvent = parent;
-
-        updateSpline(false);
     }
 
     //<editor-fold desc="Some Overrides for the Node">
@@ -173,16 +171,7 @@ public class JmeMotionPath extends AbstractSceneExplorerNode {
 
     public void setDebugBoxExtents(float extents) {
         debugBoxExtents = extents;
-
-        if (getChildren() != null) {
-            for (Node n : getChildren().getNodes()) {
-                if (n instanceof JmeVector3f) {
-                    ((JmeVector3f) n).updateBox();
-                } else {
-                    Logger.getLogger(JmeMotionPath.class.getName()).log(Level.WARNING, "JmeMotionPath has some unknown Children...");
-                }
-            }
-        }
+        refreshPreview();
     }
 
     public Spline.SplineType getPathSplineType() {
@@ -230,103 +219,116 @@ public class JmeMotionPath extends AbstractSceneExplorerNode {
     }
 
     public void refreshChildren() {
-        ((JmeVector3fChildren) this.jmeChildren).refreshChildren(true);
-        updateSpline(false);
+        ((JmeVector3fChildren) jmeChildren).refreshChildren(true);
+        refreshPreview();
     }
 
     @Override
     public void destroy() throws IOException {
+        setPreviewParent(null);
+        Node parent = getParentNode();
         for (Node n : getChildren().getNodes()) {
-            ((JmeVector3f) n).destroy();
+            n.destroy();
         }
         super.destroy();
-        ((AbstractSceneExplorerNode) getParentNode()).refresh(true);
-    }
-
-    public void enableDebugShapes() {
-        for (Node n : getChildren().getNodes()) {
-            if (n instanceof JmeVector3f) {
-                ((JmeVector3f) n).attachBox(((JmeVector3f) n).spatial, this);
-            }
+        if (parent instanceof AbstractSceneExplorerNode owner) {
+            owner.refresh(true);
         }
-
-        updateSpline(false);
-    }
-
-    public void disableDebugShapes() {
-        for (Node n : getChildren().getNodes()) {
-            if (n instanceof JmeVector3f) {
-                ((JmeVector3f) n).detachBox(((JmeVector3f) n).spatial);
-            }
-        }
-
-        if (spatial != null) {
-            final Spatial spat = spatial;
-            SceneApplication.getApplication().enqueue(new Callable<Void>() {
-                @Override
-                public Void call() throws Exception {
-                    spat.removeFromParent();
-                    return null;
-                }
-            });
-        }
-
     }
 
     /**
-     * Call this to update the visual Spline.
+     * Called on the EDT for the primary path selection. The parent must belong
+     * to the active request's tools viewport, never its serializable scene.
+     * Pass null on deselection or close. Browsing the tree creates no geometry.
+     * <pre>
+     * // 第一步：在场景树选中 Motion Path 或其路点，显示这一条路径。
+     * path.setPreviewParent(request.getToolNode());
+     * // 第二步：右键 Debug Shapes 可临时隐藏或恢复。
+     * path.disableDebugShapes();
+     * path.enableDebugShapes();
+     * // 第三步：切换选择或关闭场景时释放预览，保留动画数据。
+     * path.setPreviewParent(null);
+     * </pre>
      *
-     * @param wasModified If the Spatial was Modified and hence the dirty-safe
-     * flag should be triggered (only false for the Constructors first
-     * initiation)
+     * @param parent the editor-only parent, or null to release this selection
      */
-    public void updateSpline(boolean wasModified) {
-        if (spatial != null) {
-            final Spatial spat = spatial;
-            SceneApplication.getApplication().enqueue(new Callable<Void>() {
-                @Override
-                public Void call() throws Exception {
-                    spat.removeFromParent();
-                    return null;
+    public void setPreviewParent(com.jme3.scene.Node parent) {
+        if (previewParent == parent) {
+            return;
+        }
+        disableDebugShapes();
+        previewParent = parent;
+        if (parent != null) {
+            enableDebugShapes();
+        }
+    }
+
+    public void enableDebugShapes() {
+        if (previewParent != null && !previewVisible) {
+            previewVisible = true;
+            refreshPreview();
+        }
+    }
+
+    public void disableDebugShapes() {
+        if (previewVisible) {
+            previewVisible = false;
+            enqueuePreview(assets -> {
+                if (preview != null) {
+                    preview.hide();
+                    preview = null;
                 }
             });
         }
+    }
 
-        Material m = new Material(SceneApplication.getApplication().getAssetManager(), "Common/MatDefs/Misc/Unshaded.j3md");
-        m.setColor("Color", ColorRGBA.Red);
-        m.getAdditionalRenderState().setLineWidth(4f);
-
-        switch (motionPath.getPathSplineType()) {
-            case CatmullRom:
-                Geometry geo = new Geometry("Curve", new Curve(motionPath.getSpline(), 10));
-                geo.setMaterial(m);
-                spatial = geo;
-                break;
-
-            case Linear:
-                geo = new Geometry("Curve", new Curve(motionPath.getSpline(), 0));
-                geo.setMaterial(m);
-                spatial = geo;
-                break;
-
-            default:
-                geo = new Geometry("Curve", new Curve(motionPath.getSpline(), 10));
-                geo.setMaterial(m);
-                spatial = geo;
-                break;
+    void refreshPreview() {
+        if (!previewVisible) {
+            return;
         }
-
-        final Spatial spat = spatial;
-        SceneApplication.getApplication().enqueue(new Callable<Void>() {
-            @Override
-            public Void call() throws Exception {
-                SceneApplication.getApplication().getRootNode().attachChild(spat);
-                return null;
+        // Property setters can run on the render thread. Only the EDT enumerates the tree.
+        if (!java.awt.EventQueue.isDispatchThread()) {
+            java.awt.EventQueue.invokeLater(this::refreshPreview);
+            return;
+        }
+        var parent = previewParent;
+        var points = new ArrayList<com.jme3.scene.Node>();
+        for (Node child : getChildren().getNodes()) {
+            if (child instanceof JmeVector3f waypoint) {
+                points.add(waypoint.previewHandle());
+            }
+        }
+        var extents = new Vector3f(debugBoxExtents, debugBoxExtents, debugBoxExtents);
+        enqueuePreview(assets -> {
+            if (previewVisible) {
+                if (preview == null) {
+                    preview = new MotionPathPreview();
+                }
+                preview.show(parent, assets, motionPath, points, extents);
             }
         });
+    }
 
+    // One render task per selection, without waiting on the EDT for each point.
+    void enqueuePreview(Consumer<AssetManager> action) {
+        var application = SceneApplication.getApplication();
+        application.enqueue(() -> {
+            action.accept(application.getAssetManager());
+            return null;
+        });
+    }
+
+    /** Record an edit even when hidden, and redraw only the active preview. */
+    public void updateSpline(boolean wasModified) {
         if (wasModified) {
             motionEvent.setModified(true);
+        }
+        if (previewVisible) {
+            enqueuePreview(assets -> {
+                if (preview != null) {
+                    preview.redraw(assets, motionPath);
+                }
+            });
         }
     }
 }

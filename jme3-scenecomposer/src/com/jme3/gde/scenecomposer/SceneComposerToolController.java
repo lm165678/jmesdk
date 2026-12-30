@@ -39,7 +39,10 @@ import com.jme3.gde.core.scene.controller.SceneToolController;
 import com.jme3.gde.core.sceneexplorer.nodes.AbstractSceneExplorerNode;
 import com.jme3.gde.core.sceneexplorer.nodes.JmeLight;
 import com.jme3.gde.core.sceneexplorer.nodes.JmeLightProbe;
+import com.jme3.gde.core.sceneexplorer.nodes.JmeMotionEvent;
+import com.jme3.gde.core.sceneexplorer.nodes.JmeMotionPath;
 import com.jme3.gde.core.sceneexplorer.nodes.JmeNode;
+import com.jme3.gde.core.sceneexplorer.nodes.JmeVector3f;
 import com.jme3.gde.core.scene.instances.FastInstanceProperties;
 import com.jme3.gde.scenecomposer.gizmo.GizmoFactory;
 import com.jme3.gde.scenecomposer.gizmo.light.LightProbeGizmo;
@@ -82,6 +85,8 @@ public class SceneComposerToolController extends SceneToolController {
     private ViewPort overlayView;
     private Node onTopToolsNode;
     private Node nonSpatialMarkersNode;
+    private final Node motionPathTools = new Node("MotionPath tools");
+    private JmeMotionPath selectedPath;
     private SelectionHighlight selectionHighlight;
     private volatile FastInstanceProperties requestedLayer;
     private FastInstanceProperties activeLayer;
@@ -125,6 +130,8 @@ public class SceneComposerToolController extends SceneToolController {
                     }
                 });
                 toolsNode.attachChild(nonSpatialMarkersNode);
+                motionPathTools.setShadowMode(com.jme3.renderer.queue.RenderQueue.ShadowMode.Off);
+                toolsNode.attachChild(motionPathTools);
                 return null;
             }
         });
@@ -155,6 +162,7 @@ public class SceneComposerToolController extends SceneToolController {
 
     @Override
     public void cleanup() {
+        selectMotionPath(null);
         super.cleanup();
         editorController = null;
         SceneApplication.getApplication().enqueue(new Callable<Void>() {
@@ -165,6 +173,7 @@ public class SceneComposerToolController extends SceneToolController {
                 if (selectionHighlight != null) {
                     selectionHighlight.close();
                 }
+                motionPathTools.removeFromParent();
                 overlayView.detachScene(onTopToolsNode);
                 onTopToolsNode.detachAllChildren();
                 return null;
@@ -374,7 +383,7 @@ public class SceneComposerToolController extends SceneToolController {
             return true;
         }
         for (Spatial ancestor = spatial; ancestor != null; ancestor = ancestor.getParent()) {
-            if (ancestor == sceneRoot || ancestor == nonSpatialMarkersNode) {
+            if (ancestor == sceneRoot || ancestor == nonSpatialMarkersNode || ancestor == motionPathTools) {
                 return true;
             }
         }
@@ -692,13 +701,38 @@ public class SceneComposerToolController extends SceneToolController {
         addMarkers();
     }
 
-    private void getNodes(org.openide.nodes.Node node, List<AbstractSceneExplorerNode> list) {
+    // The primary selection owns one tools-only preview, including when editing a waypoint.
+    void selectMotionPath(AbstractSceneExplorerNode selectedNode) {
+        var candidate = selectedNode instanceof JmeVector3f ? selectedNode.getParentNode() : selectedNode;
+        JmeMotionPath next = candidate instanceof JmeMotionPath path ? path : null;
+        if (selectedPath != next) {
+            if (selectedPath != null) {
+                selectedPath.setPreviewParent(null);
+            }
+            selectedPath = next;
+            if (next != null) {
+                next.setPreviewParent(motionPathTools);
+            }
+        } else if (next != null && selectedNode instanceof JmeVector3f) {
+            next.enableDebugShapes();
+        }
+    }
+
+    boolean hasSelectedPath() {
+        return selectedPath != null;
+    }
+
+    static void collectMarkerNodes(org.openide.nodes.Node node, List<AbstractSceneExplorerNode> list) {
+        // Motion events contain no general-purpose gizmos. Never force their lazy children.
+        if (node instanceof JmeMotionEvent || node instanceof JmeMotionPath || node instanceof JmeVector3f) {
+            return;
+        }
         if (node instanceof AbstractSceneExplorerNode) {
             list.add((AbstractSceneExplorerNode) node);
         }
         if (!node.isLeaf()) {
             for (org.openide.nodes.Node n : node.getChildren().getNodes(true)) {
-                getNodes(n, list);
+                collectMarkerNodes(n, list);
             }
         }
     }
@@ -706,7 +740,7 @@ public class SceneComposerToolController extends SceneToolController {
     private void addMarkers() {
         final List<AbstractSceneExplorerNode> nodes = new ArrayList<AbstractSceneExplorerNode>();
         // gather nodes, have to be in an other thread than the sceneApplication
-        getNodes(rootNode, nodes);
+        collectMarkerNodes(rootNode, nodes);
         
         // then update markers
         SceneApplication.getApplication().enqueue(new Callable<Void>() {

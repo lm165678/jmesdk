@@ -31,18 +31,13 @@
  */
 package com.jme3.gde.core.sceneexplorer.nodes;
 
-import com.jme3.gde.core.scene.SceneApplication;
 import com.jme3.math.Spline;
 import com.jme3.math.Vector3f;
 import java.util.ArrayList;
-import java.util.LinkedList;
 import java.util.List;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutionException;
 import org.openide.loaders.DataObject;
 import org.openide.nodes.Index;
 import org.openide.nodes.Node;
-import org.openide.util.Exceptions;
 
 /**
  * This Class is responsible for the management of all underlying Vector3fs as
@@ -80,27 +75,9 @@ public class JmeVector3fChildren extends Index.ArrayChildren {
     }
 
     protected List<Vector3f> createKeys() {
-        try {
-            return SceneApplication.getApplication().enqueue(new Callable<List<Vector3f>>() {
-
-                @Override
-                public List<Vector3f> call() throws Exception {
-                    List<Vector3f> keys = new LinkedList<Vector3f>();
-                    if (jmeMotionPath.getMotionPath() != null) {
-                        for (int i = 0; i < jmeMotionPath.getMotionPath().getNbWayPoints(); i++) {
-                            keys.add(jmeMotionPath.getMotionPath().getWayPoint(i));
-                        }
-                    }
-
-                    return keys;
-                }
-            }).get();
-        } catch (InterruptedException ex) {
-            Exceptions.printStackTrace(ex);
-        } catch (ExecutionException ex) {
-            Exceptions.printStackTrace(ex);
-        }
-        return null;
+        // Copy membership on expansion. The editable vectors belong to the spline.
+        var path = jmeMotionPath.getMotionPath();
+        return path == null ? List.of() : new ArrayList<>(path.getSpline().getControlPoints());
     }
 
     /**
@@ -143,7 +120,11 @@ public class JmeVector3fChildren extends Index.ArrayChildren {
             addControlPoint(jmeMotionPath.getMotionPath().getSpline(), ((JmeVector3f) n).getVector3f());
         }
 
-        return super.add(arr);
+        boolean added = super.add(arr);
+        if (added) {
+            jmeMotionPath.getMotionEvent().setModified(true);
+        }
+        return added;
     }
 
     /* Code taken from Spline.java, removed the .clone() part */
