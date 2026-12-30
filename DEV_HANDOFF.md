@@ -1,3 +1,26 @@
+## 2026-12-30 · Lightmap indirect playback and compression
+
+SDK master LM1 on 3cf717b42 requires the matching engine LM1 on
+dev_feature_lightmap_baker 11bc37331. The engine validation record is
+docs/validation/2026-12-30-lightmap-lm1.md. Core/VT test snapshot SHA-256
+starts da5bd5819384 (build/lm-11bc/new.json). The interactive evidence
+is local to the engine checkout under build/lm-11bc/report/index.html.
+
+- In Baked Lightmaps use Intensity and linear Red, Green, Blue or Reset
+  indirect light. The scene thread applies coalesced values to WorldSettings.
+  A drag creates one undo edit. GiPreview applies the current world per view.
+  New Probe GI and Radiosity main and direction assets use lossless storage.
+  Keep old files for older engines. Do not copy new-format files into old SDKs.
+- Five SDK sources compiled in isolation against the paired engine.
+  Headless control checks passed at 240, 310 and 480 px. No SDK build,
+  export, install or launch. User-built SDK still needs live drag, undo/redo,
+  scene close/reopen and bake checks. No TestGame files were replaced.
+- Engine TestLightmap M-VD-4-base/new on Vulkan TiledDeferredGPU at 960x540
+  matched exactly on all eight default and restored frames. Long-VD-4-base/new
+  default was 4657.83 vs 4370.64 offscreen FPS (5000 warm, median of three
+  250-frame windows). This is an engine measurement, not SDK timing.
+  See the engine record for scene variability and P0 present timings.
+
 ## 2026-12-30 · SceneComposer MotionPath previews
 
 SDK master implementation 6d46ae22 (nbm.revision 3087), existing engine

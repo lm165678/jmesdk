@@ -32,6 +32,7 @@ final class EditorLightmapPanel extends JPanel implements SceneListener {
     private final JButton regenerate = new JButton("Apply / Regen Lightmaps");
 
     private final RadiosityBakePanel offline;
+    private final LightmapAdjustmentPanel adjustment = new LightmapAdjustmentPanel();
 
     EditorLightmapPanel(Runnable clear, java.util.function.Consumer<Runnable> applyRegeneration,
             RadiosityBakePanel.Start start) {
@@ -52,7 +53,10 @@ final class EditorLightmapPanel extends JPanel implements SceneListener {
         options.add(select);
         options.add(useMipmaps);
         options.add(useDirectional);
-        add(options, BorderLayout.NORTH);
+        var header = new JPanel(new BorderLayout(0, 4));
+        header.add(options, BorderLayout.NORTH);
+        header.add(adjustment, BorderLayout.CENTER);
+        add(header, BorderLayout.NORTH);
         JButton clearLightmaps = new JButton("Clear Scene Lightmaps...");
         clearLightmaps.setToolTipText("Clear Probe GI and Radiosity Lightmap references. Keep UV2, probes and files. Ctrl+Z restores the bindings.");
         clearLightmaps.addActionListener(event -> clear.run());
@@ -117,12 +121,14 @@ final class EditorLightmapPanel extends JPanel implements SceneListener {
                     && request.getJmeNode() != null && !request.getJmeNode().isReadOnly();
             WorldSettings world = request == null || request.getRootNode() == null
                     ? null : request.getRootNode().getControl(WorldSettings.class);
+            var values = LightmapAdjustmentPanel.Values.read(world);
             boolean mipmaps = world == null ? WorldSettings.DEFAULT_LIGHTMAP_MIP_ENABLED : world.isLightmapMipEnabled();
             boolean directional = world == null ? WorldSettings.DEFAULT_DIRECTIONAL_LIGHTMAP_ENABLED : world.isDirectionalLightmapEnabled();
             EventQueue.invokeLater(() -> {
                 if (isDisplayable() && app.getCurrentSceneRequest() == request) {
                     scene = editable ? request : null;
                     offline.setScene(scene);
+                    adjustment.bind(scene, values);
                     regenerate.setEnabled(editable && !regenerating);
                     useMipmaps.setSelected(mipmaps);
                     useMipmaps.setEnabled(editable);
@@ -145,6 +151,7 @@ final class EditorLightmapPanel extends JPanel implements SceneListener {
     public void removeNotify() {
         SceneApplication.getApplication().removeSceneListener(this);
         scene = null;
+        adjustment.bind(null, LightmapAdjustmentPanel.Values.read(null));
         useMipmaps.setEnabled(false);
         useDirectional.setEnabled(false);
         regenerate.setEnabled(false);

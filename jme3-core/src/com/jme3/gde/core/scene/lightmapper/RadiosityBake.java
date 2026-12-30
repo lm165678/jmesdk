@@ -321,7 +321,8 @@ public final class RadiosityBake {
                 if (maps.direction() != null
                         && r.material.getMaterialDef().getMaterialParam("GiDirectionalLightmap") != null) {
                     direction = i + "-direction.j3o";
-                    new BinaryExporter().save(maps.direction(), staging.resolve(direction).toFile());
+                    new BinaryExporter().save(LightmapImage.forStorage(maps.direction()),
+                            staging.resolve(direction).toFile());
                     direction = revision + "/" + direction;
                 }
                 controls.add(new ProbeLightmapControl(revision + "/" + name, r.stamp.transform(), 100, direction));

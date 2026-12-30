@@ -85,6 +85,7 @@ final class GiPreview implements AutoCloseable {
     }
 
     void render(SceneApplication app, SceneRequest request, Spatial root, WorldSettings previewWorld, Runnable draw) {
+        WorldSettings.applyLightmapIndirect(app.getViewPort(), previewWorld);
         app.getViewPort().setTerrainDetailSettings(previewWorld == null ? null
                 : Boolean.valueOf(previewWorld.isEnabled() && previewWorld.isTerrainDetailPreservationEnabled()),
                 previewWorld == null ? 1f : previewWorld.getTerrainDetailTileScale(),

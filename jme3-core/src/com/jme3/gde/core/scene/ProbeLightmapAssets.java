@@ -3,6 +3,7 @@ package com.jme3.gde.core.scene;
 import com.jme3.environment.gi.BakedDirectionalShadow;
 import com.jme3.environment.gi.GiProbeData;
 import com.jme3.environment.gi.GiProbeSet;
+import com.jme3.environment.gi.LightmapImage;
 import com.jme3.environment.gi.ProbeLightmapAsset;
 import com.jme3.environment.gi.GiProbeVolume;
 import com.jme3.environment.gi.ProbeLightmapBaker;
@@ -604,7 +605,7 @@ public final class ProbeLightmapAssets implements AutoCloseable {
                     saveAsset(map, key);
                     if (directional != null) {
                         try {
-                            saveAsset(directional, directionalKey);
+                            saveAsset(LightmapImage.forStorage(directional), directionalKey);
                         } catch (IOException | RuntimeException failure) {
                             Entry baseOnly = new Entry(written.geometry(), written.source(), written.mesh(),
                                     written.transform(), key, written.resolution(), null, written.binding());
