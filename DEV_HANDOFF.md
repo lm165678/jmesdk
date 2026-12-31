@@ -1,3 +1,29 @@
+## 2026-12-31 Instance lightmap bake and playback
+
+Use SDK dd2ed0ccd with engine 94b05c80e. Engine acceptance notes are in
+docs/validation/2026-12-31-instance-lightmaps.md and the local comparison
+viewer is in the engine checkout under build/ilm1/report/index.html.
+
+- InstanceReceivers collects static opaque PBR InstancedNode sources and
+  detached FastInstancedNode proxies for Radiosity and Probe GI. Dynamic and
+  kinematic bodies on a source or ancestor exclude it. Fast slots retain IDs
+  and transforms and have no per-slot rigid body control. Staged indirect
+  results are checked before publication. Re-bake after moving static sources.
+- Apply baked GI temporarily disables playback without removing the layout.
+  Clear drops it. Undo and redo restore the scene layouts. Pages have a
+  maximum side of 4096 and use embedded losslessly stored linear HDR data.
+  No per-instance direct bands, mipmaps or VT residency management yet.
+- Isolated SDK compilation and diagnostics only. Two native CPU BVH runs
+  baked 12 receivers and directional maps each. Verified cancellation, stale
+  jobs, undo/redo, J3O reload, physics and UserData. Six-instance two-page
+  GPUScene steady draws had 130 / 260 / 130 hits before, enabled and disabled
+  over 130 frames without TAA. All 108 steady off-state RGB comparisons
+  matched. TAA draw counts differed by up to two hits. Engine F still FPS
+  in TestSDFGI were 691.8 / 893.8 / 593.3 (original / off / on, no mapped
+  instances). Review matched phase and Windows P0 tables before attribution.
+- SDK building and launching remain with the user. End-to-end editor UI,
+  Probe workflow, OpenGL and large-scene streaming are not validated.
+
 ## 2026-12-30 · Lightmap indirect playback and compression
 
 SDK master cd03c40f5 requires the matching engine implementation on
