@@ -310,6 +310,14 @@ public final class RadiosityBake {
                 var r = scene.receivers.get(i);
                 report(85 + 13 * i / count, "Post-processing Geometry " + (i + 1) + "/" + count);
                 BakedMaps maps = BakedMaps.read(input, r.mesh, r.size, settings);
+                if (scene.instances.contains(r.stamp.target())) {
+                    // A whole atlas is published at commit. Per-object direct shadow
+                    // metadata stays on ordinary receivers, never on generated batches.
+                    scene.instances.stage(r.stamp.target(), r.remapped ? r.mesh : r.stamp.source(),
+                            new ProbeLightmapAsset(maps.energy(), false), maps.direction());
+                    controls.add(null);
+                    continue;
+                }
                 ProbeLightmapAsset asset = shadows.isEmpty() ? new ProbeLightmapAsset(maps.energy(), false)
                         : app.enqueue(() -> pack(r, maps.energy())).get();
                 if (asset.getDirectTexture() != null) {
@@ -352,9 +360,14 @@ public final class RadiosityBake {
         var originals = new IdentityHashMap<Geometry, Mesh>();
         var receivers = new ArrayList<Geometry>();
         try {
+            scene.instances.publish(root);
+            int index = -1;
             for (var r : scene.receivers) {
+                index++;
                 Geometry g = r.stamp.target();
-                int index = receivers.size();
+                if (scene.instances.contains(g)) {
+                    continue;
+                }
                 receivers.add(g);
                 g.removeControl(ProbeLightmapControl.class);
                 if (r.remapped) {
@@ -381,9 +394,16 @@ public final class RadiosityBake {
             if (previous != null) {
                 ((Node) root).attachChild(previous);
             }
-            for (int i = 0; i < receivers.size(); i++) {
-                Geometry g = receivers.get(i);
-                var r = scene.receivers.get(i);
+            scene.instances.rollback();
+            int restored = 0;
+            for (var r : scene.receivers) {
+                Geometry g = r.stamp.target();
+                if (scene.instances.contains(g)) {
+                    continue;
+                }
+                if (restored++ >= receivers.size()) {
+                    break;
+                }
                 g.removeControl(ProbeLightmapControl.class);
                 g.setMesh(r.stamp.source());
                 g.setUserData(LightmapUvGenerator.RESOLUTION_KEY, r.resolutionBefore);

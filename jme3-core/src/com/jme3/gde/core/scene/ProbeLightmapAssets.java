@@ -14,6 +14,7 @@ import com.jme3.export.binary.BinaryExporter;
 import com.jme3.gde.core.assets.LightmapUvGenerator;
 import com.jme3.light.DirectionalLight;
 import com.jme3.light.Light;
+import com.jme3.material.Material;
 import com.jme3.material.MaterialDef;
 import com.jme3.math.Transform;
 import com.jme3.renderer.queue.RenderQueue.ShadowMode;
@@ -36,6 +37,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.List;
 import java.util.UUID;
@@ -122,6 +124,9 @@ public final class ProbeLightmapAssets implements AutoCloseable {
     private Transform requestedTransform;
     private final Path assetRoot;
     private final String revision = "GI/Lightmaps/" + UUID.randomUUID() + "/";
+    private final com.jme3.gde.core.scene.lightmapper.InstanceReceivers instances =
+            new com.jme3.gde.core.scene.lightmapper.InstanceReceivers();
+    private final Map<Mesh, Entry> instanceUv = new IdentityHashMap<>();
     private final ArrayDeque<Geometry> remaining = new ArrayDeque<>();
     private final List<Entry> outputs = new ArrayList<>();
     private CompletableFuture<WriteResult> write;
@@ -253,13 +258,14 @@ public final class ProbeLightmapAssets implements AutoCloseable {
                 }
             }
         });
-        scene.getRootNode().depthFirstTraversal(spatial -> {
-            if (spatial instanceof Geometry geometry && supported(geometry, regenerate)
+        scene.getRootNode().depthFirstTraversal(spatial -> instances.visit(spatial, geometry -> {
+            if (supported(geometry, regenerate)
                     && (regenerate ? sources.stream().anyMatch(source -> source.intersects(geometry.getWorldBound()))
                             : region.intersects(geometry.getWorldBound()))) {
+                instances.request(geometry);
                 remaining.add(geometry);
             }
-        });
+        }));
         if (bakeDirect && !remaining.isEmpty()) {
             prepareDirect(Math.max(64, Math.min(directShadowSize, 2048)));
         }
@@ -549,7 +555,11 @@ public final class ProbeLightmapAssets implements AutoCloseable {
                 }
                 lightmapResolution = old.getTexture().getImage().getWidth();
             }
-            if (source.getBuffer(Type.TexCoord2) == null && geometry instanceof TerrainPatch patch) {
+            Entry previousUv = instances.contains(geometry) ? instanceUv.get(source) : null;
+            if (previousUv != null) {
+                mesh = previousUv.mesh();
+                lightmapResolution = previousUv.resolution();
+            } else if (source.getBuffer(Type.TexCoord2) == null && geometry instanceof TerrainPatch patch) {
                 mesh = terrainUv(patch, lightmapResolution);
             } else if (source.getBuffer(Type.TexCoord2) == null) {
                 int limit = app.getRenderer().getLimits()
@@ -567,7 +577,13 @@ public final class ProbeLightmapAssets implements AutoCloseable {
             proxy.setLocalTransform(transform);
             proxy.setIgnoreTransform(geometry.isIgnoreTransform());
             // Keep source UV0 material inputs while rasterizing the generated UV2 mesh.
-            proxy.setMaterial(geometry.getMaterial());
+            if (instances.contains(geometry)) {
+                Material single = geometry.getMaterial().clone();
+                single.setBoolean("UseInstancing", false);
+                proxy.setMaterial(single);
+            } else {
+                proxy.setMaterial(geometry.getMaterial());
+            }
             for (var override : geometry.getWorldMatParamOverrides()) {
                 proxy.addMatParamOverride(override);
             }
@@ -579,6 +595,13 @@ public final class ProbeLightmapAssets implements AutoCloseable {
             }
             Texture2D texture = ProbeLightmapBaker.bakeField(app.getRenderManager(), scene.getManager(),
                     proxy, field, lightmapResolution, lightmapResolution, blendSeams);
+            if (instances.contains(geometry)) {
+                Texture2D companion = bakeDirectionalIndirect ? bakeDirectionalMap(proxy, lightmapResolution) : null;
+                instances.stage(geometry, mesh, new ProbeLightmapAsset(texture, true), companion);
+                instanceUv.put(source, new Entry(geometry, source, mesh, transform, null, lightmapResolution, null, null));
+                closePrevious();
+                return false;
+            }
             ProbeLightmapAsset map = old == null ? makeMap(geometry, proxy, texture, lightmapResolution)
                     : old.withIndirect(texture, true);
             boolean directionalRequested = regenerate && old != null
@@ -699,6 +722,7 @@ public final class ProbeLightmapAssets implements AutoCloseable {
             firstFailure = "Volumes changed during regeneration; original Lightmaps were kept";
         }
         if (validSources && volume.getData() == data && app.getCurrentSceneRequest() == scene) {
+            saved = instances.publish(scene.getRootNode());
             for (Entry item : outputs) {
                 Geometry geometry = item.geometry();
                 if (geometry.getMesh() != item.source()

@@ -27,6 +27,50 @@ final class GiPreview implements AutoCloseable {
     private boolean dirty;
     private boolean bindingsDirty;
     private volatile boolean hasBindings;
+    private Spatial previewRoot;
+    private boolean instancePreview = true;
+    private boolean previewDirty = true;
+    private final SceneChangeListener instanceChanges = (spatial, change) -> {
+        if (change == SceneChangeListener.Change.ATTACHED || change == SceneChangeListener.Change.DETACHING) {
+            previewDirty = true;
+        }
+    };
+
+    private void previewInstances(Spatial root, boolean enabled) {
+        if (root == previewRoot && enabled == instancePreview && !previewDirty) {
+            return;
+        }
+        if (previewRoot != root) {
+            if (previewRoot != null) {
+                previewRoot.removeSceneChangeListener(instanceChanges);
+                if (!instancePreview) {
+                    applyInstances(previewRoot, true);
+                }
+            }
+            if (root != null) {
+                root.addSceneChangeListener(instanceChanges);
+            }
+        }
+        if (root != null) {
+            applyInstances(root, enabled);
+        }
+        previewRoot = root;
+        instancePreview = enabled;
+        previewDirty = false;
+    }
+
+    private static void applyInstances(Spatial root, boolean enabled) {
+        List<Node> owners = new ArrayList<>();
+        root.depthFirstTraversal(spatial -> {
+            if (spatial instanceof Node node && com.jme3.scene.instancing.InstanceLightmaps.get(node) != null) {
+                owners.add(node);
+            }
+        });
+        for (Node owner : owners) {
+            com.jme3.scene.instancing.InstanceLightmaps.setEnabled(owner, enabled);
+        }
+    }
+
     private final List<GiProbeVolume> volumes = new ArrayList<>();
     private final Set<Material> receivers = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<Material> bound = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -99,9 +143,10 @@ final class GiPreview implements AutoCloseable {
                         : previewWorld.getGiSpecularOcclusionRoughnessStart(),
                 previewWorld == null ? WorldSettings.DEFAULT_GI_SPECULAR_OCCLUSION_ROUGHNESS_END
                         : previewWorld.getGiSpecularOcclusionRoughnessEnd());
+        previewInstances(root, app.isGiPreviewEnabled());
         if (root == null || !app.isGiPreviewEnabled()) {
             if (scene != null) {
-                close();
+                closeStreamedPreview();
             }
             status = "GI preview disabled";
             draw.run();
@@ -127,7 +172,7 @@ final class GiPreview implements AutoCloseable {
 
     private void indexScene(Spatial root) {
         if (root != scene) {
-            close();
+            closeStreamedPreview();
             scene = root;
             scene.addSceneChangeListener(changes);
             dirty = true;
@@ -370,6 +415,11 @@ final class GiPreview implements AutoCloseable {
 
     @Override
     public void close() {
+        previewInstances(null, true);
+        closeStreamedPreview();
+    }
+
+    private void closeStreamedPreview() {
         if (scene != null) {
             scene.removeSceneChangeListener(changes);
             scene = null;

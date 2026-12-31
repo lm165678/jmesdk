@@ -268,10 +268,12 @@ final class BakeScene {
         return new Illumination(lamps, Arrays.asList(sky), direct);
     }
 
-    private static List<Geometry> collect(Spatial root) {
+    final InstanceReceivers instances = new InstanceReceivers();
+
+    private List<Geometry> collect(Spatial root) {
         List<Geometry> result = new ArrayList<>();
-        root.depthFirstTraversal(node -> {
-            if (!(node instanceof Geometry g) || g.getMobility() != Mobility.Static
+        root.depthFirstTraversal(node -> instances.visit(node, g -> {
+            if (g.getMobility() != Mobility.Static
                     || g instanceof com.jme3.effect.ParticleEmitter || g.getQueueBucket() == RenderQueue.Bucket.Sky
                     || g.getCullHint() == Spatial.CullHint.Always || g.getMesh() == null
                     || (g.getMesh().getMode() != Mesh.Mode.Triangles && !(g instanceof TerrainPatch))
@@ -288,7 +290,7 @@ final class BakeScene {
                 return;
             }
             result.add(g);
-        });
+        }));
         return result;
     }
 
@@ -304,6 +306,7 @@ final class BakeScene {
         illumination = lighting(root, settings);
         Map<Texture, Integer> textureIds = new IdentityHashMap<>();
         for (Geometry g : collect(root)) {
+            instances.request(g);
             Receiver r = new Receiver(g);
             if (r.layered) {
                 Arrays.fill(r.maps, -1);
@@ -422,9 +425,18 @@ final class BakeScene {
         }
         out.integer(receivers.size());
         n = 0;
+        Map<Mesh, Receiver> layouts = new IdentityHashMap<>();
         for (Receiver receiver : receivers) {
             report.accept("UV2 Geometry " + ++n + "/" + receivers.size());
-            receiver.prepare(settings);
+            Receiver first = instances.contains(receiver.stamp.target())
+                    ? layouts.putIfAbsent(receiver.stamp.source(), receiver) : null;
+            if (first == null) {
+                receiver.prepare(settings);
+            } else {
+                receiver.mesh = first.mesh;
+                receiver.size = first.size;
+                receiver.remapped = first.remapped;
+            }
             receiver.write(out);
         }
         out.flush();
